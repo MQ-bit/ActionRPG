@@ -2,6 +2,9 @@
 
 #include "Character/ARPlayerCharacter.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -311,6 +314,19 @@ void AARPlayerCharacter::ARCancelAbilities()
 void AARPlayerCharacter::ARJump()
 {
 	OnJumpInput();
+}
+
+void AARPlayerCharacter::ARPlayAnim(const FString& Path, float Rate)
+{
+	UAnimSequence* Sequence = Path.IsEmpty() ? nullptr : LoadObject<UAnimSequence>(nullptr, *Path);
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!Sequence || !AnimInstance)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("ARPlayAnim: %s"), !Sequence ? *FString::Printf(TEXT("no AnimSequence at '%s'"), *Path) : TEXT("no anim instance"));
+		return;
+	}
+	const UAnimMontage* Montage = AnimInstance->PlaySlotAnimationAsDynamicMontage(Sequence, TEXT("DefaultSlot"), 0.2f, 0.2f, Rate > 0.f ? Rate : 1.f);
+	UE_LOG(LogTemp, Log, TEXT("ARPlayAnim: %s length %.2f s, playing=%d"), *Sequence->GetName(), Sequence->GetPlayLength(), Montage && AnimInstance->Montage_IsPlaying(Montage));
 }
 
 void AARPlayerCharacter::ARLock()

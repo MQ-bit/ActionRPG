@@ -82,6 +82,10 @@ protected:
 	UFUNCTION(Exec)
 	void ARJump();
 
+	/** Console command `ARPlayAnim <path> [rate]`: plays an anim sequence once in DefaultSlot to preview imported clips. */
+	UFUNCTION(Exec)
+	void ARPlayAnim(const FString& Path, float Rate);
+
 	/** Console command `ARLock`: same path as the lock-on input, for testing without a mouse. */
 	UFUNCTION(Exec)
 	void ARLock();
