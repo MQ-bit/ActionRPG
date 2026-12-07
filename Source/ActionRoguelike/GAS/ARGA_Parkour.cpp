@@ -132,6 +132,7 @@ void UARGA_Parkour::ActivateAbility(const FGameplayAbilitySpecHandle Handle, con
 void UARGA_Parkour::BeginMove(const FProbeResult& Result)
 {
 	AActor* Avatar = GetAvatarActorFromActorInfo();
+	ActiveMove = Result.Move;
 	Avatar->SetActorRotation(Result.Facing);
 	BeginCameraOverride(Avatar, Result.Move == ARParkour::EMove::Mantle ? MantleCameraRaiseCm : 0.f);
 
@@ -625,6 +626,16 @@ bool UARGA_Parkour::CapsuleBlockedAt(const FVector& Location, float Inset) const
 void UARGA_Parkour::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
+	// A finished move (not a cancel, not the step back) makes its noise once; EndAbility can be called again after the end.
+	if (IsActive() && !bWasCancelled && ActiveMove != ARParkour::EMove::None)
+	{
+		if (AARPlayerCharacter* Player = Cast<AARPlayerCharacter>(GetAvatarActorFromActorInfo()))
+		{
+			Player->ReportParkourNoise(ActiveMove == ARParkour::EMove::Mantle);
+		}
+	}
+	ActiveMove = ARParkour::EMove::None;
+
 	EndStepBack();
 	CleanUpMontageMove(!bWasCancelled);
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
