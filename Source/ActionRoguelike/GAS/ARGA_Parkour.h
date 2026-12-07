@@ -144,6 +144,9 @@ protected:
 	TWeakObjectPtr<UAnimMontage> ActiveMontage;
 	float ActiveMoveCancelFrom = 0.f;
 
+	/** The move started by BeginMove, for its noise at the end; None before that (also during the step back). */
+	ARParkour::EMove ActiveMove = ARParkour::EMove::None;
+
 	/** Undoes everything TryStartMontage set up. Safe to call twice. */
 	void CleanUpMontageMove(bool bArrived);
 

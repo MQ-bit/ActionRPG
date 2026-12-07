@@ -6,8 +6,12 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Character/AREnemyCharacter.h"
 #include "GenericTeamAgentInterface.h"
+#include "ActionRoguelike.h"
 #include "Perception/AIPerceptionComponent.h"
+#include "Perception/AIPerceptionSystem.h"
+#include "Perception/AISenseConfig_Hearing.h"
 #include "Perception/AISenseConfig_Sight.h"
+#include "Perception/AISense_Hearing.h"
 
 AAREnemyAIController::AAREnemyAIController()
 {
@@ -22,7 +26,16 @@ AAREnemyAIController::AAREnemyAIController()
 	Sight->DetectionByAffiliation.bDetectFriendlies = false;
 	Sight->SetMaxAge(ARAI::TargetMemorySeconds);
 
+	// The noise itself sets how far it carries (ARNoise::LoudnessForRadius); HearingRange is only the upper bound.
+	UAISenseConfig_Hearing* Hearing = CreateDefaultSubobject<UAISenseConfig_Hearing>(TEXT("HearingConfig"));
+	Hearing->HearingRange = ARNoise::HearingRangeCm;
+	Hearing->DetectionByAffiliation.bDetectEnemies = true;
+	Hearing->DetectionByAffiliation.bDetectNeutrals = false;
+	Hearing->DetectionByAffiliation.bDetectFriendlies = false;
+	Hearing->SetMaxAge(ARAI::NoiseMemorySeconds);
+
 	GetPerceptionComponent()->ConfigureSense(*Sight);
+	GetPerceptionComponent()->ConfigureSense(*Hearing);
 	GetPerceptionComponent()->SetDominantSense(Sight->GetSenseImplementation());
 }
 
@@ -63,11 +76,69 @@ void AAREnemyAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus 
 		return;
 	}
 
-	// Losing sight keeps the target; it is dropped when perception forgets it (ARAI::TargetMemorySeconds later).
-	if (Stimulus.WasSuccessfullySensed())
+	if (!Stimulus.WasSuccessfullySensed())
 	{
-		BlackboardComp->SetValueAsObject(ARBlackboard::TargetActor, Actor);
+		return;
 	}
+
+	const TSubclassOf<UAISense> Sense = UAIPerceptionSystem::GetSenseClassForStimulus(this, Stimulus);
+	if (Sense == UAISense_Hearing::StaticClass())
+	{
+		HandleHeardNoise(Stimulus.StimulusLocation, ARNoise::RadiusForLoudness(Stimulus.Strength));
+		return;
+	}
+
+	// Sight. Losing sight keeps the target; it is dropped when perception forgets it (ARAI::TargetMemorySeconds after its last stimulus,
+	// so an enemy that keeps hearing the player keeps hunting it). A seen target replaces any noise to investigate.
+	BlackboardComp->SetValueAsObject(ARBlackboard::TargetActor, Actor);
+	BlackboardComp->ClearValue(ARBlackboard::NoiseLocation);
+}
+
+void AAREnemyAIController::HandleHeardNoise(const FVector& Location, float RadiusCm)
+{
+	UBlackboardComponent* BlackboardComp = GetBlackboardComponent();
+	if (BlackboardComp && BlackboardComp->GetValueAsObject(ARBlackboard::TargetActor))
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const APawn* ControlledPawn = GetPawn();
+	if (!World || !ControlledPawn)
+	{
+		return;
+	}
+
+	ARNoise::FARNoiseEvent Heard;
+	Heard.Location = Location;
+	Heard.Loudness = RadiusCm;
+	Heard.Time = World->GetTimeSeconds();
+
+	// A noise still waiting to be investigated is replaced only by a stronger one; once the tree has looked (key cleared) any noise counts.
+	const bool bPending = BlackboardComp ? BlackboardComp->IsVectorValueSet(ARBlackboard::NoiseLocation) : bHasHeardNoise;
+	if (bPending)
+	{
+		const TArray<ARNoise::FARNoiseEvent> Candidates = { LastHeardNoise, Heard };
+		if (ARNoise::PickNoiseToInvestigate(ControlledPawn->GetActorLocation(), Candidates, Heard.Time, ARAI::NoiseMemorySeconds) != 1)
+		{
+			return;
+		}
+	}
+
+	LastHeardNoise = Heard;
+	bHasHeardNoise = true;
+	if (BlackboardComp)
+	{
+		BlackboardComp->SetValueAsVector(ARBlackboard::NoiseLocation, Location);
+	}
+	UE_LOG(LogAR, Verbose, TEXT("[Noise] %s heard %.0f cm noise at %s (%.0f cm away)"), *GetNameSafe(ControlledPawn), RadiusCm, *Location.ToCompactString(),
+		FVector::Dist(ControlledPawn->GetActorLocation(), Location));
+}
+
+bool AAREnemyAIController::GetLastHeardNoise(ARNoise::FARNoiseEvent& OutNoise) const
+{
+	OutNoise = LastHeardNoise;
+	return bHasHeardNoise;
 }
 
 void AAREnemyAIController::OnTargetPerceptionForgotten(AActor* Actor)
