@@ -36,6 +36,11 @@ AARPlayerCharacter::AARPlayerCharacter()
 	GetCharacterMovement()->bOrientRotationToMovement = true;
 	GetCharacterMovement()->RotationRate = FRotator(0.f, 540.f, 0.f);
 
+	// Crouch: quiet (no footsteps) and low enough to hide behind ~1 m cover, since sight aims at the capsule center.
+	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
+	GetCharacterMovement()->SetCrouchedHalfHeight(60.f);
+	GetCharacterMovement()->MaxWalkSpeedCrouched = 150.f;
+
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
 	CameraBoom->TargetArmLength = 400.f;
@@ -71,8 +76,7 @@ float AARPlayerCharacter::GetFootstepNoiseRadius() const
 		return 0.f;
 	}
 	const float JogSpeed = RunSpeed > 0.f ? RunSpeed : Movement->MaxWalkSpeed;
-	// shortcut: no crouch yet (S3), so bCrouched is always false.
-	return ARNoise::FootstepRadius(GetVelocity().Size2D(), WalkSpeed, JogSpeed, WalkNoiseRadius, JogNoiseRadius, false);
+	return ARNoise::FootstepRadius(GetVelocity().Size2D(), WalkSpeed, JogSpeed, WalkNoiseRadius, JogNoiseRadius, bIsCrouched);
 }
 
 void AARPlayerCharacter::ReportNoise(float RadiusCm)
@@ -187,6 +191,10 @@ void AARPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		{
 			EIC->BindAction(LockOnAction, ETriggerEvent::Started, this, &AARPlayerCharacter::OnLockOnInput);
 		}
+		if (CrouchAction)
+		{
+			EIC->BindAction(CrouchAction, ETriggerEvent::Started, this, &AARPlayerCharacter::ARCrouch);
+		}
 		if (WalkAction)
 		{
 			EIC->BindAction(WalkAction, ETriggerEvent::Started, this, &AARPlayerCharacter::SetWalking, true);
@@ -261,8 +269,30 @@ void AARPlayerCharacter::Look(const FInputActionValue& Value)
 	AddControllerPitchInput(Input.Y);
 }
 
+void AARPlayerCharacter::ARCrouch()
+{
+	if (bIsCrouched)
+	{
+		UnCrouch();
+		return;
+	}
+	// The attack and parkour montages animate the whole body from a standing pose.
+	if (!AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
+		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
+	{
+		// A jump pressed just before must not start a standing parkour move from the crouch.
+		ClearParkourBuffer();
+		Crouch();
+	}
+}
+
 void AARPlayerCharacter::OnAttackInput()
 {
+	// The attack clip is a standing swing: stand up for it. shortcut: the swing starts while the capsule grows; add a crouched attack clip if it looks wrong.
+	if (bIsCrouched)
+	{
+		UnCrouch();
+	}
 	AbilitySystemComponent->AbilityInputTagPressed(TAG_InputTag_Attack.GetTag());
 }
 
@@ -277,6 +307,14 @@ void AARPlayerCharacter::OnJumpInput()
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
 		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
 	{
+		return;
+	}
+
+	// Crouched: jump only stands up. Parkour is probed with the standing capsule, so it never starts crouched.
+	if (bIsCrouched)
+	{
+		UnCrouch();
+		ClearParkourBuffer();
 		return;
 	}
 

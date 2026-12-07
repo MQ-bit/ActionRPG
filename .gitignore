@@ -85,3 +85,7 @@ Content/Survival_Character/
 Content/__ExternalActors__/Survival_01/
 Content/__ExternalActors__/Survival_Character/
 Content/__ExternalObjects__/Survival_Character/
+
+# GASP-Refactored content staged for retargeting, and the crouch clips made from it (sample content, kept out of the repo like the parkour clips)
+/Plugins/GASP/
+/Content/Animations/Crouch/

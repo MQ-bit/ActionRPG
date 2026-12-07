@@ -154,8 +154,9 @@ void AAREnemyAIController::UpdateAlert(float Dt)
 		const FVector ToSeen = Seen->GetActorLocation() - ControlledPawn->GetActorLocation();
 		const FVector Forward = ControlledPawn->GetActorForwardVector().GetSafeNormal2D();
 		const float Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Forward, ToSeen.GetSafeNormal2D()), -1.f, 1.f)));
-		// shortcut: stealth is always 1 (in plain view); S3 crouching lowers it.
-		FillRate = ARAlert::FillPerSecond(ToSeen.Size(), Angle, 1.f, AlertTuning);
+		const ACharacter* SeenCharacter = Cast<ACharacter>(Seen);
+		const float Stealth = SeenCharacter && SeenCharacter->bIsCrouched ? AlertTuning.CrouchedStealth : 1.f;
+		FillRate = ARAlert::FillPerSecond(ToSeen.Size(), Angle, Stealth, AlertTuning);
 	}
 	else
 	{

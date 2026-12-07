@@ -38,6 +38,14 @@ public:
 	void SetWalking(bool bWalk);
 	bool IsWalking() const { return bWalking; }
 
+	/** Crouches, or stands up if crouched (and there is room). Bound to CrouchAction; also an exec command for tests. */
+	UFUNCTION(Exec)
+	void ARCrouch();
+
+	/** Console command `ARJump`: same path as the jump input, for testing without a keyboard. */
+	UFUNCTION(Exec)
+	void ARJump();
+
 	/** Tells hostile listeners (enemy hearing) about a noise of RadiusCm at the feet. 0 or less does nothing. `ar.Noise.Debug 1` draws it. */
 	void ReportNoise(float RadiusCm);
 
@@ -96,9 +104,6 @@ protected:
 	UFUNCTION(Exec)
 	void ARCancelAbilities();
 
-	/** Console command `ARJump`: same path as the jump input, for testing without a keyboard. */
-	UFUNCTION(Exec)
-	void ARJump();
 
 	/** Console command `ARLock`: same path as the lock-on input, for testing without a mouse. */
 	UFUNCTION(Exec)
@@ -160,6 +165,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> LockOnAction;
+
+	/** Toggles crouching. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> CrouchAction;
 
 	/** Held to walk instead of jog. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
