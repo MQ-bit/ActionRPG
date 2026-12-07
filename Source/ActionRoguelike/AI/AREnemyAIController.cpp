@@ -179,6 +179,8 @@ void AAREnemyAIController::UpdateAlert(float Dt)
 			if (!BlackboardComp->IsVectorValueSet(Key) || FVector::Dist(BlackboardComp->GetValueAsVector(Key), Spot) > InvestigateUpdateDistance)
 			{
 				BlackboardComp->SetValueAsVector(Key, ToNavigable(Spot));
+				// The spot is a glimpse now, not the last noise: a new noise must not be compared against that old one.
+				bInvestigatingNoise = bSearching && bInvestigatingNoise;
 			}
 		}
 	}
@@ -241,7 +243,7 @@ void AAREnemyAIController::HandleHeardNoise(const FVector& Location, float Radiu
 	Heard.Time = World->GetTimeSeconds();
 
 	// A noise still waiting to be investigated is replaced only by a stronger one; once the tree has looked (key cleared) any noise counts.
-	const bool bPending = BlackboardComp ? BlackboardComp->IsVectorValueSet(ARBlackboard::InvestigateLocation) : bHasHeardNoise;
+	const bool bPending = BlackboardComp ? BlackboardComp->IsVectorValueSet(ARBlackboard::InvestigateLocation) && bInvestigatingNoise : bHasHeardNoise;
 	if (bPending)
 	{
 		const TArray<ARNoise::FARNoiseEvent> Candidates = { LastHeardNoise, Heard };
@@ -253,6 +255,7 @@ void AAREnemyAIController::HandleHeardNoise(const FVector& Location, float Radiu
 
 	LastHeardNoise = Heard;
 	bHasHeardNoise = true;
+	bInvestigatingNoise = true;
 	if (BlackboardComp)
 	{
 		BlackboardComp->SetValueAsVector(ARBlackboard::InvestigateLocation, ToNavigable(Location));

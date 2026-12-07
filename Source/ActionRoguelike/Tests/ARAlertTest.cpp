@@ -159,7 +159,10 @@ bool FARAlertFarTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// 1400 cm: about 2.8 s to fill.
+	// A strong noise is pending (1500 - 500 = score 1000)...
+	F.Controller->HandleHeardNoise(FVector(-500.f, 0.f, 0.f), 1500.f);
+
+	// 1400 cm: about 2.8 s to fill. ...and the glimpse replaces it as the spot to check.
 	F.Controller->HandleSight(F.Player, true, F.Player->GetActorLocation());
 	F.Run(1.f);
 	TestNull(TEXT("1 s at 1400 cm: not hunting"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor));
@@ -167,8 +170,15 @@ bool FARAlertFarTest::RunTest(const FString& Parameters)
 	const float Gauge = F.Controller->GetAlertGauge();
 	TestTrue(TEXT("gauge between 0.3 and 0.4"), Gauge > 0.3f && Gauge < 0.4f);
 
+	TestTrue(TEXT("the glimpse replaced the noise"), F.Blackboard->GetValueAsVector(ARBlackboard::InvestigateLocation).Equals(F.Player->GetActorLocation()));
+
 	// Out of sight before it fills: the gauge holds for 1 s, then fades.
 	F.Controller->HandleSight(F.Player, false, F.Player->GetActorLocation());
+
+	// A weak noise (score 400 - 300 = 100) is not judged against the old strong noise: the glimpse spot was not that noise.
+	const FVector Weak(0.f, 300.f, 0.f);
+	F.Controller->HandleHeardNoise(Weak, 400.f);
+	TestTrue(TEXT("a new noise replaces a glimpse spot"), F.Blackboard->GetValueAsVector(ARBlackboard::InvestigateLocation).Equals(Weak));
 	F.Run(1.f);
 	TestEqual(TEXT("held during the delay"), F.Controller->GetAlertGauge(), Gauge, 0.03f);
 	F.Run(2.f);

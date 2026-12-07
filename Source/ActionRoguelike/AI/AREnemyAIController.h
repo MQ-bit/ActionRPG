@@ -101,4 +101,6 @@ protected:
 
 	ARNoise::FARNoiseEvent LastHeardNoise;
 	bool bHasHeardNoise = false;
+	/** The spot to investigate came from LastHeardNoise (not from a glimpse), so a new noise must beat that noise to replace it. */
+	bool bInvestigatingNoise = false;
 };
