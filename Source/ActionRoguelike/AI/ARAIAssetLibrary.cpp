@@ -197,8 +197,11 @@ bool UARAIAssetLibrary::BuildEnemyBehaviorTree(UBehaviorTree* Tree, UBlackboardD
 	bOk &= SetProp(Forget, TEXT("BlackboardKey"), KeyText(ARBlackboard::NoiseLocation));
 	AddTask(Investigate, Forget);
 
-	// None: the tree clears the key itself at the end; a seen target interrupts through the chase decorator.
-	AddCompositeChild(Root, Investigate, MakeKeyDecorator(Root, ARBlackboard::NoiseLocation, TEXT("None"), TEXT("Heard Noise"), bOk));
+	// Restarts on every change of the key: a stronger noise heard while moving or looking around is investigated from the start
+	// (MoveTo does not watch its key by default). The clear at the end also aborts it, which is harmless as it is the last step.
+	UBTDecorator_Blackboard* HeardNoise = MakeKeyDecorator(Root, ARBlackboard::NoiseLocation, TEXT("Self"), TEXT("Heard Noise"), bOk);
+	bOk &= SetProp(HeardNoise, TEXT("NotifyObserver"), TEXT("ValueChange"));
+	AddCompositeChild(Root, Investigate, HeardNoise);
 
 	// 4) Nothing to do: idle.
 	UBTTask_Wait* Idle = NewObject<UBTTask_Wait>(Tree);

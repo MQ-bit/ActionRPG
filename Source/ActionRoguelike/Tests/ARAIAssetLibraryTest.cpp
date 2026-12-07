@@ -93,7 +93,10 @@ bool FARAITreeTest::RunTest(const FString& Parameters)
 	// Investigate: (move to the noise, or give up), look around, clear the key.
 	const FBTCompositeChild& Investigate = Root->Children[2];
 	TestTrue(TEXT("branch 3 is a sequence"), Investigate.ChildComposite && Investigate.ChildComposite->IsA<UBTComposite_Sequence>());
-	TestEqual(TEXT("branch 3 has one decorator"), Investigate.Decorators.Num(), 1);
+	const UBTDecorator_Blackboard* HeardNoise = Investigate.Decorators.Num() == 1 ? Cast<UBTDecorator_Blackboard>(Investigate.Decorators[0]) : nullptr;
+	TestTrue(TEXT("branch 3 restarts itself when a new noise replaces the key"), HeardNoise && HeardNoise->GetFlowAbortMode() == EBTFlowAbortMode::Self
+		&& [HeardNoise]() { const FProperty* P = UBTDecorator_Blackboard::StaticClass()->FindPropertyByName(TEXT("NotifyObserver"));
+			return P && *P->ContainerPtrToValuePtr<uint8>(HeardNoise) == EBTBlackboardRestart::ValueChange; }());
 	if (Investigate.ChildComposite && Investigate.ChildComposite->Children.Num() == 3)
 	{
 		const TArray<FBTCompositeChild>& Steps = Investigate.ChildComposite->Children;
