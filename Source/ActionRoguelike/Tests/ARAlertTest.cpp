@@ -1,0 +1,186 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+#include "Tests/AutomationCommon.h"
+
+#include "AI/ARAIAssetLibrary.h"
+#include "AI/AREnemyAIController.h"
+#include "BehaviorTree/BlackboardComponent.h"
+#include "BehaviorTree/BlackboardData.h"
+#include "Character/AREnemyCharacter.h"
+#include "Character/ARPlayerCharacter.h"
+#include "Core/ARAlert.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+
+#define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertFillTest, "ActionRoguelike.Alert.FillRate", AR_TEST_FLAGS)
+bool FARAlertFillTest::RunTest(const FString& Parameters)
+{
+	// Defaults: 0.3 s at <= 300 cm, 3 s at >= 1500 cm, half speed at the 100 deg edge.
+	const FARAlertTuning T;
+	TestEqual(TEXT("near, straight ahead: full in 0.3 s"), ARAlert::FillPerSecond(100.f, 0.f, 1.f, T), 1.f / 0.3f, 0.001f);
+	TestEqual(TEXT("at the near distance"), ARAlert::FillPerSecond(300.f, 0.f, 1.f, T), 1.f / 0.3f, 0.001f);
+	TestEqual(TEXT("halfway (900 cm): 1.65 s"), ARAlert::FillPerSecond(900.f, 0.f, 1.f, T), 1.f / 1.65f, 0.001f);
+	TestEqual(TEXT("far: full in 3 s"), ARAlert::FillPerSecond(1500.f, 0.f, 1.f, T), 1.f / 3.f, 0.001f);
+	TestEqual(TEXT("beyond far stays at 3 s"), ARAlert::FillPerSecond(4000.f, 0.f, 1.f, T), 1.f / 3.f, 0.001f);
+	TestEqual(TEXT("cone edge is half as fast"), ARAlert::FillPerSecond(1500.f, 100.f, 1.f, T), 0.5f / 3.f, 0.001f);
+	TestEqual(TEXT("halfway to the edge: x0.75"), ARAlert::FillPerSecond(1500.f, -50.f, 1.f, T), 0.75f / 3.f, 0.001f);
+	TestEqual(TEXT("stealth scales it"), ARAlert::FillPerSecond(1500.f, 0.f, 0.5f, T), 0.5f / 3.f, 0.001f);
+	TestEqual(TEXT("no negative stealth"), ARAlert::FillPerSecond(1500.f, 0.f, -1.f, T), 0.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertStepTest, "ActionRoguelike.Alert.GaugeStep", AR_TEST_FLAGS)
+bool FARAlertStepTest::RunTest(const FString& Parameters)
+{
+	const FARAlertTuning T;
+	TestEqual(TEXT("seen: fills"), ARAlert::StepGauge(0.2f, true, 2.f, 0.f, false, 0.1f, T), 0.4f, 0.001f);
+	TestEqual(TEXT("seen: capped at 1"), ARAlert::StepGauge(0.9f, true, 2.f, 0.f, false, 0.1f, T), 1.f);
+	TestEqual(TEXT("unseen inside the 1 s delay: kept"), ARAlert::StepGauge(0.5f, false, 0.f, 0.9f, false, 0.1f, T), 0.5f);
+	TestEqual(TEXT("unseen after the delay: -0.25/s"), ARAlert::StepGauge(0.5f, false, 0.f, 1.f, false, 1.f, T), 0.25f, 0.001f);
+	TestEqual(TEXT("searching drops slower: -0.1/s"), ARAlert::StepGauge(0.5f, false, 0.f, 1.f, true, 1.f, T), 0.4f, 0.001f);
+	TestEqual(TEXT("never below 0"), ARAlert::StepGauge(0.1f, false, 0.f, 5.f, false, 1.f, T), 0.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertStateTest, "ActionRoguelike.Alert.DeriveState", AR_TEST_FLAGS)
+bool FARAlertStateTest::RunTest(const FString& Parameters)
+{
+	using ARAlert::EState;
+	TestTrue(TEXT("nothing: unaware"), ARAlert::DeriveState(false, false, false, 0.f) == EState::Unaware);
+	TestTrue(TEXT("some gauge: suspicious"), ARAlert::DeriveState(false, false, false, 0.1f) == EState::Suspicious);
+	TestTrue(TEXT("a spot to check: suspicious"), ARAlert::DeriveState(false, false, true, 0.f) == EState::Suspicious);
+	TestTrue(TEXT("last known location: searching"), ARAlert::DeriveState(false, true, true, 0.5f) == EState::Searching);
+	TestTrue(TEXT("target wins over everything"), ARAlert::DeriveState(true, true, true, 1.f) == EState::Alerted);
+	return true;
+}
+
+namespace
+{
+	/** Enemy at the origin facing +X with the project blackboard, and a player; the timer is not ticked, tests call UpdateAlert. */
+	struct FARAlertFixture
+	{
+		FTestWorldWrapper WorldWrapper;
+		AAREnemyCharacter* Enemy = nullptr;
+		AAREnemyAIController* Controller = nullptr;
+		AARPlayerCharacter* Player = nullptr;
+		UBlackboardComponent* Blackboard = nullptr;
+
+		bool Init(FAutomationTestBase& Test, const FVector& PlayerLocation)
+		{
+			if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+			{
+				WorldWrapper.ForwardErrorMessages(&Test);
+				return false;
+			}
+			UWorld* World = WorldWrapper.GetTestWorld();
+			World->CreateAISystem();
+
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			Enemy = World->SpawnActor<AAREnemyCharacter>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+			Player = World->SpawnActor<AARPlayerCharacter>(PlayerLocation, FRotator::ZeroRotator, Params);
+			Controller = Enemy ? Cast<AAREnemyAIController>(Enemy->GetController()) : nullptr;
+			if (!Test.TestNotNull(TEXT("enemy AI controller"), Controller) || !Test.TestNotNull(TEXT("player"), Player))
+			{
+				return false;
+			}
+
+			UBlackboardData* Data = NewObject<UBlackboardData>(GetTransientPackage());
+			UARAIAssetLibrary::SetupEnemyBlackboard(Data);
+			return Test.TestTrue(TEXT("blackboard in use"), Controller->UseBlackboard(Data, Blackboard)) && Test.TestNotNull(TEXT("blackboard"), Blackboard);
+		}
+
+		void Run(float Seconds)
+		{
+			for (float T = 0.f; T < Seconds - KINDA_SMALL_NUMBER; T += 0.1f)
+			{
+				Controller->UpdateAlert(0.1f);
+			}
+		}
+
+		float Speed() const { return Enemy->GetCharacterMovement()->MaxWalkSpeed; }
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertNearTest, "ActionRoguelike.Alert.NearPlayerIsSpottedQuickly", AR_TEST_FLAGS)
+bool FARAlertNearTest::RunTest(const FString& Parameters)
+{
+	FARAlertFixture F;
+	if (!F.Init(*this, FVector(300.f, 0.f, 0.f)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("calm walk speed after possession"), F.Speed(), 200.f);
+
+	F.Controller->HandleSight(F.Player, true, F.Player->GetActorLocation());
+	F.Run(0.2f);
+	TestTrue(TEXT("0.2 s: suspicious, not hunting yet"), F.Controller->GetAlertState() == ARAlert::EState::Suspicious && !F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor));
+	TestTrue(TEXT("walks toward the glimpse"), F.Blackboard->IsVectorValueSet(ARBlackboard::InvestigateLocation));
+
+	F.Run(0.2f);
+	TestTrue(TEXT("0.4 s: hunting"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor) == F.Player);
+	TestTrue(TEXT("alerted"), F.Controller->GetAlertState() == ARAlert::EState::Alerted);
+	TestFalse(TEXT("the spot to check is dropped"), F.Blackboard->IsVectorValueSet(ARBlackboard::InvestigateLocation));
+	TestEqual(TEXT("runs while hunting"), F.Speed(), 450.f);
+
+	// Lost sight: no more live tracking, search the last known location.
+	const FVector LastSeen(320.f, 10.f, 0.f);
+	F.Controller->HandleSight(F.Player, false, LastSeen);
+	F.Run(0.1f);
+	TestNull(TEXT("target dropped at once"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor));
+	TestTrue(TEXT("searching where it was last seen"), F.Controller->GetAlertState() == ARAlert::EState::Searching
+		&& F.Blackboard->GetValueAsVector(ARBlackboard::LastKnownLocation).Equals(LastSeen));
+	TestEqual(TEXT("walks while searching"), F.Speed(), 200.f);
+
+	// A noise during the search moves it.
+	const FVector Noise(-500.f, 200.f, 0.f);
+	F.Controller->HandleHeardNoise(Noise, 1200.f);
+	TestTrue(TEXT("the noise moves the search"), F.Blackboard->GetValueAsVector(ARBlackboard::LastKnownLocation).Equals(Noise));
+	TestFalse(TEXT("not an investigation while searching"), F.Blackboard->IsVectorValueSet(ARBlackboard::InvestigateLocation));
+
+	// Seen again during the search: the gauge is still high, so it is spotted within one tick.
+	F.Controller->HandleSight(F.Player, true, F.Player->GetActorLocation());
+	F.Run(0.1f);
+	TestTrue(TEXT("seen again while searching: hunting at once"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor) == F.Player);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertFarTest, "ActionRoguelike.Alert.FarPlayerTakesTimeAndFades", AR_TEST_FLAGS)
+bool FARAlertFarTest::RunTest(const FString& Parameters)
+{
+	FARAlertFixture F;
+	if (!F.Init(*this, FVector(1400.f, 0.f, 0.f)))
+	{
+		return false;
+	}
+
+	// 1400 cm: about 2.8 s to fill.
+	F.Controller->HandleSight(F.Player, true, F.Player->GetActorLocation());
+	F.Run(1.f);
+	TestNull(TEXT("1 s at 1400 cm: not hunting"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor));
+	TestTrue(TEXT("but suspicious"), F.Controller->GetAlertState() == ARAlert::EState::Suspicious);
+	const float Gauge = F.Controller->GetAlertGauge();
+	TestTrue(TEXT("gauge between 0.3 and 0.4"), Gauge > 0.3f && Gauge < 0.4f);
+
+	// Out of sight before it fills: the gauge holds for 1 s, then fades.
+	F.Controller->HandleSight(F.Player, false, F.Player->GetActorLocation());
+	F.Run(1.f);
+	TestEqual(TEXT("held during the delay"), F.Controller->GetAlertGauge(), Gauge, 0.03f);
+	F.Run(2.f);
+	TestEqual(TEXT("fades at 0.25/s"), F.Controller->GetAlertGauge(), FMath::Max(0.f, Gauge - 0.5f), 0.03f);
+	TestNull(TEXT("never hunted"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor));
+	TestFalse(TEXT("an unhunted player leaves no search"), F.Blackboard->IsVectorValueSet(ARBlackboard::LastKnownLocation));
+
+	// The tree has looked (spot cleared) and the gauge is empty: unaware.
+	F.Blackboard->ClearValue(ARBlackboard::InvestigateLocation);
+	F.Run(2.f);
+	TestTrue(TEXT("unaware again"), F.Controller->GetAlertState() == ARAlert::EState::Unaware);
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

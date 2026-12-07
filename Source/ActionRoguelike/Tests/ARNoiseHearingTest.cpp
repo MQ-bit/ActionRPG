@@ -86,7 +86,7 @@ bool FARNoiseInvestigateTest::RunTest(const FString& Parameters)
 	// The native enemy has no behavior tree: give the controller a blackboard with the two keys the tree asset defines.
 	UBlackboardData* Data = NewObject<UBlackboardData>(GetTransientPackage());
 	Data->UpdatePersistentKey<UBlackboardKeyType_Object>(ARBlackboard::TargetActor);
-	Data->UpdatePersistentKey<UBlackboardKeyType_Vector>(ARBlackboard::NoiseLocation);
+	Data->UpdatePersistentKey<UBlackboardKeyType_Vector>(ARBlackboard::InvestigateLocation);
 	Data->UpdateKeyIDs();
 	UBlackboardComponent* Blackboard = nullptr;
 	if (!TestTrue(TEXT("blackboard in use"), Controller->UseBlackboard(Data, Blackboard)) || !TestNotNull(TEXT("blackboard component"), Blackboard))
@@ -102,25 +102,25 @@ bool FARNoiseInvestigateTest::RunTest(const FString& Parameters)
 	const FVector A = EnemyLocation + FVector(800.f, 0.f, 0.f);
 	Controller->HandleHeardNoise(A, 1200.f);
 	TestTrue(TEXT("A heard"), Controller->GetLastHeardNoise(Noise));
-	TestTrue(TEXT("A is the noise to investigate"), Blackboard->GetValueAsVector(ARBlackboard::NoiseLocation).Equals(A));
+	TestTrue(TEXT("A is the noise to investigate"), Blackboard->GetValueAsVector(ARBlackboard::InvestigateLocation).Equals(A));
 
 	// B: 400 - 300 = 100, weaker than A: A stays while it waits to be investigated.
 	const FVector B = EnemyLocation + FVector(0.f, 300.f, 0.f);
 	Controller->HandleHeardNoise(B, 400.f);
-	TestTrue(TEXT("a weaker noise does not replace a pending one"), Blackboard->GetValueAsVector(ARBlackboard::NoiseLocation).Equals(A));
+	TestTrue(TEXT("a weaker noise does not replace a pending one"), Blackboard->GetValueAsVector(ARBlackboard::InvestigateLocation).Equals(A));
 
 	// C: 1500 - 200 = 1300, stronger: it replaces A.
 	const FVector C = EnemyLocation + FVector(-200.f, 0.f, 0.f);
 	Controller->HandleHeardNoise(C, 1500.f);
-	TestTrue(TEXT("a stronger noise replaces the pending one"), Blackboard->GetValueAsVector(ARBlackboard::NoiseLocation).Equals(C));
+	TestTrue(TEXT("a stronger noise replaces the pending one"), Blackboard->GetValueAsVector(ARBlackboard::InvestigateLocation).Equals(C));
 
 	// The tree has looked (key cleared): the weak B now counts.
-	Blackboard->ClearValue(ARBlackboard::NoiseLocation);
+	Blackboard->ClearValue(ARBlackboard::InvestigateLocation);
 	Controller->HandleHeardNoise(B, 400.f);
-	TestTrue(TEXT("after the look any noise counts"), Blackboard->GetValueAsVector(ARBlackboard::NoiseLocation).Equals(B));
+	TestTrue(TEXT("after the look any noise counts"), Blackboard->GetValueAsVector(ARBlackboard::InvestigateLocation).Equals(B));
 
 	// A seen target: noises are ignored (sight wins).
-	Blackboard->ClearValue(ARBlackboard::NoiseLocation);
+	Blackboard->ClearValue(ARBlackboard::InvestigateLocation);
 	AARPlayerCharacter* Player = SpawnAt<AARPlayerCharacter>(World, EnemyLocation + FVector(500.f, 0.f, 0.f));
 	if (!TestNotNull(TEXT("player"), Player))
 	{
@@ -128,7 +128,7 @@ bool FARNoiseInvestigateTest::RunTest(const FString& Parameters)
 	}
 	Blackboard->SetValueAsObject(ARBlackboard::TargetActor, Player);
 	Controller->HandleHeardNoise(A, 1200.f);
-	TestFalse(TEXT("no noise to investigate while a target is seen"), Blackboard->IsVectorValueSet(ARBlackboard::NoiseLocation));
+	TestFalse(TEXT("no noise to investigate while a target is seen"), Blackboard->IsVectorValueSet(ARBlackboard::InvestigateLocation));
 	return true;
 }
 
