@@ -38,8 +38,26 @@ public:
 	void SetWalking(bool bWalk);
 	bool IsWalking() const { return bWalking; }
 
+	/** Tells hostile listeners (enemy hearing) about a noise of RadiusCm at the feet. 0 or less does nothing. `ar.Noise.Debug 1` draws it. */
+	void ReportNoise(float RadiusCm);
+
+	/** Noise at the end of a finished vault or mantle (called by UARGA_Parkour). */
+	void ReportParkourNoise(bool bMantle);
+
+	/** Footstep radius for the current ground speed (0 when standing or in the air). */
+	float GetFootstepNoiseRadius() const;
+
 protected:
 	virtual void BeginPlay() override;
+	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
+	virtual void Landed(const FHitResult& Hit) override;
+
+	/** Reports a footstep every FootstepIntervalSeconds while moving on the ground. */
+	void FootstepTick();
+	FTimerHandle FootstepTimer;
+
+	/** Height where the current fall started (cm), for the landing noise. shortcut: a jump counts from take-off, not from its apex; track the highest point if jumps should be louder. */
+	float FallStartZ = 0.f;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	void Move(const FInputActionValue& Value);
@@ -154,6 +172,39 @@ protected:
 	/** How long (s) a jump press made too far from a vaultable wall is kept: the character runs up to it, then the parkour starts. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0"))
 	float ParkourBufferSeconds = 0.6f;
+
+	/** Footstep noise radius (cm) at walk speed and below. */
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
+	float WalkNoiseRadius = 400.f;
+
+	/** Footstep noise radius (cm) at jog speed; between walk and jog it is interpolated by speed. */
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
+	float JogNoiseRadius = 1200.f;
+
+	/** Time between footstep noises while moving (s). */
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0.05"))
+	float FootstepIntervalSeconds = 0.35f;
+
+	/** Falls shorter than this (cm) land silently; from here the landing noise grows from LandingMinNoiseRadius to LandingMaxNoiseRadius at LandingMaxNoiseHeight. */
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
+	float LandingMinNoiseHeight = 150.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
+	float LandingMaxNoiseHeight = 600.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
+	float LandingMinNoiseRadius = 600.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
+	float LandingMaxNoiseRadius = 1500.f;
+
+	/** Noise radius (cm) when a vault ends. */
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
+	float VaultNoiseRadius = 400.f;
+
+	/** Noise radius (cm) when a mantle ends. */
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
+	float MantleNoiseRadius = 600.f;
 
 	/** Player HUD health bar, shown for the local player. Optional. Set in the character's data-only Blueprint. */
 	UPROPERTY(EditDefaultsOnly, Category = "UI")

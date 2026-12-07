@@ -188,7 +188,7 @@ bool FAREnemyRemembersTargetTest::RunTest(const FString& Parameters)
 
 	const UAISenseConfig* Sight = Controller->GetPerceptionComponent()->GetSenseConfig(UAISense::GetSenseID<UAISense_Sight>());
 	if (!TestNotNull(TEXT("sight config"), Sight)) { return false; }
-	TestEqual(TEXT("a lost target is remembered for ARAI::TargetMemorySeconds"), Sight->GetMaxAge(), ARAI::TargetMemorySeconds);
+	TestEqual(TEXT("sight stimuli age out after ARAI::TargetMemorySeconds"), Sight->GetMaxAge(), ARAI::TargetMemorySeconds);
 	return true;
 }
 

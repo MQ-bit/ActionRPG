@@ -18,6 +18,12 @@
 #include "Character/ARLockOnComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "UI/ARHealthBarWidget.h"
+#include "Core/ARNoise.h"
+#include "DrawDebugHelpers.h"
+#include "HAL/IConsoleManager.h"
+#include "Perception/AISense_Hearing.h"
+
+static TAutoConsoleVariable<int32> CVarNoiseDebug(TEXT("ar.Noise.Debug"), 0, TEXT("1: draw every player noise as a sphere of its hearing radius for 2 s."));
 
 AARPlayerCharacter::AARPlayerCharacter()
 {
@@ -57,9 +63,66 @@ void AARPlayerCharacter::SetWalking(bool bWalk)
 	}
 }
 
+float AARPlayerCharacter::GetFootstepNoiseRadius() const
+{
+	const UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!Movement || !Movement->IsMovingOnGround())
+	{
+		return 0.f;
+	}
+	const float JogSpeed = RunSpeed > 0.f ? RunSpeed : Movement->MaxWalkSpeed;
+	// shortcut: no crouch yet (S3), so bCrouched is always false.
+	return ARNoise::FootstepRadius(GetVelocity().Size2D(), WalkSpeed, JogSpeed, WalkNoiseRadius, JogNoiseRadius, false);
+}
+
+void AARPlayerCharacter::ReportNoise(float RadiusCm)
+{
+	if (RadiusCm <= 0.f || !GetWorld())
+	{
+		return;
+	}
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	UAISense_Hearing::ReportNoiseEvent(this, Feet, ARNoise::LoudnessForRadius(RadiusCm), this);
+	if (CVarNoiseDebug.GetValueOnGameThread() != 0)
+	{
+		DrawDebugSphere(GetWorld(), Feet, RadiusCm, 16, FColor::Yellow, false, 2.f);
+	}
+}
+
+void AARPlayerCharacter::ReportParkourNoise(bool bMantle)
+{
+	ReportNoise(bMantle ? MantleNoiseRadius : VaultNoiseRadius);
+}
+
+void AARPlayerCharacter::FootstepTick()
+{
+	// A vault or mantle reports its own noise when it ends.
+	if (!AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
+	{
+		ReportNoise(GetFootstepNoiseRadius());
+	}
+}
+
+void AARPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+	if (GetCharacterMovement()->MovementMode == MOVE_Falling)
+	{
+		FallStartZ = GetActorLocation().Z;
+	}
+}
+
+void AARPlayerCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	ReportNoise(ARNoise::LandingRadius(FallStartZ - GetActorLocation().Z, LandingMinNoiseHeight, LandingMaxNoiseHeight, LandingMinNoiseRadius, LandingMaxNoiseRadius));
+}
+
 void AARPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	GetWorldTimerManager().SetTimer(FootstepTimer, this, &AARPlayerCharacter::FootstepTick, FootstepIntervalSeconds, true);
 
 	if (ParkourIKAnimClass)
 	{

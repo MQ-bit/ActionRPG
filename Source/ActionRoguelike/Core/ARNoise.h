@@ -20,6 +20,44 @@ namespace ARNoise
 		uint8 Kind = Footstep;
 	};
 
+	/**
+	 * Upper bound of every enemy's hearing (cm). A noise is reported with Loudness = radius / HearingRangeCm, so the engine's hearing check
+	 * (distance <= HearingRange * Loudness) uses the noise's own radius and the listener reads the radius back from the stimulus strength.
+	 */
+	constexpr float HearingRangeCm = 3000.f;
+
+	inline float LoudnessForRadius(float RadiusCm) { return FMath::Clamp(RadiusCm / HearingRangeCm, 0.f, 1.f); }
+	inline float RadiusForLoudness(float Loudness) { return Loudness * HearingRangeCm; }
+
+	/** Footstep radius (cm) at a ground speed: 0 when standing or crouched, WalkRadius up to WalkSpeed, then linear up to JogRadius at JogSpeed. */
+	inline float FootstepRadius(float Speed, float WalkSpeed, float JogSpeed, float WalkRadius, float JogRadius, bool bCrouched)
+	{
+		if (bCrouched || Speed < 10.f)
+		{
+			return 0.f;
+		}
+		if (Speed <= WalkSpeed)
+		{
+			return WalkRadius;
+		}
+		if (JogSpeed <= WalkSpeed)
+		{
+			return JogRadius;
+		}
+		return FMath::Lerp(WalkRadius, JogRadius, FMath::Clamp((Speed - WalkSpeed) / (JogSpeed - WalkSpeed), 0.f, 1.f));
+	}
+
+	/** Landing radius (cm) after a fall: 0 below MinHeight, then linear from MinRadius to MaxRadius at MaxHeight and above. */
+	inline float LandingRadius(float FallHeight, float MinHeight, float MaxHeight, float MinRadius, float MaxRadius)
+	{
+		if (FallHeight < MinHeight)
+		{
+			return 0.f;
+		}
+		const float Alpha = MaxHeight > MinHeight ? FMath::Clamp((FallHeight - MinHeight) / (MaxHeight - MinHeight), 0.f, 1.f) : 1.f;
+		return FMath::Lerp(MinRadius, MaxRadius, Alpha);
+	}
+
 	inline bool CanHear(const FVector& Listener, const FARNoiseEvent& Event, double Now, double MaxAgeSeconds)
 	{
 		return Event.Loudness > 0.f

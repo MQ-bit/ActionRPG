@@ -129,4 +129,44 @@ bool FARNoiseEdgeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARNoiseFootstepTest, "ActionRoguelike.Noise.FootstepRadius", AR_TEST_FLAGS)
+bool FARNoiseFootstepTest::RunTest(const FString& Parameters)
+{
+	// Walk 300 cm/s -> 400 cm, jog 500 cm/s -> 1200 cm.
+	auto Radius = [](float Speed, bool bCrouched = false) { return ARNoise::FootstepRadius(Speed, 300.f, 500.f, 400.f, 1200.f, bCrouched); };
+	TestEqual(TEXT("standing is silent"), Radius(0.f), 0.f);
+	TestEqual(TEXT("a drift under 10 cm/s is silent"), Radius(9.f), 0.f);
+	TestEqual(TEXT("slow walk is the walk radius"), Radius(100.f), 400.f);
+	TestEqual(TEXT("walk speed is the walk radius"), Radius(300.f), 400.f);
+	TestEqual(TEXT("halfway to the jog is halfway"), Radius(400.f), 800.f);
+	TestEqual(TEXT("jog speed is the jog radius"), Radius(500.f), 1200.f);
+	TestEqual(TEXT("faster than the jog stays at the jog radius"), Radius(900.f), 1200.f);
+	TestEqual(TEXT("crouched is silent even at speed"), Radius(500.f, true), 0.f);
+	TestEqual(TEXT("jog not faster than walk: above the walk speed is the jog radius"), ARNoise::FootstepRadius(350.f, 300.f, 300.f, 400.f, 1200.f, false), 1200.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARNoiseLandingTest, "ActionRoguelike.Noise.LandingRadius", AR_TEST_FLAGS)
+bool FARNoiseLandingTest::RunTest(const FString& Parameters)
+{
+	// From 150 cm (600 cm radius) to 600 cm (1500 cm radius).
+	auto Radius = [](float Height) { return ARNoise::LandingRadius(Height, 150.f, 600.f, 600.f, 1500.f); };
+	TestEqual(TEXT("a step down is silent"), Radius(149.f), 0.f);
+	TestEqual(TEXT("the threshold is the min radius"), Radius(150.f), 600.f);
+	TestEqual(TEXT("halfway"), Radius(375.f), 1050.f);
+	TestEqual(TEXT("max height is the max radius"), Radius(600.f), 1500.f);
+	TestEqual(TEXT("higher stays at the max radius"), Radius(2000.f), 1500.f);
+	TestEqual(TEXT("max height not above min: the max radius"), ARNoise::LandingRadius(200.f, 150.f, 150.f, 600.f, 1500.f), 1500.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARNoiseLoudnessTest, "ActionRoguelike.Noise.LoudnessRoundTrip", AR_TEST_FLAGS)
+bool FARNoiseLoudnessTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("radius survives the loudness round trip"), ARNoise::RadiusForLoudness(ARNoise::LoudnessForRadius(1200.f)), 1200.f, 0.01f);
+	TestEqual(TEXT("loudness is clamped to the hearing range"), ARNoise::LoudnessForRadius(ARNoise::HearingRangeCm * 2.f), 1.f);
+	TestEqual(TEXT("no negative loudness"), ARNoise::LoudnessForRadius(-5.f), 0.f);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
