@@ -6,7 +6,7 @@
 #include "BehaviorTree/Tasks/BTTask_BlackboardBase.h"
 #include "BTTask_ARClearBlackboardKey.generated.h"
 
-/** Clears the selected blackboard key and succeeds (e.g. NoiseLocation once the enemy has looked at the spot). */
+/** Clears the selected blackboard key and succeeds (e.g. InvestigateLocation once the enemy has looked at the spot). */
 UCLASS(meta = (DisplayName = "AR Clear Blackboard Key"))
 class ACTIONROGUELIKE_API UBTTask_ARClearBlackboardKey : public UBTTask_BlackboardBase
 {
