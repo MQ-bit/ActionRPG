@@ -6,9 +6,11 @@
 #include "AI/AREnemyAIController.h"
 #include "AI/BTService_ARUpdateTargetDistance.h"
 #include "AI/BTTask_ARActivateAbilityByTag.h"
+#include "AI/BTTask_ARClearBlackboardKey.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Bool.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Float.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Object.h"
+#include "BehaviorTree/Blackboard/BlackboardKeyType_Vector.h"
 #include "BehaviorTree/BlackboardData.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/Composites/BTComposite_Selector.h"
@@ -112,6 +114,7 @@ bool UARAIAssetLibrary::SetupEnemyBlackboard(UBlackboardData* Blackboard)
 	EnsureKey(Blackboard, ARBlackboard::TargetActor, TargetType);
 	EnsureKey(Blackboard, DistanceKeyName, NewObject<UBlackboardKeyType_Float>(Blackboard));
 	EnsureKey(Blackboard, InAttackRangeKeyName, NewObject<UBlackboardKeyType_Bool>(Blackboard));
+	EnsureKey(Blackboard, ARBlackboard::NoiseLocation, NewObject<UBlackboardKeyType_Vector>(Blackboard));
 	Blackboard->UpdateKeyIDs();
 	Blackboard->MarkPackageDirty();
 	return true;
@@ -156,7 +159,7 @@ bool UARAIAssetLibrary::BuildEnemyBehaviorTree(UBehaviorTree* Tree, UBlackboardD
 
 	AddCompositeChild(Root, Attack, MakeKeyDecorator(Root, InAttackRangeKeyName, TEXT("LowerPriority"), TEXT("In Attack Range"), bOk));
 
-	// 2) Has a target: walk to it. Stops if the target is lost.
+	// 2) Has a target: walk to it. Stops if the target is lost, and cuts the investigation or the idle short when a target is seen.
 	UBTComposite_Sequence* Chase = NewObject<UBTComposite_Sequence>(Tree);
 	Chase->NodeName = TEXT("Chase");
 
@@ -165,9 +168,39 @@ bool UARAIAssetLibrary::BuildEnemyBehaviorTree(UBehaviorTree* Tree, UBlackboardD
 	bOk &= SetProp(Move, TEXT("AcceptableRadius"), FloatOrKeyText(150.f));
 	AddTask(Chase, Move);
 
-	AddCompositeChild(Root, Chase, MakeKeyDecorator(Root, ARBlackboard::TargetActor, TEXT("Self"), TEXT("Has Target"), bOk));
+	AddCompositeChild(Root, Chase, MakeKeyDecorator(Root, ARBlackboard::TargetActor, TEXT("Both"), TEXT("Has Target"), bOk));
 
-	// 3) Nothing to do: idle.
+	// 3) Heard a noise: go to the spot, look around, then forget it. Unreachable spots are forgotten too, so the enemy does not retry forever.
+	UBTComposite_Sequence* Investigate = NewObject<UBTComposite_Sequence>(Tree);
+	Investigate->NodeName = TEXT("Investigate");
+
+	UBTComposite_Selector* GoLook = NewObject<UBTComposite_Selector>(Tree);
+	GoLook->NodeName = TEXT("Go To Noise (or give up)");
+	UBTTask_MoveTo* MoveToNoise = NewObject<UBTTask_MoveTo>(Tree);
+	bOk &= SetProp(MoveToNoise, TEXT("BlackboardKey"), KeyText(ARBlackboard::NoiseLocation));
+	bOk &= SetProp(MoveToNoise, TEXT("AcceptableRadius"), FloatOrKeyText(100.f));
+	AddTask(GoLook, MoveToNoise);
+	UBTTask_Wait* GiveUp = NewObject<UBTTask_Wait>(Tree);
+	GiveUp->NodeName = TEXT("Unreachable");
+	bOk &= SetProp(GiveUp, TEXT("WaitTime"), FloatOrKeyText(0.f));
+	AddTask(GoLook, GiveUp);
+	FBTCompositeChild GoLookChild;
+	GoLookChild.ChildComposite = GoLook;
+	Investigate->Children.Add(GoLookChild);
+
+	UBTTask_Wait* LookAround = NewObject<UBTTask_Wait>(Tree);
+	LookAround->NodeName = TEXT("Look Around");
+	bOk &= SetProp(LookAround, TEXT("WaitTime"), FloatOrKeyText(2.f));
+	AddTask(Investigate, LookAround);
+
+	UBTTask_ARClearBlackboardKey* Forget = NewObject<UBTTask_ARClearBlackboardKey>(Tree);
+	bOk &= SetProp(Forget, TEXT("BlackboardKey"), KeyText(ARBlackboard::NoiseLocation));
+	AddTask(Investigate, Forget);
+
+	// None: the tree clears the key itself at the end; a seen target interrupts through the chase decorator.
+	AddCompositeChild(Root, Investigate, MakeKeyDecorator(Root, ARBlackboard::NoiseLocation, TEXT("None"), TEXT("Heard Noise"), bOk));
+
+	// 4) Nothing to do: idle.
 	UBTTask_Wait* Idle = NewObject<UBTTask_Wait>(Tree);
 	Idle->NodeName = TEXT("Idle");
 	bOk &= SetProp(Idle, TEXT("WaitTime"), FloatOrKeyText(1.f));
