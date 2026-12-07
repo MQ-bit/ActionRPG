@@ -8,12 +8,15 @@
 #include "AI/AREnemyAIController.h"
 #include "AI/BTService_ARUpdateTargetDistance.h"
 #include "AI/BTTask_ARActivateAbilityByTag.h"
+#include "AI/BTTask_ARClearBlackboardKey.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Object.h"
+#include "BehaviorTree/Blackboard/BlackboardKeyType_Vector.h"
 #include "BehaviorTree/BlackboardData.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/Composites/BTComposite_Selector.h"
 #include "BehaviorTree/Composites/BTComposite_Sequence.h"
 #include "BehaviorTree/Decorators/BTDecorator_Blackboard.h"
+#include "BehaviorTree/Decorators/BTDecorator_Loop.h"
 #include "BehaviorTree/Tasks/BTTask_MoveTo.h"
 #include "GameFramework/Actor.h"
 #include "UObject/Package.h"
@@ -30,6 +33,21 @@ bool FARAIBlackboardTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("TargetActor key exists"), Blackboard->GetKeyID(ARBlackboard::TargetActor) != FBlackboard::InvalidKey);
 	TestTrue(TEXT("DistanceToTarget key exists"), Blackboard->GetKeyID(TEXT("DistanceToTarget")) != FBlackboard::InvalidKey);
 	TestTrue(TEXT("bInAttackRange key exists"), Blackboard->GetKeyID(TEXT("bInAttackRange")) != FBlackboard::InvalidKey);
+	const FBlackboardEntry* Noise = Blackboard->GetKey(Blackboard->GetKeyID(ARBlackboard::InvestigateLocation));
+	TestTrue(TEXT("InvestigateLocation is a Vector key"), Noise && Cast<UBlackboardKeyType_Vector>(Noise->KeyType) != nullptr);
+	for (const FName Key : { ARBlackboard::LastKnownLocation, ARBlackboard::SearchPoint })
+	{
+		const FBlackboardEntry* Entry = Blackboard->GetKey(Blackboard->GetKeyID(Key));
+		TestTrue(FString::Printf(TEXT("%s is a Vector key"), *Key.ToString()), Entry && Cast<UBlackboardKeyType_Vector>(Entry->KeyType) != nullptr);
+	}
+
+	// An asset built before S2 has NoiseLocation: setup drops it.
+	FBlackboardEntry Old;
+	Old.EntryName = TEXT("NoiseLocation");
+	Old.KeyType = NewObject<UBlackboardKeyType_Vector>(Blackboard);
+	Blackboard->Keys.Add(Old);
+	UARAIAssetLibrary::SetupEnemyBlackboard(Blackboard);
+	TestTrue(TEXT("the old NoiseLocation key is removed"), Blackboard->GetKeyID(TEXT("NoiseLocation")) == FBlackboard::InvalidKey);
 
 	const FBlackboardEntry* Target = Blackboard->GetKey(Blackboard->GetKeyID(ARBlackboard::TargetActor));
 	const UBlackboardKeyType_Object* TargetType = Target ? Cast<UBlackboardKeyType_Object>(Target->KeyType) : nullptr;
@@ -61,11 +79,11 @@ bool FARAITreeTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	TestEqual(TEXT("root has three branches"), Root->Children.Num(), 3);
+	TestEqual(TEXT("root has five branches"), Root->Children.Num(), 5);
 	TestEqual(TEXT("root has the distance service"), Root->Services.Num(), 1);
 	TestTrue(TEXT("service is the project service"), Root->Services.Num() > 0 && Root->Services[0]->IsA<UBTService_ARUpdateTargetDistance>());
 
-	if (Root->Children.Num() != 3) { return false; }
+	if (Root->Children.Num() != 5) { return false; }
 
 	const FBTCompositeChild& Attack = Root->Children[0];
 	TestTrue(TEXT("branch 1 is a sequence"), Attack.ChildComposite && Attack.ChildComposite->IsA<UBTComposite_Sequence>());
@@ -83,7 +101,51 @@ bool FARAITreeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("branch 2 moves to the target"), Chase.ChildComposite && Chase.ChildComposite->Children.Num() == 1
 		&& Chase.ChildComposite->Children[0].ChildTask && Chase.ChildComposite->Children[0].ChildTask->IsA<UBTTask_MoveTo>());
 
-	TestTrue(TEXT("branch 3 is the idle task"), Root->Children[2].ChildTask != nullptr);
+	const UBTDecorator_Blackboard* HasTarget = Chase.Decorators.Num() == 1 ? Cast<UBTDecorator_Blackboard>(Chase.Decorators[0]) : nullptr;
+	TestTrue(TEXT("a seen target interrupts lower branches (investigate, idle)"), HasTarget && HasTarget->GetFlowAbortMode() == EBTFlowAbortMode::Both);
+
+	// Search: (move to the last known location + 3 search spots, or give up), clear the key; restarts when the key changes.
+	const FBTCompositeChild& Search = Root->Children[2];
+	TestTrue(TEXT("branch 3 is a sequence"), Search.ChildComposite && Search.ChildComposite->IsA<UBTComposite_Sequence>());
+	const UBTDecorator_Blackboard* LostTarget = Search.Decorators.Num() == 1 ? Cast<UBTDecorator_Blackboard>(Search.Decorators[0]) : nullptr;
+	TestTrue(TEXT("branch 3 runs on the last known location and restarts when it moves"), LostTarget && LostTarget->GetSelectedBlackboardKey() == ARBlackboard::LastKnownLocation
+		&& LostTarget->GetFlowAbortMode() == EBTFlowAbortMode::Self);
+	if (Search.ChildComposite && Search.ChildComposite->Children.Num() == 2)
+	{
+		const UBTCompositeNode* OrGiveUp = Search.ChildComposite->Children[0].ChildComposite;
+		const UBTCompositeNode* Steps = OrGiveUp && OrGiveUp->Children.Num() == 2 ? OrGiveUp->Children[0].ChildComposite : nullptr;
+		TestTrue(TEXT("search steps: move to the last known location, then a looped look"), Steps && Steps->Children.Num() == 2
+			&& Steps->Children[0].ChildTask && Steps->Children[0].ChildTask->IsA<UBTTask_MoveTo>()
+			&& Steps->Children[1].Decorators.Num() == 1 && Steps->Children[1].Decorators[0]->IsA<UBTDecorator_Loop>());
+		TestTrue(TEXT("search ends by clearing the last known location"), Search.ChildComposite->Children[1].ChildTask
+			&& Search.ChildComposite->Children[1].ChildTask->IsA<UBTTask_ARClearBlackboardKey>());
+	}
+	else
+	{
+		AddError(TEXT("search branch must have two steps"));
+	}
+
+	// Investigate: (move to the spot, or give up), look around, clear the key.
+	const FBTCompositeChild& Investigate = Root->Children[3];
+	TestTrue(TEXT("branch 4 is a sequence"), Investigate.ChildComposite && Investigate.ChildComposite->IsA<UBTComposite_Sequence>());
+	const UBTDecorator_Blackboard* HeardNoise = Investigate.Decorators.Num() == 1 ? Cast<UBTDecorator_Blackboard>(Investigate.Decorators[0]) : nullptr;
+	TestTrue(TEXT("branch 4 restarts itself when a new spot replaces the key"), HeardNoise && HeardNoise->GetFlowAbortMode() == EBTFlowAbortMode::Self
+		&& [HeardNoise]() { const FProperty* P = UBTDecorator_Blackboard::StaticClass()->FindPropertyByName(TEXT("NotifyObserver"));
+			return P && *P->ContainerPtrToValuePtr<uint8>(HeardNoise) == EBTBlackboardRestart::ValueChange; }());
+	if (Investigate.ChildComposite && Investigate.ChildComposite->Children.Num() == 3)
+	{
+		const TArray<FBTCompositeChild>& Steps = Investigate.ChildComposite->Children;
+		const UBTCompositeNode* GoLook = Steps[0].ChildComposite;
+		TestTrue(TEXT("first step: a selector that moves to the noise or gives up"), GoLook && GoLook->IsA<UBTComposite_Selector>() && GoLook->Children.Num() == 2
+			&& GoLook->Children[0].ChildTask && GoLook->Children[0].ChildTask->IsA<UBTTask_MoveTo>());
+		TestTrue(TEXT("last step clears the noise key"), Steps[2].ChildTask && Steps[2].ChildTask->IsA<UBTTask_ARClearBlackboardKey>());
+	}
+	else
+	{
+		AddError(TEXT("investigate branch must have three steps"));
+	}
+
+	TestTrue(TEXT("branch 5 is the idle task"), Root->Children[4].ChildTask != nullptr);
 	return true;
 }
 
