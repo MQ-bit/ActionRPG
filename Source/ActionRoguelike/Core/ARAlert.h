@@ -32,6 +32,10 @@ struct FARAlertTuning
 	UPROPERTY(EditAnywhere, Category = "Alert", meta = (ClampMin = "0", ClampMax = "1"))
 	float EdgeFactor = 0.5f;
 
+	/** Stealth of a crouched character: the gauge fills this many times as fast as for a standing one. */
+	UPROPERTY(EditAnywhere, Category = "Alert", meta = (ClampMin = "0", ClampMax = "1"))
+	float CrouchedStealth = 0.5f;
+
 	/** Seconds without seeing anything before the gauge starts to drop. */
 	UPROPERTY(EditAnywhere, Category = "Alert", meta = (ClampMin = "0"))
 	float DecayDelaySeconds = 1.f;

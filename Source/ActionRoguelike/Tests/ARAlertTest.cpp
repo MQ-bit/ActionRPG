@@ -150,6 +150,27 @@ bool FARAlertNearTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertCrouchedTest, "ActionRoguelike.Alert.CrouchedPlayerTakesTwiceAsLong", AR_TEST_FLAGS)
+bool FARAlertCrouchedTest::RunTest(const FString& Parameters)
+{
+	FARAlertFixture F;
+	if (!F.Init(*this, FVector(1400.f, 0.f, 0.f)))
+	{
+		return false;
+	}
+
+	// Standing at 1400 cm fills in ~2.8 s; crouched (stealth 0.5) in ~5.6 s.
+	F.Player->bIsCrouched = true;
+	F.Controller->HandleSight(F.Player, true, F.Player->GetActorLocation());
+	F.Run(1.f);
+	TestEqual(TEXT("half the standing rate after 1 s"), F.Controller->GetAlertGauge(), 0.5f / 2.775f, 0.02f);
+	F.Run(3.f);
+	TestNull(TEXT("4 s crouched at 1400 cm: still not hunting"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor));
+	F.Run(2.f);
+	TestTrue(TEXT("6 s: hunting"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor) == F.Player);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertFarTest, "ActionRoguelike.Alert.FarPlayerTakesTimeAndFades", AR_TEST_FLAGS)
 bool FARAlertFarTest::RunTest(const FString& Parameters)
 {
