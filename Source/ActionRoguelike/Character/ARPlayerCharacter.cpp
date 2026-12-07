@@ -280,6 +280,8 @@ void AARPlayerCharacter::ARCrouch()
 	if (!AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
 		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
 	{
+		// A jump pressed just before must not start a standing parkour move from the crouch.
+		ClearParkourBuffer();
 		Crouch();
 	}
 }
