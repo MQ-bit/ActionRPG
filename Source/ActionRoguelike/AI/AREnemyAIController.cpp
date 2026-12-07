@@ -13,6 +13,12 @@
 #include "Perception/AISenseConfig_Hearing.h"
 #include "Perception/AISenseConfig_Sight.h"
 #include "Perception/AISense_Hearing.h"
+#include "DrawDebugHelpers.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Character.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<int32> CVarAlertDebug(TEXT("ar.Alert.Debug"), 0, TEXT("1: show each enemy's alert state and gauge above its head."));
 
 AAREnemyAIController::AAREnemyAIController()
 {
@@ -40,12 +46,18 @@ AAREnemyAIController::AAREnemyAIController()
 	GetPerceptionComponent()->SetDominantSense(Sight->GetSenseImplementation());
 }
 
+
 void AAREnemyAIController::BeginPlay()
 {
 	Super::BeginPlay();
 
 	GetPerceptionComponent()->OnTargetPerceptionUpdated.AddDynamic(this, &AAREnemyAIController::OnTargetPerceptionUpdated);
-	GetPerceptionComponent()->OnTargetPerceptionForgotten.AddDynamic(this, &AAREnemyAIController::OnTargetPerceptionForgotten);
+}
+
+void AAREnemyAIController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	GetWorldTimerManager().ClearTimer(AlertTimer);
+	Super::EndPlay(EndPlayReason);
 }
 
 void AAREnemyAIController::OnPossess(APawn* InPawn)
@@ -66,18 +78,17 @@ void AAREnemyAIController::OnPossess(APawn* InPawn)
 			RunBehaviorTree(Tree);
 		}
 	}
+
+	if (ACharacter* EnemyCharacter = Cast<ACharacter>(InPawn))
+	{
+		EnemyCharacter->GetCharacterMovement()->MaxWalkSpeed = CalmSpeed;
+	}
+	GetWorldTimerManager().SetTimer(AlertTimer, this, &AAREnemyAIController::AlertTimerTick, AlertTickSeconds, true);
 }
 
 void AAREnemyAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
-	// Not named "Blackboard": that hides AAIController::Blackboard.
-	UBlackboardComponent* BlackboardComp = GetBlackboardComponent();
-	if (!BlackboardComp || !Actor)
-	{
-		return;
-	}
-
-	if (!Stimulus.WasSuccessfullySensed())
+	if (!Actor)
 	{
 		return;
 	}
@@ -85,14 +96,121 @@ void AAREnemyAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus 
 	const TSubclassOf<UAISense> Sense = UAIPerceptionSystem::GetSenseClassForStimulus(this, Stimulus);
 	if (Sense == UAISense_Hearing::StaticClass())
 	{
-		HandleHeardNoise(Stimulus.StimulusLocation, ARNoise::RadiusForLoudness(Stimulus.Strength));
+		if (Stimulus.WasSuccessfullySensed())
+		{
+			HandleHeardNoise(Stimulus.StimulusLocation, ARNoise::RadiusForLoudness(Stimulus.Strength));
+		}
+		return;
+	}
+	HandleSight(Actor, Stimulus.WasSuccessfullySensed(), Stimulus.StimulusLocation);
+}
+
+void AAREnemyAIController::HandleSight(AActor* Actor, bool bSensed, const FVector& Location)
+{
+	if (!Actor)
+	{
+		return;
+	}
+	if (bSensed)
+	{
+		SeenActor = Actor;
+		SecondsUnseen = 0.f;
+		return;
+	}
+	if (SeenActor.Get() != Actor)
+	{
+		return;
+	}
+	SeenActor.Reset();
+
+	// The hunted player got away: search where it was last seen instead of following its live position.
+	UBlackboardComponent* BlackboardComp = GetBlackboardComponent();
+	if (BlackboardComp && BlackboardComp->GetValueAsObject(ARBlackboard::TargetActor) == Actor)
+	{
+		BlackboardComp->ClearValue(ARBlackboard::TargetActor);
+		BlackboardComp->SetValueAsVector(ARBlackboard::LastKnownLocation, ToNavigable(Location));
+	}
+}
+
+void AAREnemyAIController::AlertTimerTick()
+{
+	UpdateAlert(AlertTickSeconds);
+}
+
+void AAREnemyAIController::UpdateAlert(float Dt)
+{
+	const APawn* ControlledPawn = GetPawn();
+	UBlackboardComponent* BlackboardComp = GetBlackboardComponent();
+	if (!ControlledPawn || !BlackboardComp)
+	{
 		return;
 	}
 
-	// Sight. Losing sight keeps the target; it is dropped when perception forgets it (ARAI::TargetMemorySeconds after its last stimulus,
-	// so an enemy that keeps hearing the player keeps hunting it). A seen target replaces any noise to investigate.
-	BlackboardComp->SetValueAsObject(ARBlackboard::TargetActor, Actor);
-	BlackboardComp->ClearValue(ARBlackboard::NoiseLocation);
+	AActor* Seen = SeenActor.Get();
+	const bool bSearching = BlackboardComp->IsVectorValueSet(ARBlackboard::LastKnownLocation);
+	float FillRate = 0.f;
+	if (Seen)
+	{
+		const FVector ToSeen = Seen->GetActorLocation() - ControlledPawn->GetActorLocation();
+		const FVector Forward = ControlledPawn->GetActorForwardVector().GetSafeNormal2D();
+		const float Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Forward, ToSeen.GetSafeNormal2D()), -1.f, 1.f)));
+		// shortcut: stealth is always 1 (in plain view); S3 crouching lowers it.
+		FillRate = ARAlert::FillPerSecond(ToSeen.Size(), Angle, 1.f, AlertTuning);
+	}
+	else
+	{
+		SecondsUnseen += Dt;
+	}
+	AlertGauge = ARAlert::StepGauge(AlertGauge, Seen != nullptr, FillRate, SecondsUnseen, bSearching, Dt, AlertTuning);
+
+	if (Seen && !BlackboardComp->GetValueAsObject(ARBlackboard::TargetActor))
+	{
+		if (AlertGauge >= 1.f)
+		{
+			BlackboardComp->SetValueAsObject(ARBlackboard::TargetActor, Seen);
+			BlackboardComp->ClearValue(ARBlackboard::InvestigateLocation);
+			BlackboardComp->ClearValue(ARBlackboard::LastKnownLocation);
+		}
+		else
+		{
+			// Not sure yet: walk toward the glimpse (or move the search there). Small moves are ignored, each change restarts the look.
+			const FName Key = bSearching ? ARBlackboard::LastKnownLocation : ARBlackboard::InvestigateLocation;
+			const FVector Spot = Seen->GetActorLocation();
+			if (!BlackboardComp->IsVectorValueSet(Key) || FVector::Dist(BlackboardComp->GetValueAsVector(Key), Spot) > InvestigateUpdateDistance)
+			{
+				BlackboardComp->SetValueAsVector(Key, ToNavigable(Spot));
+			}
+		}
+	}
+
+	const ARAlert::EState NewState = ARAlert::DeriveState(BlackboardComp->GetValueAsObject(ARBlackboard::TargetActor) != nullptr,
+		BlackboardComp->IsVectorValueSet(ARBlackboard::LastKnownLocation), BlackboardComp->IsVectorValueSet(ARBlackboard::InvestigateLocation), AlertGauge);
+	if (NewState != AlertState)
+	{
+		UE_LOG(LogAR, Verbose, TEXT("[Alert] %s: %s -> %s (gauge %.2f)"), *GetNameSafe(ControlledPawn), ARAlert::StateName(AlertState), ARAlert::StateName(NewState), AlertGauge);
+		AlertState = NewState;
+		if (const ACharacter* EnemyCharacter = Cast<ACharacter>(ControlledPawn))
+		{
+			EnemyCharacter->GetCharacterMovement()->MaxWalkSpeed = AlertState == ARAlert::EState::Alerted ? AlertedSpeed : CalmSpeed;
+		}
+	}
+
+	if (CVarAlertDebug.GetValueOnGameThread() != 0)
+	{
+		DrawDebugString(GetWorld(), ControlledPawn->GetActorLocation() + FVector(0.f, 0.f, 120.f),
+			FString::Printf(TEXT("%s %.2f"), ARAlert::StateName(AlertState), AlertGauge), nullptr, FColor::Orange, AlertTickSeconds * 1.5f);
+	}
+}
+
+FVector AAREnemyAIController::ToNavigable(const FVector& Location) const
+{
+	FNavLocation OnNav;
+	const UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	if (Nav && Nav->ProjectPointToNavigation(Location, OnNav, FVector(500.f, 500.f, 500.f)))
+	{
+		return OnNav.Location;
+	}
+	return Location;
 }
 
 void AAREnemyAIController::HandleHeardNoise(const FVector& Location, float RadiusCm)
@@ -110,13 +228,20 @@ void AAREnemyAIController::HandleHeardNoise(const FVector& Location, float Radiu
 		return;
 	}
 
+	// Searching: the noise is a better lead than the old spot, search there.
+	if (BlackboardComp && BlackboardComp->IsVectorValueSet(ARBlackboard::LastKnownLocation))
+	{
+		BlackboardComp->SetValueAsVector(ARBlackboard::LastKnownLocation, ToNavigable(Location));
+		return;
+	}
+
 	ARNoise::FARNoiseEvent Heard;
 	Heard.Location = Location;
 	Heard.Loudness = RadiusCm;
 	Heard.Time = World->GetTimeSeconds();
 
 	// A noise still waiting to be investigated is replaced only by a stronger one; once the tree has looked (key cleared) any noise counts.
-	const bool bPending = BlackboardComp ? BlackboardComp->IsVectorValueSet(ARBlackboard::NoiseLocation) : bHasHeardNoise;
+	const bool bPending = BlackboardComp ? BlackboardComp->IsVectorValueSet(ARBlackboard::InvestigateLocation) : bHasHeardNoise;
 	if (bPending)
 	{
 		const TArray<ARNoise::FARNoiseEvent> Candidates = { LastHeardNoise, Heard };
@@ -130,15 +255,7 @@ void AAREnemyAIController::HandleHeardNoise(const FVector& Location, float Radiu
 	bHasHeardNoise = true;
 	if (BlackboardComp)
 	{
-		// A noise off the nav mesh (on a box after a mantle, at a wall) is looked at from the nearest walkable spot; MoveTo fails on the raw point.
-		FVector Goal = Location;
-		FNavLocation OnNav;
-		const UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-		if (Nav && Nav->ProjectPointToNavigation(Location, OnNav, FVector(500.f, 500.f, 500.f)))
-		{
-			Goal = OnNav.Location;
-		}
-		BlackboardComp->SetValueAsVector(ARBlackboard::NoiseLocation, Goal);
+		BlackboardComp->SetValueAsVector(ARBlackboard::InvestigateLocation, ToNavigable(Location));
 	}
 	UE_LOG(LogAR, Verbose, TEXT("[Noise] %s heard %.0f cm noise at %s (%.0f cm away)"), *GetNameSafe(ControlledPawn), RadiusCm, *Location.ToCompactString(),
 		FVector::Dist(ControlledPawn->GetActorLocation(), Location));
@@ -148,13 +265,4 @@ bool AAREnemyAIController::GetLastHeardNoise(ARNoise::FARNoiseEvent& OutNoise) c
 {
 	OutNoise = LastHeardNoise;
 	return bHasHeardNoise;
-}
-
-void AAREnemyAIController::OnTargetPerceptionForgotten(AActor* Actor)
-{
-	UBlackboardComponent* BlackboardComp = GetBlackboardComponent();
-	if (BlackboardComp && Actor && BlackboardComp->GetValueAsObject(ARBlackboard::TargetActor) == Actor)
-	{
-		BlackboardComp->ClearValue(ARBlackboard::TargetActor);
-	}
 }
