@@ -8,7 +8,9 @@
 #include "AI/AREnemyAIController.h"
 #include "AI/BTService_ARUpdateTargetDistance.h"
 #include "AI/BTTask_ARActivateAbilityByTag.h"
+#include "AI/BTTask_ARClearBlackboardKey.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Object.h"
+#include "BehaviorTree/Blackboard/BlackboardKeyType_Vector.h"
 #include "BehaviorTree/BlackboardData.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/Composites/BTComposite_Selector.h"
@@ -30,6 +32,8 @@ bool FARAIBlackboardTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("TargetActor key exists"), Blackboard->GetKeyID(ARBlackboard::TargetActor) != FBlackboard::InvalidKey);
 	TestTrue(TEXT("DistanceToTarget key exists"), Blackboard->GetKeyID(TEXT("DistanceToTarget")) != FBlackboard::InvalidKey);
 	TestTrue(TEXT("bInAttackRange key exists"), Blackboard->GetKeyID(TEXT("bInAttackRange")) != FBlackboard::InvalidKey);
+	const FBlackboardEntry* Noise = Blackboard->GetKey(Blackboard->GetKeyID(ARBlackboard::NoiseLocation));
+	TestTrue(TEXT("NoiseLocation is a Vector key"), Noise && Cast<UBlackboardKeyType_Vector>(Noise->KeyType) != nullptr);
 
 	const FBlackboardEntry* Target = Blackboard->GetKey(Blackboard->GetKeyID(ARBlackboard::TargetActor));
 	const UBlackboardKeyType_Object* TargetType = Target ? Cast<UBlackboardKeyType_Object>(Target->KeyType) : nullptr;
@@ -61,11 +65,11 @@ bool FARAITreeTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	TestEqual(TEXT("root has three branches"), Root->Children.Num(), 3);
+	TestEqual(TEXT("root has four branches"), Root->Children.Num(), 4);
 	TestEqual(TEXT("root has the distance service"), Root->Services.Num(), 1);
 	TestTrue(TEXT("service is the project service"), Root->Services.Num() > 0 && Root->Services[0]->IsA<UBTService_ARUpdateTargetDistance>());
 
-	if (Root->Children.Num() != 3) { return false; }
+	if (Root->Children.Num() != 4) { return false; }
 
 	const FBTCompositeChild& Attack = Root->Children[0];
 	TestTrue(TEXT("branch 1 is a sequence"), Attack.ChildComposite && Attack.ChildComposite->IsA<UBTComposite_Sequence>());
@@ -83,7 +87,27 @@ bool FARAITreeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("branch 2 moves to the target"), Chase.ChildComposite && Chase.ChildComposite->Children.Num() == 1
 		&& Chase.ChildComposite->Children[0].ChildTask && Chase.ChildComposite->Children[0].ChildTask->IsA<UBTTask_MoveTo>());
 
-	TestTrue(TEXT("branch 3 is the idle task"), Root->Children[2].ChildTask != nullptr);
+	const UBTDecorator_Blackboard* HasTarget = Chase.Decorators.Num() == 1 ? Cast<UBTDecorator_Blackboard>(Chase.Decorators[0]) : nullptr;
+	TestTrue(TEXT("a seen target interrupts lower branches (investigate, idle)"), HasTarget && HasTarget->GetFlowAbortMode() == EBTFlowAbortMode::Both);
+
+	// Investigate: (move to the noise, or give up), look around, clear the key.
+	const FBTCompositeChild& Investigate = Root->Children[2];
+	TestTrue(TEXT("branch 3 is a sequence"), Investigate.ChildComposite && Investigate.ChildComposite->IsA<UBTComposite_Sequence>());
+	TestEqual(TEXT("branch 3 has one decorator"), Investigate.Decorators.Num(), 1);
+	if (Investigate.ChildComposite && Investigate.ChildComposite->Children.Num() == 3)
+	{
+		const TArray<FBTCompositeChild>& Steps = Investigate.ChildComposite->Children;
+		const UBTCompositeNode* GoLook = Steps[0].ChildComposite;
+		TestTrue(TEXT("first step: a selector that moves to the noise or gives up"), GoLook && GoLook->IsA<UBTComposite_Selector>() && GoLook->Children.Num() == 2
+			&& GoLook->Children[0].ChildTask && GoLook->Children[0].ChildTask->IsA<UBTTask_MoveTo>());
+		TestTrue(TEXT("last step clears the noise key"), Steps[2].ChildTask && Steps[2].ChildTask->IsA<UBTTask_ARClearBlackboardKey>());
+	}
+	else
+	{
+		AddError(TEXT("investigate branch must have three steps"));
+	}
+
+	TestTrue(TEXT("branch 4 is the idle task"), Root->Children[3].ChildTask != nullptr);
 	return true;
 }
 

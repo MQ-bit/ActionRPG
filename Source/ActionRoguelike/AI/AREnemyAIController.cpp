@@ -7,6 +7,7 @@
 #include "Character/AREnemyCharacter.h"
 #include "GenericTeamAgentInterface.h"
 #include "ActionRoguelike.h"
+#include "NavigationSystem.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AIPerceptionSystem.h"
 #include "Perception/AISenseConfig_Hearing.h"
@@ -129,7 +130,15 @@ void AAREnemyAIController::HandleHeardNoise(const FVector& Location, float Radiu
 	bHasHeardNoise = true;
 	if (BlackboardComp)
 	{
-		BlackboardComp->SetValueAsVector(ARBlackboard::NoiseLocation, Location);
+		// A noise off the nav mesh (on a box after a mantle, at a wall) is looked at from the nearest walkable spot; MoveTo fails on the raw point.
+		FVector Goal = Location;
+		FNavLocation OnNav;
+		const UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		if (Nav && Nav->ProjectPointToNavigation(Location, OnNav, FVector(500.f, 500.f, 500.f)))
+		{
+			Goal = OnNav.Location;
+		}
+		BlackboardComp->SetValueAsVector(ARBlackboard::NoiseLocation, Goal);
 	}
 	UE_LOG(LogAR, Verbose, TEXT("[Noise] %s heard %.0f cm noise at %s (%.0f cm away)"), *GetNameSafe(ControlledPawn), RadiusCm, *Location.ToCompactString(),
 		FVector::Dist(ControlledPawn->GetActorLocation(), Location));
