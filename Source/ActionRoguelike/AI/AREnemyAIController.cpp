@@ -18,6 +18,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 static TAutoConsoleVariable<int32> CVarAlertDebug(TEXT("ar.Alert.Debug"), 0, TEXT("1: show each enemy's alert state and gauge above its head."));
 
@@ -140,6 +141,7 @@ void AAREnemyAIController::AlertTimerTick()
 
 void AAREnemyAIController::UpdateAlert(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(AREnemyAI_UpdateAlert);
 	const APawn* ControlledPawn = GetPawn();
 	UBlackboardComponent* BlackboardComp = GetBlackboardComponent();
 	if (!ControlledPawn || !BlackboardComp)
