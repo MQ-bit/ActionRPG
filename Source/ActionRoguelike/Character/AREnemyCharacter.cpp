@@ -5,6 +5,7 @@
 #include "AI/AREnemyAIController.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/WidgetComponent.h"
+#include "Core/ARPatrol.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UI/ARAlertMarkerWidget.h"
 #include "UI/ARHealthBarWidget.h"
@@ -75,9 +76,35 @@ bool AAREnemyCharacter::IsAlertMarkerShown() const
 	return AlertMarkerComponent->IsVisible();
 }
 
+bool AAREnemyCharacter::AdvancePatrol(FVector& OutPoint, FVector& OutLookAt)
+{
+	PatrolIndex = ARPatrol::NextIndex(PatrolWorldPoints, PatrolIndex, GetActorLocation());
+	if (PatrolIndex == INDEX_NONE)
+	{
+		return false;
+	}
+	OutPoint = PatrolWorldPoints[PatrolIndex];
+	OutLookAt = ARPatrol::LookAt(PatrolWorldPoints, PatrolIndex, HomeForward);
+	return true;
+}
+
+void AAREnemyCharacter::SetPatrolWorldPoints(const TArray<FVector>& Points)
+{
+	PatrolWorldPoints = Points;
+	PatrolIndex = INDEX_NONE;
+}
+
 void AAREnemyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// The edit widgets are relative to where the enemy was placed; the patrol must not move with it.
+	HomeForward = GetActorForwardVector().GetSafeNormal2D();
+	PatrolWorldPoints.Reset(PatrolPoints.Num());
+	for (const FVector& Local : PatrolPoints)
+	{
+		PatrolWorldPoints.Add(GetActorTransform().TransformPosition(Local));
+	}
 
 	// The widget exists only if the Blueprint set a widget class on the component.
 	HealthBarComponent->InitWidget();

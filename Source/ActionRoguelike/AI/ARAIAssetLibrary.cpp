@@ -8,6 +8,7 @@
 #include "AI/BTTask_ARActivateAbilityByTag.h"
 #include "AI/BTTask_ARClearBlackboardKey.h"
 #include "AI/BTTask_ARFindSearchPoint.h"
+#include "AI/BTTask_ARNextPatrolPoint.h"
 #include "BehaviorTree/Decorators/BTDecorator_Loop.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Bool.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Float.h"
@@ -119,6 +120,8 @@ bool UARAIAssetLibrary::SetupEnemyBlackboard(UBlackboardData* Blackboard)
 	EnsureKey(Blackboard, ARBlackboard::InvestigateLocation, NewObject<UBlackboardKeyType_Vector>(Blackboard));
 	EnsureKey(Blackboard, ARBlackboard::LastKnownLocation, NewObject<UBlackboardKeyType_Vector>(Blackboard));
 	EnsureKey(Blackboard, ARBlackboard::SearchPoint, NewObject<UBlackboardKeyType_Vector>(Blackboard));
+	EnsureKey(Blackboard, ARBlackboard::PatrolLocation, NewObject<UBlackboardKeyType_Vector>(Blackboard));
+	EnsureKey(Blackboard, ARBlackboard::PatrolLookAt, NewObject<UBlackboardKeyType_Vector>(Blackboard));
 	// Renamed to InvestigateLocation in S2; drop the old key from assets built before.
 	Blackboard->Keys.RemoveAll([](const FBlackboardEntry& Entry) { return Entry.EntryName == TEXT("NoiseLocation"); });
 	Blackboard->UpdateKeyIDs();
@@ -226,7 +229,7 @@ bool UARAIAssetLibrary::BuildEnemyBehaviorTree(UBehaviorTree* Tree, UBlackboardD
 	bOk &= SetProp(ForgetSearch, TEXT("BlackboardKey"), KeyText(ARBlackboard::LastKnownLocation));
 	AddTask(Search, ForgetSearch);
 
-	UBTDecorator_Blackboard* HasLastKnown = MakeKeyDecorator(Root, ARBlackboard::LastKnownLocation, TEXT("Self"), TEXT("Lost Target"), bOk);
+	UBTDecorator_Blackboard* HasLastKnown = MakeKeyDecorator(Root, ARBlackboard::LastKnownLocation, TEXT("Both"), TEXT("Lost Target"), bOk);
 	bOk &= SetProp(HasLastKnown, TEXT("NotifyObserver"), TEXT("ValueChange"));
 	AddCompositeChild(Root, Search, HasLastKnown);
 
@@ -259,11 +262,33 @@ bool UARAIAssetLibrary::BuildEnemyBehaviorTree(UBehaviorTree* Tree, UBlackboardD
 
 	// Restarts on every change of the key: a stronger noise heard while moving or looking around is investigated from the start
 	// (MoveTo does not watch its key by default). The clear at the end also aborts it, which is harmless as it is the last step.
-	UBTDecorator_Blackboard* HeardNoise = MakeKeyDecorator(Root, ARBlackboard::InvestigateLocation, TEXT("Self"), TEXT("Something To Check"), bOk);
+	UBTDecorator_Blackboard* HeardNoise = MakeKeyDecorator(Root, ARBlackboard::InvestigateLocation, TEXT("Both"), TEXT("Something To Check"), bOk);
 	bOk &= SetProp(HeardNoise, TEXT("NotifyObserver"), TEXT("ValueChange"));
 	AddCompositeChild(Root, Investigate, HeardNoise);
 
-	// 5) Nothing to do: idle.
+	// 5) Nothing to check: walk the patrol (the search and investigate branches abort it: their decorators are Both), face along it, pause. Fails at once for an enemy without points (it idles instead).
+	UBTComposite_Sequence* Patrol = NewObject<UBTComposite_Sequence>(Tree);
+	Patrol->NodeName = TEXT("Patrol");
+	UBTTask_ARNextPatrolPoint* NextPoint = NewObject<UBTTask_ARNextPatrolPoint>(Tree);
+	bOk &= SetProp(NextPoint, TEXT("BlackboardKey"), KeyText(ARBlackboard::PatrolLocation));
+	bOk &= SetProp(NextPoint, TEXT("LookAt"), KeyText(ARBlackboard::PatrolLookAt));
+	AddTask(Patrol, NextPoint);
+	UBTTask_MoveTo* MoveToPatrol = NewObject<UBTTask_MoveTo>(Tree);
+	bOk &= SetProp(MoveToPatrol, TEXT("BlackboardKey"), KeyText(ARBlackboard::PatrolLocation));
+	bOk &= SetProp(MoveToPatrol, TEXT("AcceptableRadius"), FloatOrKeyText(50.f));
+	AddTask(Patrol, MoveToPatrol);
+	UBTTask_RotateToFaceBBEntry* FacePatrol = NewObject<UBTTask_RotateToFaceBBEntry>(Tree);
+	bOk &= SetProp(FacePatrol, TEXT("BlackboardKey"), KeyText(ARBlackboard::PatrolLookAt));
+	AddTask(Patrol, FacePatrol);
+	UBTTask_Wait* PatrolPause = NewObject<UBTTask_Wait>(Tree);
+	PatrolPause->NodeName = TEXT("Patrol Pause");
+	bOk &= SetProp(PatrolPause, TEXT("WaitTime"), FloatOrKeyText(2.f));
+	AddTask(Patrol, PatrolPause);
+	FBTCompositeChild PatrolChild;
+	PatrolChild.ChildComposite = Patrol;
+	Root->Children.Add(PatrolChild);
+
+	// 6) Nothing to do: idle.
 	UBTTask_Wait* Idle = NewObject<UBTTask_Wait>(Tree);
 	Idle->NodeName = TEXT("Idle");
 	bOk &= SetProp(Idle, TEXT("WaitTime"), FloatOrKeyText(1.f));
