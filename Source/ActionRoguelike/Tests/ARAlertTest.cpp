@@ -107,6 +107,28 @@ namespace
 	};
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertMarkerTest, "ActionRoguelike.Alert.Marker", AR_TEST_FLAGS)
+bool FARAlertMarkerTest::RunTest(const FString& Parameters)
+{
+	using namespace ARAlert;
+	TestFalse(TEXT("unaware with an empty gauge: hidden"), MarkerFor(EState::Unaware, 0.f).bVisible);
+
+	const FMarker Glimpse = MarkerFor(EState::Suspicious, 0.f);
+	TestTrue(TEXT("suspicious with an empty gauge (heard a noise): shown"), Glimpse.bVisible && Glimpse.Glyph == TEXT('?'));
+	TestTrue(TEXT("empty gauge: yellow"), Glimpse.Color.Equals(MarkerYellow));
+
+	const FMarker Half = MarkerFor(EState::Suspicious, 0.5f);
+	TestEqual(TEXT("bar follows the gauge"), Half.Fill, 0.5f);
+	TestTrue(TEXT("half full: between yellow and orange"), Half.Color.Equals(FMath::Lerp(MarkerYellow, MarkerOrange, 0.5f)));
+
+	const FMarker Search = MarkerFor(EState::Searching, 0.3f);
+	TestTrue(TEXT("searching: orange '?'"), Search.bVisible && Search.Glyph == TEXT('?') && Search.Color.Equals(MarkerOrange) && Search.Fill == 0.3f);
+
+	const FMarker Hunt = MarkerFor(EState::Alerted, 0.2f);
+	TestTrue(TEXT("alerted: full red '!'"), Hunt.bVisible && Hunt.Glyph == TEXT('!') && Hunt.Fill == 1.f && Hunt.Color.Equals(MarkerRed));
+	TestEqual(TEXT("gauge is clamped"), MarkerFor(EState::Suspicious, 1.7f).Fill, 1.f);
+	return true;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertNearTest, "ActionRoguelike.Alert.NearPlayerIsSpottedQuickly", AR_TEST_FLAGS)
 bool FARAlertNearTest::RunTest(const FString& Parameters)
 {
@@ -116,17 +138,26 @@ bool FARAlertNearTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestEqual(TEXT("calm walk speed after possession"), F.Speed(), 200.f);
+	TestFalse(TEXT("no marker while unaware"), F.Enemy->GetAlertMarker().bVisible);
 
 	F.Controller->HandleSight(F.Player, true, F.Player->GetActorLocation());
 	F.Run(0.2f);
 	TestTrue(TEXT("0.2 s: suspicious, not hunting yet"), F.Controller->GetAlertState() == ARAlert::EState::Suspicious && !F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor));
 	TestTrue(TEXT("walks toward the glimpse"), F.Blackboard->IsVectorValueSet(ARBlackboard::InvestigateLocation));
+	TestTrue(TEXT("marker shows '?' with the gauge"), F.Enemy->GetAlertMarker().bVisible && F.Enemy->GetAlertMarker().Glyph == TEXT('?')
+		&& FMath::IsNearlyEqual(F.Enemy->GetAlertMarker().Fill, F.Controller->GetAlertGauge(), 0.01f));
 
 	F.Run(0.2f);
 	TestTrue(TEXT("0.4 s: hunting"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor) == F.Player);
 	TestTrue(TEXT("alerted"), F.Controller->GetAlertState() == ARAlert::EState::Alerted);
 	TestFalse(TEXT("the spot to check is dropped"), F.Blackboard->IsVectorValueSet(ARBlackboard::InvestigateLocation));
 	TestEqual(TEXT("runs while hunting"), F.Speed(), 450.f);
+	TestTrue(TEXT("marker shows '!'"), F.Enemy->GetAlertMarker().Glyph == TEXT('!'));
+	TestTrue(TEXT("marker on screen"), F.Enemy->IsAlertMarkerShown());
+	F.Enemy->SetLockedOn(true);
+	TestFalse(TEXT("locked on: the lock-on marker replaces it"), F.Enemy->IsAlertMarkerShown());
+	F.Enemy->SetLockedOn(false);
+	TestTrue(TEXT("unlocked: back"), F.Enemy->IsAlertMarkerShown());
 
 	// Lost sight: no more live tracking, search the last known location.
 	const FVector LastSeen(320.f, 10.f, 0.f);
@@ -136,6 +167,7 @@ bool FARAlertNearTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("searching where it was last seen"), F.Controller->GetAlertState() == ARAlert::EState::Searching
 		&& F.Blackboard->GetValueAsVector(ARBlackboard::LastKnownLocation).Equals(LastSeen));
 	TestEqual(TEXT("walks while searching"), F.Speed(), 200.f);
+	TestTrue(TEXT("marker back to an orange '?'"), F.Enemy->GetAlertMarker().Glyph == TEXT('?') && F.Enemy->GetAlertMarker().Color.Equals(ARAlert::MarkerOrange));
 
 	// A noise during the search moves it.
 	const FVector Noise(-500.f, 200.f, 0.f);
@@ -211,6 +243,7 @@ bool FARAlertFarTest::RunTest(const FString& Parameters)
 	F.Blackboard->ClearValue(ARBlackboard::InvestigateLocation);
 	F.Run(2.f);
 	TestTrue(TEXT("unaware again"), F.Controller->GetAlertState() == ARAlert::EState::Unaware);
+	TestFalse(TEXT("marker hidden again"), F.Enemy->GetAlertMarker().bVisible);
 	return true;
 }
 

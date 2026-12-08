@@ -113,4 +113,38 @@ namespace ARAlert
 		}
 		return EState::Unaware;
 	}
+
+	/** What the marker above an enemy shows. */
+	struct FMarker
+	{
+		bool bVisible = false;
+		/** '?' while unsure or searching, '!' while hunting. */
+		TCHAR Glyph = TEXT('?');
+		/** Fill of the bar, 0..1. */
+		float Fill = 0.f;
+		FLinearColor Color = FLinearColor::White;
+	};
+
+	inline const FLinearColor MarkerYellow(1.f, 0.85f, 0.1f);
+	inline const FLinearColor MarkerOrange(1.f, 0.45f, 0.f);
+	inline const FLinearColor MarkerRed(1.f, 0.1f, 0.05f);
+
+	/** Hidden while unaware with an empty gauge; yellow turning orange as the gauge fills; orange while searching; red and full while hunting. */
+	inline FMarker MarkerFor(EState State, float Gauge)
+	{
+		const float Fill = FMath::Clamp(Gauge, 0.f, 1.f);
+		switch (State)
+		{
+		case EState::Alerted:
+			return { true, TEXT('!'), 1.f, MarkerRed };
+		case EState::Searching:
+			return { true, TEXT('?'), Fill, MarkerOrange };
+		default:
+			if (State == EState::Unaware && Fill <= 0.f)
+			{
+				return {};
+			}
+			return { true, TEXT('?'), Fill, FMath::Lerp(MarkerYellow, MarkerOrange, Fill) };
+		}
+	}
 }
