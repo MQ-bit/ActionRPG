@@ -15,6 +15,8 @@ class UARParkourIKComponent;
 class UARLockOnComponent;
 class UMotionWarpingComponent;
 class UARHealthBarWidget;
+class UARThrowComponent;
+class UARGA_Throw;
 struct FInputActionValue;
 struct FGameplayTag;
 
@@ -45,6 +47,10 @@ public:
 	/** Console command `ARJump`: same path as the jump input, for testing without a keyboard. */
 	UFUNCTION(Exec)
 	void ARJump();
+
+	/** Throws a held bottle at a world point through the throw ability (same path as releasing the aim). Also an exec command for tests. */
+	UFUNCTION(Exec)
+	void ARThrowAt(float X, float Y, float Z);
 
 	/** Tells hostile listeners (enemy hearing) about a noise of RadiusCm at the feet. 0 or less does nothing. `ar.Noise.Debug 1` draws it. */
 	void ReportNoise(float RadiusCm);
@@ -79,6 +85,10 @@ protected:
 
 	/** Toggles the lock-on. */
 	void OnLockOnInput();
+
+	/** Aim press shows the throw arc; the release throws at the point under the camera. */
+	void OnAimStarted();
+	void OnAimReleased();
 
 	/** Tries the parkour ability. */
 	bool TryParkour();
@@ -144,6 +154,14 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LockOn")
 	TObjectPtr<UARLockOnComponent> LockOn;
 
+	/** Carried decoy bottles, aiming and the arc preview. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Throw")
+	TObjectPtr<UARThrowComponent> ThrowComponent;
+
+	/** Granted at begin play next to the startup abilities; a Blueprint subclass carries the throw montage. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw")
+	TSubclassOf<UARGA_Throw> ThrowAbilityClass;
+
 	/** Hand targets for the mantle hand IK, read by the post-process anim instance. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parkour")
 	TObjectPtr<UARParkourIKComponent> ParkourIK;
@@ -169,6 +187,10 @@ protected:
 	/** Toggles crouching. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> CrouchAction;
+
+	/** Held to aim a throw, released to throw. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> AimAction;
 
 	/** Held to walk instead of jog. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")

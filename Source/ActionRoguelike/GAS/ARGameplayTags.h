@@ -7,8 +7,10 @@
 /** Central definition of native Gameplay Tags. Do not use tag string literals elsewhere. */
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Ability_Attack);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Ability_Parkour);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Ability_Throw);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_State_Attacking);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_State_Parkouring);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_State_Throwing);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_State_Dead);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_State_LockedOn);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_InputTag_Attack);

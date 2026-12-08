@@ -12,6 +12,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GAS/ARAbilitySystemComponent.h"
 #include "GAS/ARGA_Parkour.h"
+#include "GAS/ARGA_Throw.h"
 #include "GAS/ARGameplayTags.h"
 #include "InputActionValue.h"
 #include "MotionWarpingComponent.h"
@@ -22,6 +23,7 @@
 #include "DrawDebugHelpers.h"
 #include "HAL/IConsoleManager.h"
 #include "Perception/AISense_Hearing.h"
+#include "Throw/ARThrowComponent.h"
 
 static TAutoConsoleVariable<int32> CVarNoiseDebug(TEXT("ar.Noise.Debug"), 0, TEXT("1: draw every player noise as a sphere of its hearing radius for 2 s."));
 
@@ -53,6 +55,8 @@ AARPlayerCharacter::AARPlayerCharacter()
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	ParkourIK = CreateDefaultSubobject<UARParkourIKComponent>(TEXT("ParkourIK"));
 	LockOn = CreateDefaultSubobject<UARLockOnComponent>(TEXT("LockOn"));
+	ThrowComponent = CreateDefaultSubobject<UARThrowComponent>(TEXT("Throw"));
+	ThrowAbilityClass = UARGA_Throw::StaticClass();
 }
 
 void AARPlayerCharacter::SetWalking(bool bWalk)
@@ -127,6 +131,11 @@ void AARPlayerCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	GetWorldTimerManager().SetTimer(FootstepTimer, this, &AARPlayerCharacter::FootstepTick, FootstepIntervalSeconds, true);
+
+	if (ThrowAbilityClass)
+	{
+		AbilitySystemComponent->GiveStartupAbility(ThrowAbilityClass);
+	}
 
 	if (ParkourIKAnimClass)
 	{
@@ -299,6 +308,42 @@ void AARPlayerCharacter::OnAttackInput()
 void AARPlayerCharacter::OnLockOnInput()
 {
 	LockOn->Toggle();
+}
+
+void AARPlayerCharacter::OnAimStarted()
+{
+	if (ThrowComponent->GetCount() > 0
+		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
+		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
+	{
+		ThrowComponent->StartAim();
+	}
+}
+
+void AARPlayerCharacter::OnAimReleased()
+{
+	if (!ThrowComponent->IsAiming())
+	{
+		return;
+	}
+	const FVector Target = ThrowComponent->GetAimTarget();
+	ThrowComponent->StopAim();
+	ARThrowAt(Target.X, Target.Y, Target.Z);
+}
+
+void AARPlayerCharacter::ARThrowAt(float X, float Y, float Z)
+{
+	const FVector Target(X, Y, Z);
+	ThrowComponent->SetPendingTarget(Target);
+	if (AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Throw.GetTag())))
+	{
+		// The body orients to movement; a throw faces where it goes.
+		const FVector Flat = FVector(Target.X, Target.Y, GetActorLocation().Z) - GetActorLocation();
+		if (!Flat.IsNearlyZero())
+		{
+			SetActorRotation(Flat.Rotation());
+		}
+	}
 }
 
 void AARPlayerCharacter::OnJumpInput()
