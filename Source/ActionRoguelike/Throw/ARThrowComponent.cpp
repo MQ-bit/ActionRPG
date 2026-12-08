@@ -153,6 +153,10 @@ void UARThrowComponent::UpdatePreview()
 	const FVector Velocity = GetLaunchVelocity(GetAimTarget());
 	const int32 Steps = FMath::CeilToInt(PreviewSeconds / PreviewStepSeconds);
 
+	// The bottle's flight sweeps its sphere against WorldDynamic-blocking geometry (BlockAllDynamic); the preview sweeps the same.
+	const AARThrownBottle* Bottle = BottleClass ? BottleClass->GetDefaultObject<AARThrownBottle>() : nullptr;
+	const FCollisionShape Shape = FCollisionShape::MakeSphere(Bottle ? Bottle->GetCollisionRadius() : 5.f);
+
 	Preview->ClearInstances();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ARThrowPreview), false, GetOwner());
 	FVector Prev = Start;
@@ -160,7 +164,7 @@ void UARThrowComponent::UpdatePreview()
 	{
 		const FVector Point = ARThrow::PointAt(Start, Velocity, World->GetGravityZ(), Index * PreviewStepSeconds);
 		FHitResult Hit;
-		if (World->LineTraceSingleByChannel(Hit, Prev, Point, ECC_Visibility, Params))
+		if (World->SweepSingleByChannel(Hit, Prev, Point, FQuat::Identity, ECC_WorldDynamic, Shape, Params))
 		{
 			Preview->AddInstance(FTransform(FQuat::Identity, Hit.ImpactPoint, FVector(LandingScale)), true);
 			return;
