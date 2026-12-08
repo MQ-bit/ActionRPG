@@ -11,6 +11,7 @@ class USpringArmComponent;
 class UInputAction;
 class UInputMappingContext;
 class UAnimInstance;
+class UAnimMontage;
 class UARParkourIKComponent;
 class UARLockOnComponent;
 class UMotionWarpingComponent;
@@ -229,6 +230,13 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
 	float LandingMaxNoiseRadius = 1500.f;
+
+	/** Played on landing from at least HardLandingMinHeight (cm); movement input is ignored while it plays. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	TObjectPtr<UAnimMontage> HardLandingMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
+	float HardLandingMinHeight = 200.f;
 
 	/** Noise radius (cm) when a vault ends. */
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))

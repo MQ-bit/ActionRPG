@@ -81,7 +81,7 @@ void UARThrowComponent::StopAim()
 FVector UARThrowComponent::GetReleaseLocation() const
 {
 	const AActor* Owner = GetOwner();
-	return Owner ? Owner->GetActorLocation() + FVector(0.f, 0.f, ReleaseHeight) : FVector::ZeroVector;
+	return Owner ? Owner->GetActorTransform().TransformPosition(ReleaseOffset) : FVector::ZeroVector;
 }
 
 FVector UARThrowComponent::GetLaunchVelocity(const FVector& Target) const
