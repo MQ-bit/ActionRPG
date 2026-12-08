@@ -55,6 +55,7 @@ UARGA_Parkour::UARGA_Parkour()
 	SetAssetTags(FGameplayTagContainer(TAG_Ability_Parkour.GetTag()));
 	ActivationOwnedTags.AddTag(TAG_State_Parkouring.GetTag());
 	ActivationBlockedTags.AddTag(TAG_State_Attacking.GetTag());
+	ActivationBlockedTags.AddTag(TAG_State_Throwing.GetTag());
 }
 
 bool UARGA_Parkour::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
