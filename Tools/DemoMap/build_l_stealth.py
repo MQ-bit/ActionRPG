@@ -1,0 +1,147 @@
+"""Builds the graybox stealth demo map /Game/Maps/L_Stealth (S6). Rerunning rebuilds it: actors tagged StealthGen are replaced.
+
+Run headless with the editor closed:
+  UnrealEditor.exe <uproject> -RenderOffScreen -unattended -nosplash -ExecCmds="py Tools/DemoMap/build_l_stealth.py" -ABSLOG=<log>
+Layout (cm, X forward from the start): alley -> street patrolled by enemy A, low walls (120 cm) along both sides to sneak behind ->
+either the gate watched by guard B from inside (lure it out with a bottle), or the container (260 cm, a high mantle) onto the roof,
+where a duct hides the north lane from rooftop patrol C, vault the vent, drop down -> EXIT.
+Heights follow ARParkour: vault 50-95 cm and <= 59 cm thick, mantle <= 275 cm.
+"""
+import unreal
+
+MAP = "/Game/Maps/L_Stealth"
+BASE = "/Game/Maps/L_Basic"
+TAG = "StealthGen"
+CUBE = "/Engine/BasicShapes/Cube.Cube"
+ENEMY = "/Game/Blueprints/Enemy/BP_Enemy.BP_Enemy_C"
+GAME_MODE = "/Game/Blueprints/Core/BP_GameMode.BP_GameMode_C"
+WALL_H = 450.0
+ROOF_H = 260.0
+ENEMY_Z = 98.0
+
+# name: (min x, min y, max x, max y, bottom z, height)
+BOXES = {
+    "Floor": (-700, -1700, 8300, 1700, -100, 100),
+    "Bound_N": (-700, 1650, 8300, 1700, 0, WALL_H),
+    "Bound_S": (-700, -1700, 8300, -1650, 0, WALL_H),
+    "Bound_W": (-700, -1650, -650, 1650, 0, WALL_H),
+    "Bound_E": (8250, -1650, 8300, 1650, 0, WALL_H),
+    "Alley_N": (-650, 350, 1500, 450, 0, WALL_H),
+    "Alley_S": (-650, -450, 1500, -350, 0, WALL_H),
+    "Car_1": (2075, -950, 2525, -750, 0, 100),
+    "Car_2": (2875, 650, 3325, 850, 0, 100),
+    "Crates": (3740, -360, 3860, -240, 0, 100),
+    # Low walls in front of the side walls: a crouched player behind them is out of the street patrol's sight.
+    "Alley_Cover": (1650, -450, 1750, 450, 0, 130),
+    # Unbroken: a gap is where the patrol spots a player sneaking past it.
+    "Barrier_S": (1800, -1250, 4700, -1150, 0, 120),
+    "Barrier_N": (1800, 1150, 4400, 1250, 0, 120),
+    "Wall_Gate_S": (5000, -1650, 5100, -1000, 0, WALL_H),
+    "Wall_Gate_N": (5000, -500, 5100, 700, 0, WALL_H),
+    "Container": (4400, 850, 5000, 1650, 0, ROOF_H),
+    "Building": (5000, 700, 6600, 1650, 0, ROOF_H),
+    # The duct splits the roof: the guard walks the south lane, the player sneaks along the north one and vaults the vent.
+    "Roof_Duct": (5200, 1150, 6300, 1250, ROOF_H, 150),
+    "Roof_Vent": (5750, 1250, 5800, 1650, ROOF_H, 80),
+    "Van": (7800, -1150, 8020, -650, 0, 180),
+}
+# label, (x, y, z), yaw, patrol points relative to the enemy (its local frame)
+ENEMIES = [
+    ("Enemy_A_Street", (2600, 0, ENEMY_Z), 0.0, [(-600, 0, 0), (1600, 0, 0)]),
+    ("Enemy_B_Gate", (5400, -750, ENEMY_Z), 180.0, [(0, 0, 0)]),
+    ("Enemy_C_Roof", (5300, 900, ROOF_H + ENEMY_Z), 0.0, [(0, 0, 0), (1100, 0, 0)]),
+]
+BOTTLES = [(1200, 150), (2700, -1320), (3400, 1420), (4200, 400)]
+GOAL = (7500, -900, 150)
+st = {"phase": "build", "t": 0.0}
+
+
+def log(m):
+    unreal.log_warning("[l_stealth] " + str(m))
+
+
+def tagged(actor, label):
+    actor.set_actor_label(label)
+    actor.tags = list(actor.tags) + [TAG]
+    return actor
+
+
+def build():
+    import unreal
+    les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    if unreal.EditorAssetLibrary.does_asset_exist(MAP):
+        les.load_level(MAP)
+        old = [a for a in eas.get_all_level_actors() if TAG in [str(t) for t in a.tags]]
+        for a in old:
+            eas.destroy_actor(a)
+        log("reopened, removed %d generated actors" % len(old))
+    else:
+        # A copy of L_Basic keeps its sky and lights; everything else in it is replaced.
+        # Opened and saved under the new name at the end (save_map); L_Basic itself is never saved.
+        les.load_level(BASE)
+        drop = [a for a in eas.get_all_level_actors()
+                if isinstance(a, (unreal.StaticMeshActor, unreal.PlayerStart, unreal.Character, unreal.ARThrowable, unreal.NavMeshBoundsVolume))]
+        for a in drop:
+            eas.destroy_actor(a)
+        log("opened %s, removed %d of its actors" % (BASE, len(drop)))
+
+    cube = unreal.load_asset(CUBE)
+    for name, (x0, y0, x1, y1, z0, h) in BOXES.items():
+        a = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector((x0 + x1) / 2, (y0 + y1) / 2, z0 + h / 2))
+        a.static_mesh_component.set_static_mesh(cube)
+        a.set_actor_scale3d(unreal.Vector((x1 - x0) / 100.0, (y1 - y0) / 100.0, h / 100.0))
+        tagged(a, name)
+
+    enemy_class = unreal.load_class(None, ENEMY)
+    for label, (x, y, z), yaw, points in ENEMIES:
+        e = eas.spawn_actor_from_class(enemy_class, unreal.Vector(x, y, z), unreal.Rotator(0, 0, yaw))
+        e.set_editor_property("patrol_points", [unreal.Vector(*p) for p in points])
+        tagged(e, label)
+    for i, (x, y) in enumerate(BOTTLES):
+        tagged(eas.spawn_actor_from_class(unreal.ARThrowable, unreal.Vector(x, y, 15)), "Bottle_%d" % (i + 1))
+    tagged(eas.spawn_actor_from_class(unreal.ARGoalZone, unreal.Vector(*GOAL)), "Goal_Exit")
+    tagged(eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(0, 0, 100)), "PlayerStart")
+
+    nav = eas.spawn_actor_from_class(unreal.NavMeshBoundsVolume, unreal.Vector(3800, 0, 250))
+    nav.set_actor_scale3d(unreal.Vector(46.0, 17.5, 4.0))
+    tagged(nav, "NavBounds")
+
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    world.get_world_settings().set_editor_property("default_game_mode", unreal.load_class(None, GAME_MODE))
+    unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
+    log("spawned %d boxes, %d enemies, %d bottles, goal, player start, nav bounds" % (len(BOXES), len(ENEMIES), len(BOTTLES)))
+
+
+def tick(dt):
+    import unreal
+    st["t"] += dt
+    try:
+        if st["phase"] == "build":
+            # Loading a level ticks Slate inside this call: leave the phase first so the callback does not run the build again.
+            st["phase"] = "building"
+            build()
+            st["phase"], st["t"] = "nav", 0.0
+        elif st["phase"] == "nav":
+            world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+            # Right after a map load the build is held by AsyncLoadLock and the request is dropped: ask again once the load settled.
+            if not st.get("kicked") and st["t"] > 4.0:
+                st["kicked"], st["kick_t"] = True, st["t"]
+                unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
+            if st.get("kicked") and st["t"] > st["kick_t"] + 2.0 and (not unreal.NavigationSystemV1.is_navigation_being_built(world) or st["t"] > 90.0):
+                st["phase"] = "saving"
+                probe = unreal.NavigationSystemV1.project_point_to_navigation(world, unreal.Vector(2600, 0, 0), None, None, unreal.Vector(50, 50, 200))
+                roof = unreal.NavigationSystemV1.project_point_to_navigation(world, unreal.Vector(5300, 900, ROOF_H), None, None, unreal.Vector(50, 50, 200))
+                log("nav after %.0f s: street on nav=%s, roof on nav=%s" % (st["t"], probe is not None, roof is not None))
+                log("SAVED %s" % unreal.EditorLoadingAndSavingUtils.save_map(world, MAP))
+                st["phase"] = "quit"
+        elif st["phase"] == "quit":
+            st["phase"] = "done"
+            unreal.SystemLibrary.execute_console_command(None, "QUIT_EDITOR")
+    except Exception as e:
+        log("ERROR %r" % e)
+        st["phase"] = "done"
+        unreal.SystemLibrary.execute_console_command(None, "QUIT_EDITOR")
+
+
+unreal.register_slate_post_tick_callback(tick)

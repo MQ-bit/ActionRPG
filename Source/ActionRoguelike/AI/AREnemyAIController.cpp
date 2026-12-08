@@ -5,6 +5,7 @@
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Character/AREnemyCharacter.h"
+#include "Core/ARGameMode.h"
 #include "GenericTeamAgentInterface.h"
 #include "ActionRoguelike.h"
 #include "NavigationSystem.h"
@@ -191,6 +192,13 @@ void AAREnemyAIController::UpdateAlert(float Dt)
 	if (NewState != AlertState)
 	{
 		UE_LOG(LogAR, Verbose, TEXT("[Alert] %s: %s -> %s (gauge %.2f)"), *GetNameSafe(ControlledPawn), ARAlert::StateName(AlertState), ARAlert::StateName(NewState), AlertGauge);
+		if (NewState == ARAlert::EState::Alerted)
+		{
+			if (AARGameMode* GameMode = GetWorld()->GetAuthGameMode<AARGameMode>())
+			{
+				GameMode->NotifySpotted();
+			}
+		}
 		AlertState = NewState;
 		if (const ACharacter* EnemyCharacter = Cast<ACharacter>(ControlledPawn))
 		{
