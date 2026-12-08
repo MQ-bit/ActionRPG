@@ -35,7 +35,7 @@ public:
 	/** Point under the camera's center (a trace of AimTraceDistance), or the trace end when it hits nothing. */
 	FVector GetAimTarget() const;
 
-	/** Where the bottle leaves the owner: above its center. */
+	/** Where the bottle leaves the owner: ReleaseOffset in the owner's frame (the hand at the throw clip's release). */
 	FVector GetReleaseLocation() const;
 	FVector GetLaunchVelocity(const FVector& Target) const;
 
@@ -62,9 +62,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
 	float AimTraceDistance = 5000.f;
 
-	/** Height of the release point above the owner's center (cm). */
+	/** Release point in the owner's frame (cm: forward, right, up from its center); the right hand at UARGA_Throw's release time, measured in PIE. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw")
-	float ReleaseHeight = 50.f;
+	FVector ReleaseOffset = FVector(40.f, 30.f, 65.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Throw")
 	TSubclassOf<AARThrownBottle> BottleClass;
