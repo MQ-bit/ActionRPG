@@ -24,6 +24,9 @@ public:
 
 	void Launch(const FVector& Velocity);
 
+	/** Radius (cm) of the collision sphere the flight sweeps; the preview sweeps the same. */
+	float GetCollisionRadius() const;
+
 	/** Hearing radius (cm) of the break. */
 	float GetNoiseRadius() const { return NoiseRadius; }
 

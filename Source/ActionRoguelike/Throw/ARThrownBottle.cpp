@@ -40,6 +40,11 @@ AARThrownBottle::AARThrownBottle()
 	InitialLifeSpan = 10.f;
 }
 
+float AARThrownBottle::GetCollisionRadius() const
+{
+	return Collision->GetScaledSphereRadius();
+}
+
 void AARThrownBottle::Launch(const FVector& Velocity)
 {
 	if (APawn* Thrower = GetInstigator())

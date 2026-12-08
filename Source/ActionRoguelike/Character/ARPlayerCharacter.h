@@ -89,6 +89,7 @@ protected:
 	/** Aim press shows the throw arc; the release throws at the point under the camera. */
 	void OnAimStarted();
 	void OnAimReleased();
+	void OnAimCanceled();
 
 	/** Tries the parkour ability. */
 	bool TryParkour();

@@ -200,6 +200,13 @@ void AARPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		{
 			EIC->BindAction(LockOnAction, ETriggerEvent::Started, this, &AARPlayerCharacter::OnLockOnInput);
 		}
+		if (AimAction)
+		{
+			EIC->BindAction(AimAction, ETriggerEvent::Started, this, &AARPlayerCharacter::OnAimStarted);
+			EIC->BindAction(AimAction, ETriggerEvent::Completed, this, &AARPlayerCharacter::OnAimReleased);
+			// A cancelled press (e.g. focus lost) stops aiming without a throw.
+			EIC->BindAction(AimAction, ETriggerEvent::Canceled, this, &AARPlayerCharacter::OnAimCanceled);
+		}
 		if (CrouchAction)
 		{
 			EIC->BindAction(CrouchAction, ETriggerEvent::Started, this, &AARPlayerCharacter::ARCrouch);
@@ -329,6 +336,11 @@ void AARPlayerCharacter::OnAimReleased()
 	const FVector Target = ThrowComponent->GetAimTarget();
 	ThrowComponent->StopAim();
 	ARThrowAt(Target.X, Target.Y, Target.Z);
+}
+
+void AARPlayerCharacter::OnAimCanceled()
+{
+	ThrowComponent->StopAim();
 }
 
 void AARPlayerCharacter::ARThrowAt(float X, float Y, float Z)

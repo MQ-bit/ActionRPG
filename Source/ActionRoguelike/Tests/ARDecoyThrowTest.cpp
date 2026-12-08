@@ -24,7 +24,7 @@
 namespace
 {
 	template <typename T>
-	T* SpawnAt(UWorld* World, const FVector& Location)
+	T* SpawnThrowTestActor(UWorld* World, const FVector& Location)
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -34,7 +34,7 @@ namespace
 	/** A 2000 x 2000 cm floor whose top is at Z = 0. */
 	void SpawnFloor(UWorld* World)
 	{
-		AStaticMeshActor* Floor = SpawnAt<AStaticMeshActor>(World, FVector(0.f, 0.f, -50.f));
+		AStaticMeshActor* Floor = SpawnThrowTestActor<AStaticMeshActor>(World, FVector(0.f, 0.f, -50.f));
 		// A spawned static mesh actor is Static: it refuses a mesh set after registration.
 		Floor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
 		Floor->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
@@ -64,7 +64,7 @@ bool FARThrowPickupTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	UWorld* World = WorldWrapper.GetTestWorld();
-	AARPlayerCharacter* Player = SpawnAt<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
+	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
 	UARThrowComponent* Carrier = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
 	if (!TestNotNull(TEXT("player with a throw component"), Carrier))
 	{
@@ -73,14 +73,14 @@ bool FARThrowPickupTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("starts empty"), Carrier->GetCount(), 0);
 
 	// Walking into a bottle: spawning one on the player starts the overlap.
-	AARThrowable* Touched = SpawnAt<AARThrowable>(World, Player->GetActorLocation());
+	AARThrowable* Touched = SpawnThrowTestActor<AARThrowable>(World, Player->GetActorLocation());
 	WorldWrapper.TickTestWorld(0.1f);
 	TestEqual(TEXT("overlap picks the bottle up"), Carrier->GetCount(), 1);
 	TestTrue(TEXT("the picked bottle is gone"), !IsValid(Touched));
 
-	AARThrowable* Second = SpawnAt<AARThrowable>(World, FVector(1000.f, 0.f, 0.f));
-	AARThrowable* Third = SpawnAt<AARThrowable>(World, FVector(1000.f, 300.f, 0.f));
-	AARThrowable* Fourth = SpawnAt<AARThrowable>(World, FVector(1000.f, 600.f, 0.f));
+	AARThrowable* Second = SpawnThrowTestActor<AARThrowable>(World, FVector(1000.f, 0.f, 0.f));
+	AARThrowable* Third = SpawnThrowTestActor<AARThrowable>(World, FVector(1000.f, 300.f, 0.f));
+	AARThrowable* Fourth = SpawnThrowTestActor<AARThrowable>(World, FVector(1000.f, 600.f, 0.f));
 	TestTrue(TEXT("second"), Second->TryPickUp(Player));
 	TestTrue(TEXT("third"), Third->TryPickUp(Player));
 	TestEqual(TEXT("three carried"), Carrier->GetCount(), 3);
@@ -101,7 +101,7 @@ bool FARThrowAbilityTest::RunTest(const FString& Parameters)
 	}
 	UWorld* World = WorldWrapper.GetTestWorld();
 	SpawnFloor(World);
-	AARPlayerCharacter* Player = SpawnAt<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
+	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
 	UARThrowComponent* Carrier = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
 	UAbilitySystemComponent* ASC = Player ? Player->FindComponentByClass<UAbilitySystemComponent>() : nullptr;
 	if (!TestNotNull(TEXT("throw component"), Carrier) || !TestNotNull(TEXT("ability system"), ASC))
@@ -156,7 +156,7 @@ bool FARThrownBottleTest::RunTest(const FString& Parameters)
 
 	const FVector Start(0.f, 0.f, 150.f);
 	const FVector Velocity = ARThrow::LaunchToward(Start, FVector(700.f, 0.f, 0.f), 1500.0, World->GetGravityZ());
-	AARThrownBottle* Bottle = SpawnAt<AARThrownBottle>(World, Start);
+	AARThrownBottle* Bottle = SpawnThrowTestActor<AARThrownBottle>(World, Start);
 	if (!TestNotNull(TEXT("bottle"), Bottle))
 	{
 		return false;
