@@ -7,9 +7,15 @@ either the gate watched by guard B from inside (lure it out with a bottle), or t
 where a duct hides the north lane from rooftop patrol C, vault the vent, drop down -> EXIT.
 Heights follow ARParkour: vault 50-95 cm and <= 59 cm thick, mantle <= 275 cm.
 """
+import random
+import sys
 import unreal
 
 MAP = "/Game/Maps/L_Stealth"
+# `py build_l_stealth.py perf 60`: saves a copy of L_Stealth with patrols added up to 60 enemies as /Game/Maps/Perf/L_StealthPerf_60
+# (the fixed scene for the AI cost measurement in Docs/perf-log). L_Stealth itself is left as it is.
+PERF = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[1] == "perf" else 0
+PERF_MAP = "/Game/Maps/Perf/L_StealthPerf_%d" % PERF
 BASE = "/Game/Maps/L_Basic"
 TAG = "StealthGen"
 CUBE = "/Engine/BasicShapes/Cube.Cube"
@@ -66,8 +72,39 @@ def tagged(actor, label):
     return actor
 
 
+def build_perf():
+    import unreal
+    les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    les.load_level(MAP)
+    rng = random.Random(7)
+    # Street east of where the alley can see, and the courtyard; each walks 600 cm along +X and back.
+    areas = [(2600, -1000, 4500, 1000), (5300, -1500, 7400, 500)]
+
+    def clear(x, y):
+        return all(not (x0 - 100 <= x <= x1 + 100 and y0 - 100 <= y <= y1 + 100) for x0, y0, x1, y1, z0, h in BOXES.values() if 0 <= z0 < ROOF_H)
+
+    enemy_class = unreal.load_class(None, ENEMY)
+    added, tries = 0, 0
+    while added < PERF - len(ENEMIES):
+        tries += 1
+        if tries > 10000:
+            raise RuntimeError("no free spot after %d enemies" % added)
+        x0, y0, x1, y1 = areas[added % 2]
+        x, y = rng.uniform(x0, x1 - 600), rng.uniform(y0, y1)
+        if not all(clear(x + d, y) for d in (0, 300, 600)):
+            continue
+        e = eas.spawn_actor_from_class(enemy_class, unreal.Vector(x, y, ENEMY_Z), unreal.Rotator(0, 0, 0))
+        e.set_editor_property("patrol_points", [unreal.Vector(0, 0, 0), unreal.Vector(600, 0, 0)])
+        e.set_actor_label("Perf_Enemy_%d" % added)
+        added += 1
+    log("perf: added %d enemies (%d in all)" % (added, added + len(ENEMIES)))
+
+
 def build():
     import unreal
+    if PERF:
+        return build_perf()
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     if unreal.EditorAssetLibrary.does_asset_exist(MAP):
@@ -133,7 +170,7 @@ def tick(dt):
                 probe = unreal.NavigationSystemV1.project_point_to_navigation(world, unreal.Vector(2600, 0, 0), None, None, unreal.Vector(50, 50, 200))
                 roof = unreal.NavigationSystemV1.project_point_to_navigation(world, unreal.Vector(5300, 900, ROOF_H), None, None, unreal.Vector(50, 50, 200))
                 log("nav after %.0f s: street on nav=%s, roof on nav=%s" % (st["t"], probe is not None, roof is not None))
-                log("SAVED %s" % unreal.EditorLoadingAndSavingUtils.save_map(world, MAP))
+                log("SAVED %s" % unreal.EditorLoadingAndSavingUtils.save_map(world, PERF_MAP if PERF else MAP))
                 st["phase"] = "quit"
         elif st["phase"] == "quit":
             st["phase"] = "done"
