@@ -2,6 +2,7 @@
 
 #include "Character/ARPlayerCharacter.h"
 
+#include "Animation/AnimInstance.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -123,7 +124,12 @@ void AARPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, u
 void AARPlayerCharacter::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
-	ReportNoise(ARNoise::LandingRadius(FallStartZ - GetActorLocation().Z, LandingMinNoiseHeight, LandingMaxNoiseHeight, LandingMinNoiseRadius, LandingMaxNoiseRadius));
+	const float FallHeight = FallStartZ - GetActorLocation().Z;
+	ReportNoise(ARNoise::LandingRadius(FallHeight, LandingMinNoiseHeight, LandingMaxNoiseHeight, LandingMinNoiseRadius, LandingMaxNoiseRadius));
+	if (HardLandingMontage && FallHeight >= HardLandingMinHeight)
+	{
+		PlayAnimMontage(HardLandingMontage);
+	}
 }
 
 void AARPlayerCharacter::BeginPlay()
@@ -240,9 +246,10 @@ void AARPlayerCharacter::Move(const FInputActionValue& Value)
 	const FVector2D Raw = Value.Get<FVector2D>();
 	ARMoveInput(Raw.X, Raw.Y);
 
-	// The attack montage animates the whole body, so moving during it looks like sliding.
+	// Attack, parkour and hard-landing clips animate the whole body, so moving during them looks like sliding.
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
-		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
+		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
+		|| (HardLandingMontage && GetMesh()->GetAnimInstance() && GetMesh()->GetAnimInstance()->Montage_IsPlaying(HardLandingMontage)))
 	{
 		return;
 	}
