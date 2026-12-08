@@ -21,6 +21,10 @@ namespace ARBlackboard
 	inline const FName LastKnownLocation = TEXT("LastKnownLocation");
 	/** The next spot of a search (Vector), written by BTTask_ARFindSearchPoint. */
 	inline const FName SearchPoint = TEXT("SearchPoint");
+	/** The patrol point being walked to (Vector), written by BTTask_ARNextPatrolPoint. */
+	inline const FName PatrolLocation = TEXT("PatrolLocation");
+	/** Where to face at that point (Vector). */
+	inline const FName PatrolLookAt = TEXT("PatrolLookAt");
 }
 
 namespace ARAI
