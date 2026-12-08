@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Character/ARCharacterBase.h"
+#include "Core/ARAlert.h"
 #include "AREnemyCharacter.generated.h"
 
 class UBehaviorTree;
@@ -27,6 +28,11 @@ public:
 	void SetLockedOn(bool bLocked);
 	bool IsLockedOn() const { return bLockedOn; }
 
+	/** Shows the alert state and gauge above the head; hidden while unaware with an empty gauge, while locked on, and after death. */
+	void SetAlertDisplay(ARAlert::EState State, float Gauge);
+	const ARAlert::FMarker& GetAlertMarker() const { return AlertMarker; }
+	bool IsAlertMarkerShown() const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void OnDeath() override;
@@ -39,7 +45,12 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI")
 	TObjectPtr<UWidgetComponent> LockOnMarkerComponent;
 
+	/** '?' / '!' and the alert gauge above the head. The widget is UARAlertMarkerWidget (built in code). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI")
+	TObjectPtr<UWidgetComponent> AlertMarkerComponent;
+
 	bool bLockedOn = false;
+	ARAlert::FMarker AlertMarker;
 
 	UPROPERTY(EditDefaultsOnly, Category = "AI")
 	TObjectPtr<UBehaviorTree> BehaviorTree;

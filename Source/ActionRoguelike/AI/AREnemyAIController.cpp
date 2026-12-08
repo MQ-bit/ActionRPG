@@ -198,6 +198,17 @@ void AAREnemyAIController::UpdateAlert(float Dt)
 		}
 	}
 
+	// Pushed only on change (gauge in 1% steps) so the widget is not rebuilt every tick.
+	if (AlertState != ShownState || FMath::Abs(AlertGauge - ShownGauge) >= 0.01f)
+	{
+		ShownState = AlertState;
+		ShownGauge = AlertGauge;
+		if (AAREnemyCharacter* Enemy = Cast<AAREnemyCharacter>(GetPawn()))
+		{
+			Enemy->SetAlertDisplay(AlertState, AlertGauge);
+		}
+	}
+
 	if (CVarAlertDebug.GetValueOnGameThread() != 0)
 	{
 		DrawDebugString(GetWorld(), ControlledPawn->GetActorLocation() + FVector(0.f, 0.f, 120.f),

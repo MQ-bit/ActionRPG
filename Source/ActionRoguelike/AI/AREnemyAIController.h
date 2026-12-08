@@ -97,6 +97,10 @@ protected:
 	float AlertGauge = 0.f;
 	float SecondsUnseen = 0.f;
 	ARAlert::EState AlertState = ARAlert::EState::Unaware;
+
+	/** What the enemy's marker last showed. */
+	ARAlert::EState ShownState = ARAlert::EState::Unaware;
+	float ShownGauge = 0.f;
 	FTimerHandle AlertTimer;
 
 	ARNoise::FARNoiseEvent LastHeardNoise;
