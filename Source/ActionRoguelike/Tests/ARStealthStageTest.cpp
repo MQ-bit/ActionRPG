@@ -25,7 +25,7 @@ bool FARPatrolNextIndexTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("faces the following point"), ARPatrol::LookAt(Points, 2, FVector::ForwardVector).Equals(Points[0]));
 	TestTrue(TEXT("a guard faces its placed direction"),
-		ARPatrol::LookAt({ FVector(5.f, 5.f, 0.f) }, 0, FVector(0.f, 1.f, 0.f)).Equals(FVector(5.f, 105.f, 0.f)));
+		ARPatrol::LookAt({ FVector(5.f, 5.f, 0.f) }, 0, FVector(0.f, 1.f, 0.f)).Equals(FVector(5.f, 10005.f, 0.f)));
 	return true;
 }
 

@@ -40,7 +40,8 @@ namespace ARPatrol
 	{
 		if (Points.Num() == 1)
 		{
-			return Points[0] + HomeForward * 100.f;
+			// Far out, so a guard that stopped up to ~1 m beside its post still turns to within a degree of HomeForward.
+		return Points[0] + HomeForward * 10000.f;
 		}
 		return Points[(Index + 1) % Points.Num()];
 	}
