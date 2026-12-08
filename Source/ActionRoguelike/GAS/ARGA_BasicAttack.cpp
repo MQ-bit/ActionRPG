@@ -25,6 +25,7 @@ UARGA_BasicAttack::UARGA_BasicAttack()
 	ActivationOwnedTags.AddTag(TAG_State_Attacking.GetTag());
 	// No attacking in the middle of a vault or mantle.
 	ActivationBlockedTags.AddTag(TAG_State_Parkouring.GetTag());
+	ActivationBlockedTags.AddTag(TAG_State_Throwing.GetTag());
 }
 
 void UARGA_BasicAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
