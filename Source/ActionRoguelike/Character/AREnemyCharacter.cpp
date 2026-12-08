@@ -15,6 +15,9 @@ AAREnemyCharacter::AAREnemyCharacter()
 {
 	TeamId = ARTeam::Enemy;
 
+	// Hits, sight and the bottle all use the capsule; mesh bodies only cost a per-frame bone sync (~1 ms at 60 enemies, Docs/perf-log).
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
 	AIControllerClass = AAREnemyAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
