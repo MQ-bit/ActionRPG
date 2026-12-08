@@ -53,6 +53,22 @@ namespace ARThrow
 		return true;
 	}
 
+	/** SolveLaunch's velocity, or, when Target is out of reach, a 45-degree throw in Target's direction (the farthest a throw at Speed goes). */
+	inline FVector LaunchToward(const FVector& Start, const FVector& Target, double Speed, double GravityZ)
+	{
+		FVector Velocity;
+		if (SolveLaunch(Start, Target, Speed, GravityZ, Velocity))
+		{
+			return Velocity;
+		}
+		const FVector Dir = FVector(Target.X - Start.X, Target.Y - Start.Y, 0.0).GetSafeNormal();
+		if (Dir.IsZero())
+		{
+			return FVector(0.0, 0.0, Speed);
+		}
+		return (Dir + FVector::UpVector) * (Speed / FMath::Sqrt(2.0));
+	}
+
 	/** Up to Count points every Step seconds, starting at Start; the last one is cut to GroundZ where the path crosses it (straight chord, so slightly short of the true landing). */
 	inline void SamplePath(const FVector& Start, const FVector& Velocity, double GravityZ, int32 Count, double Step, double GroundZ, TArray<FVector>& OutPoints)
 	{
