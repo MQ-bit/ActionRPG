@@ -1,0 +1,96 @@
+# 전투 (Combat)
+
+기준일 2026-12-09. 이 문서는 지금 코드가 하는 일을 적는다. 왜 이렇게 만들었는지는 [decisions.md](decisions.md)에 결정마다 적었다.
+옛 설계 문서(`Docs/plans/lockon-design.md`)는 당시 기록으로 남기고, 지금과 다르면 이 문서를 따른다.
+
+## 하는 일
+
+- 공격 키로 맨손 콤보를 친다. 타격 프레임에 앞쪽 구 안의 적대 캐릭터가 피해를 입는다.
+- 플레이어와 적이 같은 GAS 구조(어빌리티, 속성, 태그)를 쓴다. 적은 비헤이비어 트리가 같은 공격 어빌리티를 켠다.
+- 체력이 0이 되면 죽는다. 적은 몇 초 뒤 사라지고, 플레이어가 죽으면 레벨이 다시 열린다.
+- 락온 키로 가까운 적 하나를 잡으면 카메라와 몸이 그 적을 향하고, 적 머리 위에 표시가 뜬다.
+- 체력 바: 플레이어는 화면 왼쪽 아래, 적은 머리 위.
+
+범위 밖: 피격 반응, 막기·받아치기, 무기는 이 브랜치에 없다(2026-12-04에 뺐다).
+
+## 규칙과 수치
+
+### 공격 (`GAS/ARGA_BasicAttack`, `GAS/ARComboState.h`)
+
+| 항목 | 값 |
+|---|---|
+| 콤보 | 몽타주를 차례로 재생한다. 단계 수는 `BP_GA_BasicAttack`의 `ComboMontages` 개수 |
+| 입력 창 | 타격 프레임(`Event.Attack.Hit`) 뒤에 열린다. 그 전에 누른 입력은 버린다 |
+| 다음 단계 | 창 안에서 누르면 예약되고, 지금 몽타주가 빠지기 시작할 때 이어진다. 빠지는 중에 누르면 바로 이어진다 |
+| 피해 | 20 (기본값), `GE_Damage`의 SetByCaller `Data.Damage` |
+| 타격 범위 | 몸 앞 150 cm를 중심으로 반지름 100 cm 구, 폰 채널. 한 번에 한 대상은 한 번만 맞는다 |
+| 대상 | 적대 팀이고 ASC가 있는 액터만 맞는다. 적끼리는 서로 맞지 않는다 |
+| 막힘 | 파쿠르 중(`State.Parkouring`), 던지기 중(`State.Throwing`)에는 시작하지 않는다. 공격 중에는 `State.Attacking`이 붙는다 |
+
+### 체력과 사망 (`GAS/ARAttributeSet`, `Character/ARCharacterBase`, `Core/ARGameMode`)
+
+- `Health`, `MaxHealth` 모두 100에서 시작한다. `Health`는 현재값과 기본값 모두 0~`MaxHealth`로 자른다.
+- `Health`가 0이 되면 한 번만 죽는다:
+  - `State.Dead`를 붙이고 모든 어빌리티를 취소한다.
+  - 이동을 끄고 캡슐 충돌을 끈다. `DeathMontage`가 있으면 재생한다.
+  - 적은 AI 컨트롤러에서 떨어지고 4초 뒤 사라진다.
+  - 플레이어는 컨트롤러를 유지한 채 입력만 막히고, 3초 뒤 레벨이 다시 열린다.
+
+### 팀 (`Core/ARTeam.h`)
+
+- 플레이어 0, 적 1, 팀 없음 255. 서로 다른 팀이면 적대다. 팀이 없으면 누구와도 적대가 아니다.
+
+### 적의 공격 (`AI/BTService_ARUpdateTargetDistance`, `AI/BTTask_ARActivateAbilityByTag`)
+
+- 서비스가 타깃까지의 수평 거리를 블랙보드에 쓰고, 200 cm 안이면 공격 범위로 표시한다.
+- 태스크가 태그로 어빌리티를 켜고, 어빌리티가 끝날 때 끝난다(정상 종료 성공, 취소·시작 실패 실패). 태스크가 중단되면 어빌리티를 취소한다.
+- 순찰, 경계, 소리 듣기는 [잠입](../stealth/) 문서에 있다.
+
+### 락온 (`Core/ARLockOn.h`, `Character/ARLockOnComponent`)
+
+| 항목 | 값 |
+|---|---|
+| 고르기 | 살아 있고 보이는 적대 적 가운데, 카메라 앞 ±60도(수평 기준), 1200 cm 안에서 가장 가까운 적. 1 cm 안의 동률은 더 정면인 쪽 |
+| 보이는지 | 플레이어에서 적까지 시야 트레이스. 벽 뒤의 가까운 적은 고르지 않는다 |
+| 유지 중 | 컨트롤러가 타깃 쪽으로 초당 360도까지 돈다. 피치는 ±30도. 몸은 컨트롤러를 따라 옆걸음한다. 시점 입력은 무시한다 |
+| 풀림 | 타깃 사망·소멸, 1440 cm(1200의 1.2배) 초과, 1초 넘게 가려짐, 플레이어 사망, 컨트롤러 없음, 파쿠르 시작 |
+| 못 잡음 | 파쿠르 중, 죽은 뒤 |
+| 표시 | 적 머리 위의 빨간 삼각형. 위젯은 코드로 그린다(`UARLockOnMarkerWidget`) |
+| 태그 | 락온 중 `State.LockedOn` |
+
+풀 때는 이동 설정(`bOrientRotationToMovement`, `bUseControllerDesiredRotation`)을 락온 전 값으로 되돌린다.
+락온 중에는 달리기(스프린트)가 켜지지 않는다.
+
+## 구조
+
+| 파일 | 역할 |
+|---|---|
+| `GAS/ARAbilitySystemComponent` | 입력 태그로 어빌리티를 켜거나, 이미 켜져 있으면 입력을 넘긴다 |
+| `GAS/ARGameplayAbility` | 어빌리티 기반. `InputTag` 하나를 가진다 |
+| `GAS/ARAttributeSet` | `Health`, `MaxHealth`, 값 자르기, 체력 변화 델리게이트 |
+| `GAS/ARGameplayTags` | 네이티브 태그를 한곳에 정의한다 |
+| `GAS/ARGE_Damage` | 즉시 체력 변경 이펙트(SetByCaller) |
+| `GAS/ARGA_BasicAttack`, `GAS/ARComboState.h` | 콤보 어빌리티와, 엔진 없이 테스트하는 콤보 상태 |
+| `GAS/ARAnimNotify_AttackHit` | 몽타주의 타격 프레임에서 `Event.Attack.Hit`를 보낸다 |
+| `Character/ARCharacterBase` | 플레이어와 적의 공통 기반: ASC와 속성 소유, 팀, 사망 |
+| `Core/ARGameMode` | 플레이어 사망 뒤 레벨 재시작 |
+| `Core/ARTeam.h` | 팀 번호와 적대 규칙 |
+| `AI/BTService_ARUpdateTargetDistance`, `AI/BTTask_ARActivateAbilityByTag` | 적이 거리를 보고 공격 어빌리티를 켠다 |
+| `Core/ARLockOn.h`, `Character/ARLockOnComponent` | 락온의 순수 규칙과, 월드 조회·회전·정리를 맡는 컴포넌트 |
+| `UI/ARHealthBarWidget`, `UI/ARLockOnMarkerWidget` | 체력 바(로직은 C++, UMG는 `HealthBar` 진행 바 배치만), 락온 표시 |
+
+데이터 전용 Blueprint: `BP_GA_BasicAttack`(몽타주, 피해 이펙트), `BP_GA_EnemyMelee`, `BP_PlayerCharacter`, `BP_Enemy`(능력 목록, 팀, 위젯 클래스, 비헤이비어 트리).
+
+## 검증
+
+| 방법 | 내용 | 마지막 결과 (2026-12-09) |
+|---|---|---|
+| 자동 테스트 | `ActionRoguelike.Combo.*`(콤보 상태 10), `GAS.AttributeSet.*`, `GAS.Integration.*`, `Combat.*`, `Team.*`, `UI.HealthPercent`, `LockOn.*`(순수 규칙과 테스트 월드의 컴포넌트) | 전체 96/96 통과 |
+| 눈으로 확인 | 개발자 PIE: 추적·공격·사망 반복(2026-11-07), 체력 바(2026-11-08) | 락온은 테스트만 통과, 느낌 확인은 남은 일 |
+
+## 남은 일
+
+- 락온 중 공격하면 몸이 계속 타깃을 향한다. 어색하면 공격 중 회전을 멈출지 PIE로 정한다.
+- 레벨 재시작(`ARGameMode`)을 확인하는 자동 테스트가 없다. 지금은 PIE로만 확인했다.
+- `GameplayCueNotifyPaths`가 설정되지 않았다. 게임플레이 큐를 쓰기 시작하면 필요하다.
+- 락온 대상 바꾸기, 게임패드 입력은 아직 없다.
