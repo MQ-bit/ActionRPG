@@ -166,6 +166,9 @@ protected:
 
 	/** Sets the movement component's ground speed from the walk and sprint inputs (ARMovement::GroundSpeed). */
 	void UpdateGroundSpeed();
+
+	/** True when the movement component runs the GASP gait and rotation rules (set per Blueprint). */
+	bool UsesGaspLocomotion() const;
 	void OnSprintStarted() { ARSprint(true); }
 	void OnSprintCompleted() { ARSprint(false); }
 
