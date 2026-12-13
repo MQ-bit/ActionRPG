@@ -14,6 +14,12 @@ public class ActionRoguelike : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "GameplayAbilities", "GameplayTags", "GameplayTasks", "AIModule", "NavigationSystem", "UMG", "GASP" });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "MotionWarping", "ControlRig", "RigVM", "AnimGraphRuntime" });
+
+		// ARAnimAssetLibrary edits animation assets from editor Python.
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "AnimGraph", "BlueprintGraph" });
+		}
 		
 		// Uncomment if you are using online features
 		// PrivateDependencyModuleNames.Add("OnlineSubsystem");
