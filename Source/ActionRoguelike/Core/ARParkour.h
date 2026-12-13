@@ -30,6 +30,26 @@ namespace ARParkour
 		return Speed < StandMaxSpeed ? EVariant::Stand : (Speed < WalkMaxSpeed ? EVariant::Walk : EVariant::Run);
 	}
 
+	/**
+	 * Whether the start match may pick a clip of this variant at this speed. A faster variant's approach can be warped down to a slow
+	 * speed and match well, but the climb after it still plays at that variant's pace (a crouched walk got the run mantle).
+	 */
+	inline bool VariantAllowedForSpeed(EVariant ClipVariant, float Speed)
+	{
+		return static_cast<uint8>(ClipVariant) <= static_cast<uint8>(VariantForSpeed(Speed));
+	}
+
+	/**
+	 * Whether a clip entered at this speed skips its approach and starts at the takeoff. No clip is made for sprint speed: its run-up
+	 * brakes a sprint to the clip's run pace in a fraction of a second. From MinSpeed the sprint loop runs up to the wall instead, and
+	 * only a run vault starts there: a stand or walk clip's approach is a step in from rest, and a mantle started at the takeoff
+	 * rises before its hands reach the edge (feet and shins through the obstacle, 24-29 cm in the motion regression).
+	 */
+	inline bool StartsAtTakeoff(EMove Move, EVariant ClipVariant, float Speed, float MinSpeed)
+	{
+		return Move == EMove::Vault && ClipVariant == EVariant::Run && Speed >= MinSpeed;
+	}
+
 	/** Warp target name the montage's Motion Warping notify state refers to. */
 	inline FName WarpTargetName()
 	{
@@ -239,7 +259,9 @@ namespace ARParkour
 			const float Scale = Candidate.Remaining > 1.f ? NeededApproach / Candidate.Remaining : 1.f;
 			const float Distance = (NeededApproach - Candidate.Remaining) / StartDistanceScaleCm;
 			const float Speed = (CurrentSpeed - Candidate.Speed * Scale) / StartSpeedScale;
-			float Cost = Distance * Distance + Speed * Speed;
+			// The warp moves the body faster or slower than the legs step: a slow clip stretched to a sprint reads as stepping on the spot.
+			const float Slip = Candidate.Speed * FMath::Abs(Scale - 1.f) / StartSpeedScale;
+			float Cost = Distance * Distance + Speed * Speed + Slip * Slip;
 			if (QueryFeet && Candidate.bHasFeet)
 			{
 				// The feet at the start of the move: the closer the clip's feet are to the character's feet now, the smaller the pop.
@@ -259,6 +281,12 @@ namespace ARParkour
 		return Best;
 	}
 
+	/** Whether a jump pressed Excess cm too far from where the clip can start is worth holding: the character covers it within MaxWaitSeconds. */
+	inline bool ReachesClipInTime(float Excess, float Speed, float MaxWaitSeconds)
+	{
+		return Excess > 0.f && Speed > 0.f && Excess <= Speed * MaxWaitSeconds;
+	}
+
 	/** The capsule must be this close to the move's target (cm) for the player's input to end the move early. */
 	constexpr float MoveCancelArrivalCm = 6.f;
 
@@ -266,6 +294,33 @@ namespace ARParkour
 	inline bool MoveCancelAllowed(float MontagePosition, float CancelFrom, bool bInputHeld, float DistanceToTarget)
 	{
 		return CancelFrom > 0.f && MontagePosition >= CancelFrom && bInputHeld && DistanceToTarget <= MoveCancelArrivalCm;
+	}
+
+	/**
+	 * The distance MoveCancelAllowed checks. A capsule already at the target's height with the target straight ahead stands on the
+	 * top and would only walk there: it counts as arrived. Otherwise a deep top keeps the run clip creeping the last half metre in
+	 * small steps before the player gets the character back.
+	 */
+	inline float MoveCancelDistance(const FVector& ToTarget, const FVector& Forward)
+	{
+		const FVector Ahead = Forward.GetSafeNormal2D();
+		const double Along = FVector::DotProduct(ToTarget, Ahead);
+		const double Side = (FVector(ToTarget.X, ToTarget.Y, 0.0) - Ahead * Along).Size();
+		const bool bOnTopBehindTarget = FMath::Abs(ToTarget.Z) <= MoveCancelArrivalCm && Side <= MoveCancelArrivalCm && Along >= 0.0;
+		return bOnTopBehindTarget ? 0.f : static_cast<float>(ToTarget.Size());
+	}
+
+	/**
+	 * Where the walk/run blend space starts (0-1) when a move ends early at MontagePosition: the clip's phase at CancelFrom moved on by
+	 * the time past it, wrapped into the cycle. A negative ExitPhase means the clip has none: the blend space starts from 0.
+	 */
+	inline float ExitLocomotionPhase(float ExitPhase, float MontagePosition, float CancelFrom, float CycleSeconds)
+	{
+		if (ExitPhase < 0.f || CycleSeconds <= 0.f)
+		{
+			return 0.f;
+		}
+		return FMath::Frac(ExitPhase + FMath::Max(MontagePosition - CancelFrom, 0.f) / CycleSeconds);
 	}
 
 	/** Index of the rule for this move and height whose variant is closest to the wanted one (first wins a tie), or INDEX_NONE. */
@@ -288,5 +343,26 @@ namespace ARParkour
 			}
 		}
 		return Best;
+	}
+
+	enum class EBufferedJump : uint8 { Keep, Extend, Drop };
+
+	/** What a buffered jump press does this frame: a press made during a move waits for its end, then gets the usual window. */
+	inline EBufferedJump BufferedJumpStep(bool bParkouring, bool bPressedDuringParkour, double Now, double End)
+	{
+		if (bParkouring)
+		{
+			return bPressedDuringParkour ? EBufferedJump::Extend : EBufferedJump::Drop;
+		}
+		return Now > End ? EBufferedJump::Drop : EBufferedJump::Keep;
+	}
+
+	/**
+	 * Play rate of a run-through (a run clip played as made over a top too short for its end): the clip plays at the speed the character came
+	 * in with, so the run takes over with no jump in speed. Clamped to what still looks like the same motion.
+	 */
+	inline float RunThroughPlayRate(float EntrySpeed, float ClipSpeed)
+	{
+		return ClipSpeed > 1.f ? FMath::Clamp(EntrySpeed / ClipSpeed, 0.8f, 1.3f) : 1.f;
 	}
 }
