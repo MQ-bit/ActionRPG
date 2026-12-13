@@ -4,6 +4,7 @@
 
 #include "ActionRoguelike.h"
 #include "AbilitySystemComponent.h"
+#include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -38,6 +39,13 @@ namespace
 	constexpr float StepBackMaxCm = 40.f;
 	constexpr float StepBackWalkSpeed = 170.f;
 	constexpr float StepBackMaxSpeed = 150.f;
+	void SetWalkSpeedCap(const ACharacter* Character, float CapCmPerSecond)
+	{
+		if (UARCharacterMovementComponent* Movement = Cast<UARCharacterMovementComponent>(Character->GetCharacterMovement()))
+		{
+			Movement->SetWalkSpeedCap(CapCmPerSecond);
+		}
+	}
 	TAutoConsoleVariable<int32> CVarMatchFeet(TEXT("ar.Parkour.MatchFeet"), 1, TEXT("1 compares the feet with the clip's feet when picking the start of a matched parkour move, 0 leaves them out."));
 	/** Obstacles deeper than this count as "very thick"; only the vault limit (75) matters. */
 	constexpr float MaxThicknessProbe = 400.f;
@@ -183,9 +191,8 @@ void UARGA_Parkour::BeginStepBack(const FProbeResult& Result)
 	Movement->StopMovementImmediately();
 	// Walk backwards facing the wall: the body must not turn toward the movement (the lock-on strafe does the same).
 	bSavedOrientToMovement = Movement->bOrientRotationToMovement;
-	SavedMaxWalkSpeed = Movement->MaxWalkSpeed;
 	Movement->bOrientRotationToMovement = false;
-	Movement->MaxWalkSpeed = StepBackWalkSpeed;
+	SetWalkSpeedCap(Character, StepBackWalkSpeed);
 	bStepBackActive = true;
 	StepBackTicks = 0;
 	StepBackTotal = FMath::Clamp(StepBackTargetWallCm - Result.WallDistance, 0.f, StepBackMaxCm);
@@ -205,7 +212,7 @@ void UARGA_Parkour::EndStepBack()
 	bStepBackActive = false;
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	Movement->bOrientRotationToMovement = bSavedOrientToMovement;
-	Movement->MaxWalkSpeed = SavedMaxWalkSpeed;
+	SetWalkSpeedCap(Character, 0.f);
 	Movement->StopMovementImmediately();
 	Character->GetWorld()->GetTimerManager().ClearTimer(StepBackTimer);
 }

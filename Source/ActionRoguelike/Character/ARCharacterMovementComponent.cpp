@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Character/ARPlainMovementComponent.h"
+#include "Character/ARCharacterMovementComponent.h"
 
-UARPlainMovementComponent::UARPlainMovementComponent()
+UARCharacterMovementComponent::UARCharacterMovementComponent()
 {
 	// The GASP constructor retunes these (acceleration 800, braking 1500, friction 5, ...). A Blueprint stores only what differs from
 	// the defaults, so every value left alone there would silently become the GASP one: put the engine defaults back.
@@ -26,19 +26,49 @@ UARPlainMovementComponent::UARPlainMovementComponent()
 	SetCrouchedHalfHeight(Engine->GetCrouchedHalfHeight());
 }
 
-// Each override skips the GASP level on purpose: that level overwrites RotationRate (mode change) and MaxWalkSpeed (every walking step).
-
-void UARPlainMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
+float UARCharacterMovementComponent::GetMaxSpeed() const
 {
+	const float Speed = Super::GetMaxSpeed();
+	return (WalkSpeedCap > 0.f && IsMovingOnGround()) ? FMath::Min(Speed, WalkSpeedCap) : Speed;
+}
+
+// With GASP locomotion off each override skips the GASP level on purpose: that level overwrites RotationRate (mode change), MaxWalkSpeed
+// (every walking step) and the rotation flags.
+
+void UARCharacterMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
+{
+	if (bGaspLocomotion)
+	{
+		Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
+		return;
+	}
 	UCharacterMovementComponent::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
 }
 
-void UARPlainMovementComponent::PhysWalking(float DeltaTime, int32 Iterations)
+void UARCharacterMovementComponent::PhysWalking(float DeltaTime, int32 Iterations)
 {
+	if (bGaspLocomotion)
+	{
+		Super::PhysWalking(DeltaTime, Iterations);
+		return;
+	}
 	UCharacterMovementComponent::PhysWalking(DeltaTime, Iterations);
 }
 
-void UARPlainMovementComponent::PhysNavWalking(float DeltaTime, int32 Iterations)
+void UARCharacterMovementComponent::PhysNavWalking(float DeltaTime, int32 Iterations)
 {
+	if (bGaspLocomotion)
+	{
+		Super::PhysNavWalking(DeltaTime, Iterations);
+		return;
+	}
 	UCharacterMovementComponent::PhysNavWalking(DeltaTime, Iterations);
+}
+
+void UARCharacterMovementComponent::UpdateRotationMode()
+{
+	if (bGaspLocomotion)
+	{
+		Super::UpdateRotationMode();
+	}
 }

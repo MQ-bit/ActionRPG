@@ -164,7 +164,6 @@ protected:
 	FVector StepBackDirection = FVector::ZeroVector;
 	FVector StepBackFrom = FVector::ZeroVector;
 	float StepBackTotal = 0.f;
-	float SavedMaxWalkSpeed = 0.f;
 	bool bSavedOrientToMovement = false;
 	bool bStepBackActive = false;
 	int32 StepBackTicks = 0;

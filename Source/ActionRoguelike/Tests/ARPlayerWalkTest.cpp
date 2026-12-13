@@ -6,6 +6,7 @@
 #include "Tests/AutomationCommon.h"
 
 #include "AbilitySystemComponent.h"
+#include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Core/ARCamera.h"
 #include "Core/ARMovement.h"
@@ -97,6 +98,17 @@ bool FARPlayerWalkTest::RunTest(const FString& Parameters)
 	Player->SetWalking(false);
 	TestFalse(TEXT("not walking after the release"), Player->IsWalking());
 	TestEqual(TEXT("the jog speed is back after the release"), Movement->MaxWalkSpeed, JogSpeed);
+
+	// A walk speed cap (the parkour step back) limits the ground speed without touching MaxWalkSpeed.
+	if (UARCharacterMovementComponent* ARMovement = Cast<UARCharacterMovementComponent>(Movement); TestNotNull(TEXT("the project's movement component"), ARMovement))
+	{
+		ARMovement->SetMovementMode(MOVE_Walking);
+		ARMovement->SetWalkSpeedCap(170.f);
+		TestEqual(TEXT("capped ground speed"), ARMovement->GetMaxSpeed(), 170.f);
+		TestEqual(TEXT("the cap leaves MaxWalkSpeed alone"), ARMovement->MaxWalkSpeed, JogSpeed);
+		ARMovement->SetWalkSpeedCap(0.f);
+		TestEqual(TEXT("no cap again"), ARMovement->GetMaxSpeed(), JogSpeed);
+	}
 
 	// A second press and release must not lose the jog speed (it is read once, not from the walking value).
 	Player->SetWalking(true);

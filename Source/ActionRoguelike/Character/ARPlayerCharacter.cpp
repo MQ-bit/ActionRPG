@@ -19,6 +19,7 @@
 #include "GAS/ARGA_Throw.h"
 #include "GAS/ARGameplayTags.h"
 #include "InputActionValue.h"
+#include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARLockOnComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "UI/AREnergyBarWidget.h"
@@ -31,6 +32,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Perception/AISense_Hearing.h"
 #include "Throw/ARThrowComponent.h"
+#include "Types/TagTypes.h"
 
 static TAutoConsoleVariable<int32> CVarNoiseDebug(TEXT("ar.Noise.Debug"), 0, TEXT("1: draw every player noise as a sphere of its hearing radius for 2 s."));
 
@@ -90,8 +92,22 @@ bool AARPlayerCharacter::IsSprinting() const
 		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag());
 }
 
+bool AARPlayerCharacter::UsesGaspLocomotion() const
+{
+	const UARCharacterMovementComponent* Movement = Cast<UARCharacterMovementComponent>(GetCharacterMovement());
+	return Movement && Movement->UsesGaspLocomotion();
+}
+
 void AARPlayerCharacter::UpdateGroundSpeed()
 {
+	if (UsesGaspLocomotion())
+	{
+		// The speeds come from the movement component's gait settings. Forced: SetDesiredGait compares against the current gait,
+		// so an unforced call can leave a stale desired gait behind.
+		const bool bSprint = IsSprinting();
+		SetDesiredGait(bSprint ? GaitTags::Sprint : bWalking ? GaitTags::Walk : GaitTags::Run, true);
+		return;
+	}
 	GetCharacterMovement()->MaxWalkSpeed = ARMovement::GroundSpeed(bWalking, bSprintHeld, IsSprinting(), WalkSpeed, JogSpeed, SprintSpeed);
 }
 
@@ -212,6 +228,12 @@ void AARPlayerCharacter::UpdateFacing()
 	}
 	// Set from the state every tick: lock-on and aiming overlap, so saved-and-restored flags would go stale.
 	const bool bFaceCamera = LockOn->IsLockedOn() || ThrowComponent->IsAiming();
+	if (UsesGaspLocomotion())
+	{
+		// The rotation mode sets the movement flags and tells the anim instance to strafe.
+		SetRotationMode(bFaceCamera ? RotationTags::Strafe : RotationTags::OrientToMovement);
+		return;
+	}
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	Movement->bOrientRotationToMovement = !bFaceCamera;
 	Movement->bUseControllerDesiredRotation = bFaceCamera;
