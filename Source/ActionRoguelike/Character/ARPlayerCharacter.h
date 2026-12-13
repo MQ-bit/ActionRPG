@@ -59,7 +59,7 @@ public:
 	UFUNCTION(Exec)
 	void ARJump();
 
-	/** Throws a held bottle at a world point through the throw ability (same path as releasing the aim). Also an exec command for tests. */
+	/** Launches the held prop (or else the nearest one in reach) at a world point through the throw ability, the path releasing the aim takes. Also an exec command for tests. */
 	UFUNCTION(Exec)
 	void ARThrowAt(float X, float Y, float Z);
 
@@ -74,6 +74,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void OnDeath() override;
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
@@ -147,7 +148,7 @@ protected:
 	/** Toggles the lock-on. */
 	void OnLockOnInput();
 
-	/** Aim press shows the throw arc; the release throws at the point under the camera. */
+	/** Aim press pulls the nearest prop to the hand and shows the arc; the release launches it at the point under the camera. */
 	void OnAimStarted();
 	void OnAimReleased();
 	void OnAimCanceled();
@@ -220,7 +221,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LockOn")
 	TObjectPtr<UARLockOnComponent> LockOn;
 
-	/** Carried decoy bottles, aiming and the arc preview. */
+	/** Pulls a nearby prop to the hand; aiming and the arc preview. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Throw")
 	TObjectPtr<UARThrowComponent> ThrowComponent;
 

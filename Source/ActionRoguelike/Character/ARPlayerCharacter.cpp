@@ -586,9 +586,11 @@ void AARPlayerCharacter::OnLockOnInput()
 
 void AARPlayerCharacter::OnAimStarted()
 {
-	if (ThrowComponent->GetCount() > 0
+	const UARGA_Throw* Ability = ThrowAbilityClass ? ThrowAbilityClass.GetDefaultObject() : nullptr;
+	if (Ability && AttributeSet->GetEnergy() >= Ability->GetEnergyCost()
 		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
-		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
+		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
+		&& ThrowComponent->GrabNearest())
 	{
 		StopCrouchAnimations();
 		ThrowComponent->StartAim();
@@ -609,13 +611,24 @@ void AARPlayerCharacter::OnAimReleased()
 void AARPlayerCharacter::OnAimCanceled()
 {
 	ThrowComponent->StopAim();
+	ThrowComponent->DropHeld();
+}
+
+void AARPlayerCharacter::OnDeath()
+{
+	OnAimCanceled();
 }
 
 void AARPlayerCharacter::ARThrowAt(float X, float Y, float Z)
 {
 	const FVector Target(X, Y, Z);
+	ThrowComponent->GrabNearest();
 	ThrowComponent->SetPendingTarget(Target);
-	if (AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Throw.GetTag())))
+	if (!AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Throw.GetTag())))
+	{
+		ThrowComponent->DropHeld();
+	}
+	else
 	{
 		// The body orients to movement; a throw faces where it goes.
 		const FVector Flat = FVector(Target.X, Target.Y, GetActorLocation().Z) - GetActorLocation();

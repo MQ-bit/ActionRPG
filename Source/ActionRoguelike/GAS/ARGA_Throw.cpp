@@ -25,20 +25,22 @@ UARGA_Throw::UARGA_Throw()
 	ActivationBlockedTags.AddTag(TAG_State_Attacking.GetTag());
 	ActivationBlockedTags.AddTag(TAG_State_Parkouring.GetTag());
 	ActivationBlockedTags.AddTag(TAG_State_Dead.GetTag());
+
+	EnergyCost = 25.f;
 }
 
 bool UARGA_Throw::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
 {
 	const UARThrowComponent* Thrower = FindThrower(ActorInfo);
-	return Thrower && Thrower->GetCount() > 0 && Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);
+	return Thrower && Thrower->GetHeld() && Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);
 }
 
 void UARGA_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	const UARThrowComponent* Thrower = FindThrower(ActorInfo);
-	if (!Thrower || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	if (!Thrower || !CommitCheck(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
@@ -63,8 +65,10 @@ void UARGA_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const
 
 void UARGA_Throw::OnRelease()
 {
-	if (UARThrowComponent* Thrower = FindThrower(CurrentActorInfo))
+	UARThrowComponent* Thrower = FindThrower(CurrentActorInfo);
+	if (Thrower && Thrower->GetHeld())
 	{
+		CommitExecute(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo);
 		Thrower->Throw(Target);
 	}
 	bReleased = true;
@@ -78,4 +82,15 @@ void UARGA_Throw::OnMontageDone()
 {
 	// A montage cut before the release frame throws nothing.
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, !bReleased);
+}
+
+void UARGA_Throw::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
+{
+	// Still held here means the release never came (cut montage, death).
+	if (UARThrowComponent* Thrower = FindThrower(ActorInfo))
+	{
+		Thrower->DropHeld();
+	}
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }

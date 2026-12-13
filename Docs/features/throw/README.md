@@ -1,59 +1,75 @@
-# 유인 투척 (Decoy Throw)
+# 끌어와 던지기 (Pull and Launch)
 
-기준일 2026-12-09. 이 문서는 지금 코드가 하는 일을 적는다. 왜 이렇게 만들었는지는 [decisions.md](decisions.md)에 결정마다 적었다.
-옛 설계 문서(`Docs/plans/s4-decoy-throw-design.md`)는 당시 기록으로 남기고, 지금과 다르면 이 문서를 따른다.
+기준일 2026-12-13. 이 문서는 지금 코드가 하는 일을 적는다. 왜 이렇게 만들었는지는 [decisions.md](decisions.md)에 결정마다 적었다.
+2026-12-13에 "병을 주워서 던지기"에서 "가까운 물건을 끌어와 던지기"로 바뀌었다(ADR-8). 옛 설계 문서(`Docs/plans/s4-decoy-throw-design.md`)는 당시 기록이다.
 
 ## 하는 일
 
-- 바닥의 병 위를 지나가면 자동으로 줍는다. 최대 3개까지 들고, 다 들고 있으면 병을 그대로 둔다.
-- 조준 키를 누르는 동안 카메라 가운데가 가리키는 지점까지의 궤적을 작은 구로 보여 준다. 착지점에는 큰 구를 그린다.
-- 키를 떼면 그 지점으로 병을 던진다. 몸이 던지는 방향으로 돈다.
-- 병이 처음 닿은 곳에서 깨지며 소음이 난다. 그 소리를 들은 적이 그 자리로 조사하러 간다. 적이 소리를 듣고 움직이는 쪽은 [../stealth/](../stealth/)에 적었다.
+- 조준 키를 누르면 가까이 있는 물건(병, 상자) 하나가 손 옆으로 날아와 뜬다. 주울 필요가 없고, 들고 다니는 개수도 없다.
+- 누르는 동안 카메라가 오른쪽 어깨 뒤로 다가오고, 몸이 카메라 방향을 본다(조준 카메라).
+- 누르는 동안 카메라 가운데가 가리키는 지점까지의 궤적을 작은 구로 보여 준다. 착지점에는 큰 구를 그린다.
+- 키를 떼면 그 지점으로 물건을 날린다. 몸이 던지는 방향으로 돈다. 에너지 25를 쓴다.
+- 물건은 처음 닿은 곳에서 부서지며 소음이 난다. 그 소리를 들은 적이 그 자리로 조사하러 간다([../stealth/](../stealth/)).
+- 적에게 맞으면 피해를 준다(병 40, 상자 60). 같은 편에게는 피해가 없다.
 - 웅크린 채 던질 수 있고, 던져도 일어서지 않는다. 걸으며 던지면 다리는 계속 걷는다(상체에만 재생).
 
 ## 규칙과 수치
 
 | 항목 | 값 | 자리 |
 |---|---|---|
-| 최대 개수 | 3 | `UARThrowComponent::MaxCount` |
-| 던지는 속력 | 1500 cm/s | `UARThrowComponent::ThrowSpeed` |
+| 끌어올 수 있는 거리 | 1200 cm | `UARThrowComponent::PullRange` |
+| 끌려오는 빠르기 | 보간 속도 12 | `PullInterpSpeed` |
+| 에너지 비용 | 25 | `UARGA_Throw`의 `EnergyCost` |
+| 던지는 속력 | 1500 cm/s | `ThrowSpeed` |
 | 조준 거리 | 5000 cm (카메라 가운데에서 Visibility 선) | `AimTraceDistance` |
-| 놓는 위치 | 몸 중심에서 앞 40, 오른쪽 30, 위 65 cm (놓는 순간의 오른손) | `ReleaseOffset` |
+| 뜨는 자리이자 놓는 위치 | 몸 중심에서 앞 40, 오른쪽 30, 위 65 cm | `ReleaseOffset` |
 | 놓는 시간 | 어빌리티 시작 뒤 `ReleaseDelaySeconds` (코드 기본 0.2초) | `UARGA_Throw` |
 | 미리보기 | 0.05초 간격, 2.5초 앞까지 | `PreviewStepSeconds`, `PreviewSeconds` |
-| 깨지는 소리 반경 | 1500 cm | `AARThrownBottle::NoiseRadius` |
+| 조준 카메라 거리 | 220 cm (평소 400) | `AARPlayerCharacter::AimArmLength` |
+| 조준 카메라 치우침 | 오른쪽 60, 위 15 cm | `AimSocketOffset` |
+| 카메라 전환 빠르기 | 보간 속도 10 | `AimCameraInterpSpeed` |
+| 피해 | 병 40, 상자 60 | `AARThrowable::Damage` (맵의 액터마다 지정) |
+| 부서지는 소리 반경 | 1500 cm | `AARThrowable::NoiseRadius` |
 
-- 궤적: 목표를 지나는 **낮은 포물선**으로 던진다. 1500 cm/s로 닿지 않는 목표는 같은 방향으로 45도(가장 멀리 가는 각도)로 던진다(`ARThrow::LaunchToward`).
-- 미리보기와 실제 병은 같은 출발점, 같은 발사 속도, 같은 충돌(병의 구 반경, WorldDynamic 채널 스윕)을 쓴다. 그래서 미리보기의 착지점이 실제 착지점이다.
-- 던지기는 병이 0개이거나 공격 중, 파쿠르 중, 사망 상태면 시작하지 않는다. 던지는 동안은 `State.Throwing` 태그가 붙는다.
-- 조준 중에는 달리기가 되지 않는다. 조준이 취소되면(창 포커스를 잃는 등) 던지지 않고 조준만 끝낸다.
-- 몽타주가 놓는 시간 전에 끊기면 병은 나가지 않고 개수도 그대로다.
-- 병은 적에게 맞아도 피해를 주지 않는다. 소리만 난다. 소리를 낸 쪽은 던진 플레이어다.
+- 끌어올 물건: 거리 안에 있고, 플레이어 눈에서 물건까지 가로막는 것이 없는 것 중 가장 가까운 하나. 벽 뒤의 물건은 끌려오지 않는다.
+- 에너지가 25보다 적으면 조준 키를 눌러도 물건이 오지 않는다.
+- 에너지는 물건이 손을 떠나는 순간에 빠진다. 그 전에 끊기면(몽타주 중단, 사망) 에너지는 그대로이고 물건은 원래 자리로 돌아간다.
+- 조준이 취소되면(창 포커스를 잃는 등) 던지지 않고 물건은 원래 자리로 돌아간다.
+- 궤적: 목표를 지나는 **낮은 포물선**으로 던진다. 1500 cm/s로 닿지 않는 목표는 같은 방향으로 45도로 던진다(`ARThrow::LaunchToward`).
+- 미리보기와 실제 물건은 같은 출발점, 같은 발사 속도, 같은 충돌(물건의 구 반경, WorldDynamic 채널 스윕)을 쓴다.
+- 던지기는 공격 중, 파쿠르 중, 사망 상태면 시작하지 않는다. 던지는 동안은 `State.Throwing` 태그가 붙는다. 조준 중에는 달리기가 되지 않는다.
+- 놓여 있는 물건은 충돌이 없다. 플레이어가 그대로 지나간다.
 
 ## 구조
 
 | 파일 | 역할 |
 |---|---|
 | `Core/ARThrow.h` | 엔진 없이 테스트하는 순수 규칙: `PointAt`, `SolveLaunch`(낮은 포물선), `LaunchToward`(사거리 밖은 45도), `SamplePath` |
-| `Throw/ARThrowComponent` | 플레이어의 병 개수, 조준, 궤적 미리보기(조준 중에만 Tick), 병 생성 |
-| `Throw/ARThrowable` | 레벨에 놓인 병. 지나가면 줍힌다 |
-| `Throw/ARThrownBottle` | 날아가는 병. 처음 닿은 곳에서 소음을 알리고 사라진다 |
-| `GAS/ARGA_Throw` | 던지기 어빌리티: 막는 태그, 몽타주 재생, 놓는 시점에 병 생성 |
-| `Character/ARPlayerCharacter` | 조준 입력(누름, 뗌, 취소), 몸 방향, 콘솔 명령 `ARThrowAt X Y Z` |
+| `Throw/ARThrowComponent` | 가까운 물건 고르기, 손으로 끌어오기, 조준, 궤적 미리보기, 발사. 물건을 들고 있거나 조준 중일 때만 Tick |
+| `Throw/ARThrowable` | 물건 하나. 놓여 있음 → 들림 → 날아감 → 부서짐. 부서질 때 소음과 피해 |
+| `GAS/ARGA_Throw` | 던지기 어빌리티: 막는 태그, 에너지 비용, 몽타주 재생, 놓는 시점에 발사 |
+| `GAS/ARGameplayAbility` | 어빌리티 공통 에너지 비용(`EnergyCost`): 모자라면 시작 못 함, 확정할 때 차감 |
+| `Character/ARPlayerCharacter` | 조준 입력(누름, 뗌, 취소), 조준 카메라, 몸 방향(`UpdateFacing`: 락온이나 조준 중이면 카메라 방향), 콘솔 명령 `ARThrowAt X Y Z` |
+| `Tools/DemoMap/build_l_stealth.py` | 잠입 맵의 병 4개와 상자 6개 배치. `crates` 인자를 주면 상자만 다시 놓는다 |
 
 에셋(공개 레포에서 제외): 투척 몽타주 `AM_Throw_Overhand`(UpperBody 슬롯), 데이터 전용 `BP_GA_Throw`.
-`ABP_Unarmed`은 `spine_01`부터 UpperBody 슬롯을 섞는 Layered blend per bone을 가진다.
+맵에 놓인 물건의 위치는 루트 컴포넌트 이름 `Trigger` 아래에 저장돼 있다. 이 이름을 바꾸면 놓인 물건이 모두 원점으로 간다.
 
 ## 검증
 
 | 방법 | 내용 | 마지막 결과 |
 |---|---|---|
-| 자동 테스트 (순수 규칙) | `ActionRoguelike.Throw.PointAt`, `SolveLaunch`, `Unreachable`, `StraightUp`, `SamplePath`, `LaunchToward` | 2026-12-09 전체 96/96 통과 |
-| 자동 테스트 (테스트 월드) | `ActionRoguelike.Throw.PickUpUpToThree`, `ThrowUsesOneAndKeepsCrouch`, `BottleFollowsArcAndBreaks`(궤적 일치와 착지 파손) | 위와 같은 실행에서 통과 |
-| 눈으로 확인 | 개발자가 PIE에서 궤적 미리보기의 모양과 던지는 동작을 판단 | 남은 일 |
+| 자동 테스트 (순수 규칙) | `ActionRoguelike.Throw.PointAt`, `SolveLaunch`, `Unreachable`, `StraightUp`, `SamplePath`, `LaunchToward` | 2026-12-13 전체 106/106 통과 |
+| 자동 테스트 (테스트 월드) | `PullsNearestInSight`(가장 가까운 것, 거리 밖, 벽 뒤, 내려놓기), `AimMovesCameraAndFacesIt`(조준하면 카메라가 다가오고 몸이 카메라를 봄, 끝나면 복귀), `LaunchCostsEnergyAndKeepsCrouch`(비용 25, 놓는 순간 차감, 에너지 부족), `BottleFollowsArcAndBreaks`, `HitDamagesHostileOnly` | 위와 같은 실행에서 통과 |
+| 헤드리스 PIE (잠입 맵) | 실제 플레이어로 `ARThrowAt` 실행: 물건이 손 쪽으로 오고, 에너지 100 → 75 → 100, 물건 10개 → 9개 | 2026-12-13 확인 |
+| 맵 다시 읽기 | 두 번째 실행에서 병 4개와 상자 6개의 위치, 메시, 반경, 피해를 읽음 | 2026-12-13 확인 |
+| 눈으로 확인 | 끌려오는 모습, 던지는 동작, 궤적 미리보기 | 개발자 확인이 남음 |
 
 ## 남은 일
 
-- 병이 깨지는 효과음과 파편 효과가 없다.
-- 놓는 위치가 손 뼈를 따라가지 않고 고정 오프셋이다. 다른 투척 클립으로 바꾸면 다시 재야 한다.
-- 개발자의 PIE 최종 확인.
+- 던지는 동작이 여전히 팔로 던지는 몽타주다. 손을 뻗어 미는 동작이 더 어울린다.
+- 물건이 끌려올 때 벽을 통과한다(시작할 때만 가로막힘을 본다). 효과음과 파편 효과가 없다.
+- 놓여 있는 물건에 충돌이 없어서 상자를 그대로 지나간다. 물리 물체로 바꾸면 파쿠르 판정과 함께 봐야 한다.
+- 적이 물건에 맞았을 때의 반응 동작이 없다(체력만 준다).
+- 조준 카메라의 거리와 치우침 값이 보기에 맞는지는 개발자 확인이 남았다. 물건이 없으면 조준 자체가 시작되지 않는다.
+- 가장 가까운 것을 고른다. 조준한 쪽의 물건을 고르게 하려면 규칙을 바꿔야 한다.
