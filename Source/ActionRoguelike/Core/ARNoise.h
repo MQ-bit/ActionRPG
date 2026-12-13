@@ -29,8 +29,12 @@ namespace ARNoise
 	inline float LoudnessForRadius(float RadiusCm) { return FMath::Clamp(RadiusCm / HearingRangeCm, 0.f, 1.f); }
 	inline float RadiusForLoudness(float Loudness) { return Loudness * HearingRangeCm; }
 
-	/** Footstep radius (cm) at a ground speed: 0 when standing or crouched, WalkRadius up to WalkSpeed, then linear up to JogRadius at JogSpeed. */
-	inline float FootstepRadius(float Speed, float WalkSpeed, float JogSpeed, float WalkRadius, float JogRadius, bool bCrouched)
+	/**
+	 * Footstep radius (cm) at a ground speed: 0 when standing or crouched, WalkRadius up to WalkSpeed, then linear up to JogRadius at
+	 * JogSpeed, then (when SprintSpeed is above JogSpeed) linear up to SprintRadius at SprintSpeed.
+	 */
+	inline float FootstepRadius(float Speed, float WalkSpeed, float JogSpeed, float WalkRadius, float JogRadius, bool bCrouched,
+		float SprintSpeed = 0.f, float SprintRadius = 0.f)
 	{
 		if (bCrouched || Speed < 10.f)
 		{
@@ -39,6 +43,10 @@ namespace ARNoise
 		if (Speed <= WalkSpeed)
 		{
 			return WalkRadius;
+		}
+		if (SprintSpeed > JogSpeed && Speed > JogSpeed)
+		{
+			return FMath::Lerp(JogRadius, SprintRadius, FMath::Clamp((Speed - JogSpeed) / (SprintSpeed - JogSpeed), 0.f, 1.f));
 		}
 		if (JogSpeed <= WalkSpeed)
 		{

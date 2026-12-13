@@ -4,12 +4,13 @@
 
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_Attack, "Ability.Attack", "Basic attack ability");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_Parkour, "Ability.Parkour", "Vault or mantle over an obstacle in front");
-UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_Throw, "Ability.Throw", "Throw a held bottle along the aimed arc");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_Throw, "Ability.Throw", "Launch the held prop along the aimed arc");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Parkouring, "State.Parkouring", "Owner is vaulting or mantling");
-UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Throwing, "State.Throwing", "Owner is throwing a bottle");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Throwing, "State.Throwing", "Owner is launching a held prop");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Attacking, "State.Attacking", "Owner is currently attacking");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Dead, "State.Dead", "Owner is dead; abilities cannot be activated");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_LockedOn, "State.LockedOn", "Owner holds a lock-on target");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_InputTag_Attack, "InputTag.Attack", "Input binding for the attack ability");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Event_Attack_Hit, "Event.Attack.Hit", "Sent by the attack montage at the hit frame");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Data_Damage, "Data.Damage", "SetByCaller damage magnitude (negative = damage)");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Data_Energy, "Data.Energy", "SetByCaller amount added to Energy (negative = spend)");

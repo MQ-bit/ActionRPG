@@ -13,11 +13,15 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Character/AREnemyCharacter.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "GameplayEffect.h"
+#include "GAS/ARAttributeSet.h"
 #include "GAS/ARGameplayTags.h"
+#include "GAS/ARGE_Energy.h"
 #include "Throw/ARThrowable.h"
 #include "Throw/ARThrowComponent.h"
-#include "Throw/ARThrownBottle.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -31,31 +35,30 @@ namespace
 		return World->SpawnActor<T>(Location, FRotator::ZeroRotator, Params);
 	}
 
+	/** A cube of the engine's 100 cm mesh, scaled; it blocks Visibility and WorldDynamic. */
+	void SpawnBlock(UWorld* World, const FVector& Location, const FVector& Scale)
+	{
+		AStaticMeshActor* Block = SpawnThrowTestActor<AStaticMeshActor>(World, Location);
+		// A spawned static mesh actor is Static: it refuses a mesh set after registration.
+		Block->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		Block->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Block->SetActorScale3D(Scale);
+	}
+
 	/** A 2000 x 2000 cm floor whose top is at Z = 0. */
 	void SpawnFloor(UWorld* World)
 	{
-		AStaticMeshActor* Floor = SpawnThrowTestActor<AStaticMeshActor>(World, FVector(0.f, 0.f, -50.f));
-		// A spawned static mesh actor is Static: it refuses a mesh set after registration.
-		Floor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
-		Floor->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
-		Floor->SetActorScale3D(FVector(20.f, 20.f, 1.f));
+		SpawnBlock(World, FVector(0.f, 0.f, -50.f), FVector(20.f, 20.f, 1.f));
 	}
 
-	AARThrownBottle* FindBottle(UWorld* World)
+	float Energy(const UAbilitySystemComponent* ASC)
 	{
-		for (TActorIterator<AARThrownBottle> It(World); It; ++It)
-		{
-			if (IsValid(*It))
-			{
-				return *It;
-			}
-		}
-		return nullptr;
+		return ASC->GetNumericAttribute(UARAttributeSet::GetEnergyAttribute());
 	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowPickupTest, "ActionRoguelike.Throw.PickUpUpToThree", AR_TEST_FLAGS)
-bool FARThrowPickupTest::RunTest(const FString& Parameters)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowPullTest, "ActionRoguelike.Throw.PullsNearestInSight", AR_TEST_FLAGS)
+bool FARThrowPullTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper WorldWrapper;
 	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
@@ -64,33 +67,93 @@ bool FARThrowPickupTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	UWorld* World = WorldWrapper.GetTestWorld();
+	SpawnFloor(World);
 	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
-	UARThrowComponent* Carrier = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
-	if (!TestNotNull(TEXT("player with a throw component"), Carrier))
+	UARThrowComponent* Hand = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
+	if (!TestNotNull(TEXT("throw component"), Hand))
 	{
 		return false;
 	}
-	TestEqual(TEXT("starts empty"), Carrier->GetCount(), 0);
 
-	// Walking into a bottle: spawning one on the player starts the overlap.
-	AARThrowable* Touched = SpawnThrowTestActor<AARThrowable>(World, Player->GetActorLocation());
-	WorldWrapper.TickTestWorld(0.1f);
-	TestEqual(TEXT("overlap picks the bottle up"), Carrier->GetCount(), 1);
-	TestTrue(TEXT("the picked bottle is gone"), !IsValid(Touched));
+	AARThrowable* Far = SpawnThrowTestActor<AARThrowable>(World, FVector(0.f, 5000.f, 15.f));
+	TestFalse(TEXT("out of reach: nothing pulled"), Hand->GrabNearest());
+	TestTrue(TEXT("the far prop stays"), Far->IsResting());
 
-	AARThrowable* Second = SpawnThrowTestActor<AARThrowable>(World, FVector(1000.f, 0.f, 0.f));
-	AARThrowable* Third = SpawnThrowTestActor<AARThrowable>(World, FVector(1000.f, 300.f, 0.f));
-	AARThrowable* Fourth = SpawnThrowTestActor<AARThrowable>(World, FVector(1000.f, 600.f, 0.f));
-	TestTrue(TEXT("second"), Second->TryPickUp(Player));
-	TestTrue(TEXT("third"), Third->TryPickUp(Player));
-	TestEqual(TEXT("three carried"), Carrier->GetCount(), 3);
-	TestFalse(TEXT("a fourth is left lying"), Fourth->TryPickUp(Player));
-	TestTrue(TEXT("the fourth stays in the level"), IsValid(Fourth));
-	TestEqual(TEXT("still three"), Carrier->GetCount(), 3);
+	const FVector NearSpot(300.f, 0.f, 15.f);
+	AARThrowable* Near = SpawnThrowTestActor<AARThrowable>(World, NearSpot);
+	AARThrowable* Side = SpawnThrowTestActor<AARThrowable>(World, FVector(0.f, 800.f, 15.f));
+	TestTrue(TEXT("pulls one"), Hand->GrabNearest());
+	TestTrue(TEXT("the nearest"), Hand->GetHeld() == Near);
+	TestFalse(TEXT("a held prop is not resting"), Near->IsResting());
+
+	for (int32 Tick = 0; Tick < 20; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestTrue(FString::Printf(TEXT("it reaches the hand (%.1f cm away)"), FVector::Dist(Near->GetActorLocation(), Hand->GetReleaseLocation())),
+		FVector::Dist(Near->GetActorLocation(), Hand->GetReleaseLocation()) <= 5.0);
+
+	Hand->DropHeld();
+	TestNull(TEXT("nothing held after the drop"), Hand->GetHeld());
+	TestTrue(TEXT("dropped: back where it lay"), Near->IsResting() && Near->GetActorLocation().Equals(NearSpot, 0.1));
+
+	// A wall between the player and the nearest prop: the next one in sight is taken.
+	SpawnBlock(World, FVector(150.f, 0.f, 150.f), FVector(0.2f, 3.f, 3.f));
+	TestTrue(TEXT("pulls one past the wall"), Hand->GrabNearest());
+	TestTrue(TEXT("the one in sight, not the one behind the wall"), Hand->GetHeld() == Side);
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowAbilityTest, "ActionRoguelike.Throw.ThrowUsesOneAndKeepsCrouch", AR_TEST_FLAGS)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAimCameraTest, "ActionRoguelike.Throw.AimMovesCameraAndFacesIt", AR_TEST_FLAGS)
+bool FARAimCameraTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	SpawnFloor(World);
+	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
+	UARThrowComponent* Hand = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
+	USpringArmComponent* Boom = Player ? Player->FindComponentByClass<USpringArmComponent>() : nullptr;
+	if (!TestNotNull(TEXT("player with a throw component and a camera boom"), Hand) || !Boom)
+	{
+		return false;
+	}
+	const UCharacterMovementComponent* Movement = Player->GetCharacterMovement();
+	const float FollowLength = Boom->TargetArmLength;
+	const FVector FollowOffset = Boom->SocketOffset;
+
+	WorldWrapper.TickTestWorld(0.05f);
+	TestEqual(TEXT("not aiming: the camera stays at the follow distance"), Boom->TargetArmLength, FollowLength);
+	TestTrue(TEXT("not aiming: the body follows the move direction"),
+		Movement->bOrientRotationToMovement && !Movement->bUseControllerDesiredRotation);
+
+	Hand->StartAim();
+	for (int32 i = 0; i < 60; ++i)
+	{
+		WorldWrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestTrue(TEXT("aiming: the camera comes closer"), Boom->TargetArmLength < FollowLength - 100.f);
+	TestTrue(TEXT("aiming: the camera sits over the right shoulder"), Boom->SocketOffset.Y > FollowOffset.Y + 40.f);
+	TestTrue(TEXT("aiming: the body faces the camera"),
+		!Movement->bOrientRotationToMovement && Movement->bUseControllerDesiredRotation);
+
+	Hand->StopAim();
+	for (int32 i = 0; i < 60; ++i)
+	{
+		WorldWrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestTrue(TEXT("aim over: the camera is back at the follow distance"), FMath::IsNearlyEqual(Boom->TargetArmLength, FollowLength, 1.f));
+	TestTrue(TEXT("aim over: the camera offset is back"), Boom->SocketOffset.Equals(FollowOffset, 1.f));
+	TestTrue(TEXT("aim over: the body follows the move direction again"),
+		Movement->bOrientRotationToMovement && !Movement->bUseControllerDesiredRotation);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowAbilityTest, "ActionRoguelike.Throw.LaunchCostsEnergyAndKeepsCrouch", AR_TEST_FLAGS)
 bool FARThrowAbilityTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper WorldWrapper;
@@ -102,43 +165,52 @@ bool FARThrowAbilityTest::RunTest(const FString& Parameters)
 	UWorld* World = WorldWrapper.GetTestWorld();
 	SpawnFloor(World);
 	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
-	UARThrowComponent* Carrier = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
+	UARThrowComponent* Hand = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
 	UAbilitySystemComponent* ASC = Player ? Player->FindComponentByClass<UAbilitySystemComponent>() : nullptr;
-	if (!TestNotNull(TEXT("throw component"), Carrier) || !TestNotNull(TEXT("ability system"), ASC))
+	if (!TestNotNull(TEXT("throw component"), Hand) || !TestNotNull(TEXT("ability system"), ASC))
 	{
 		return false;
 	}
 	const FVector Target(800.f, 0.f, 0.f);
 
-	// Nothing to throw: no throw.
+	// Nothing in reach: no throw.
 	Player->ARThrowAt(Target.X, Target.Y, Target.Z);
-	TestFalse(TEXT("empty-handed: no throw"), ASC->HasMatchingGameplayTag(TAG_State_Throwing.GetTag()));
+	TestFalse(TEXT("nothing to pull: no throw"), ASC->HasMatchingGameplayTag(TAG_State_Throwing.GetTag()));
 
-	// Crouched with one bottle: the throw keeps the crouch.
+	// Crouched with a prop in reach: the throw keeps the crouch.
 	UCharacterMovementComponent* Movement = Player->GetCharacterMovement();
 	Movement->SetMovementMode(MOVE_Walking);
 	Player->ARCrouch();
 	Movement->Crouch(false);
-	Carrier->AddThrowable();
-	const FVector Expected = Carrier->GetLaunchVelocity(Target);
+	AARThrowable* Prop = SpawnThrowTestActor<AARThrowable>(World, FVector(200.f, 0.f, 15.f));
+	const FVector Expected = Hand->GetLaunchVelocity(Target);
 	Player->ARThrowAt(Target.X, Target.Y, Target.Z);
 	TestTrue(TEXT("throwing"), ASC->HasMatchingGameplayTag(TAG_State_Throwing.GetTag()));
-	TestNull(TEXT("no bottle before the release"), FindBottle(World));
+	TestTrue(TEXT("held until the release"), Hand->GetHeld() == Prop);
+	TestEqual(TEXT("no energy taken before the release"), Energy(ASC), 100.f);
 
 	// Timers fire a tick or two late in the test world: well past the 0.2 s release.
 	for (int32 Tick = 0; Tick < 6; ++Tick)
 	{
 		WorldWrapper.TickTestWorld(0.05f);
 	}
-	AARThrownBottle* Bottle = FindBottle(World);
-	TestNotNull(TEXT("a bottle flies"), Bottle);
-	TestEqual(TEXT("one used"), Carrier->GetCount(), 0);
+	TestNull(TEXT("the hand is empty"), Hand->GetHeld());
+	TestEqual(TEXT("the launch took 25 energy"), Energy(ASC), 75.f);
 	TestFalse(TEXT("the throw ended"), ASC->HasMatchingGameplayTag(TAG_State_Throwing.GetTag()));
 	TestTrue(TEXT("still crouching"), Movement->bWantsToCrouch);
-	if (Bottle)
+	if (TestTrue(TEXT("the prop flies"), IsValid(Prop) && !Prop->IsResting()))
 	{
-		TestTrue(TEXT("flies the previewed arc: horizontal direction"), Bottle->GetVelocity().GetSafeNormal2D().Equals(Expected.GetSafeNormal2D(), 1e-3));
+		TestTrue(TEXT("flies the previewed arc: horizontal direction"), Prop->GetVelocity().GetSafeNormal2D().Equals(Expected.GetSafeNormal2D(), 1e-3));
 	}
+
+	// Too little energy: the prop is not launched and goes back.
+	FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(UARGE_EnergyChange::StaticClass(), 1.f, ASC->MakeEffectContext());
+	Spec.Data->SetSetByCallerMagnitude(TAG_Data_Energy.GetTag(), -60.f);
+	ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+	AARThrowable* Second = SpawnThrowTestActor<AARThrowable>(World, FVector(200.f, 100.f, 15.f));
+	Player->ARThrowAt(Target.X, Target.Y, Target.Z);
+	TestFalse(TEXT("15 energy: no throw"), ASC->HasMatchingGameplayTag(TAG_State_Throwing.GetTag()));
+	TestTrue(TEXT("the prop is left lying"), Second->IsResting() && !Hand->GetHeld());
 	return true;
 }
 
@@ -156,7 +228,7 @@ bool FARThrownBottleTest::RunTest(const FString& Parameters)
 
 	const FVector Start(0.f, 0.f, 150.f);
 	const FVector Velocity = ARThrow::LaunchToward(Start, FVector(700.f, 0.f, 0.f), 1500.0, World->GetGravityZ());
-	AARThrownBottle* Bottle = SpawnThrowTestActor<AARThrownBottle>(World, Start);
+	AARThrowable* Bottle = SpawnThrowTestActor<AARThrowable>(World, Start);
 	if (!TestNotNull(TEXT("bottle"), Bottle))
 	{
 		return false;
@@ -182,6 +254,49 @@ bool FARThrownBottleTest::RunTest(const FString& Parameters)
 		WorldWrapper.TickTestWorld(0.02f);
 	}
 	TestFalse(TEXT("breaks on the floor"), IsValid(Bottle));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowDamageTest, "ActionRoguelike.Throw.HitDamagesHostileOnly", AR_TEST_FLAGS)
+bool FARThrowDamageTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	SpawnFloor(World);
+	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
+	AAREnemyCharacter* Enemy = SpawnThrowTestActor<AAREnemyCharacter>(World, FVector(400.f, 0.f, 96.f));
+	AAREnemyCharacter* Other = SpawnThrowTestActor<AAREnemyCharacter>(World, FVector(400.f, 600.f, 96.f));
+	if (!TestNotNull(TEXT("player"), Player) || !TestNotNull(TEXT("enemy"), Enemy) || !TestNotNull(TEXT("second enemy"), Other))
+	{
+		return false;
+	}
+	const auto Health = [](const AARCharacterBase* Character) { return Character->GetAttributeSet()->GetHealth(); };
+	const auto FlyUntilGone = [&WorldWrapper](const AARThrowable* Prop)
+	{
+		for (int32 Tick = 0; Tick < 100 && IsValid(Prop); ++Tick)
+		{
+			WorldWrapper.TickTestWorld(0.02f);
+		}
+		return !IsValid(Prop);
+	};
+
+	AARThrowable* Prop = SpawnThrowTestActor<AARThrowable>(World, FVector(100.f, 0.f, 96.f));
+	Prop->Grab(Player);
+	Prop->Launch(FVector(1500.f, 0.f, 0.f));
+	TestTrue(TEXT("breaks on the enemy"), FlyUntilGone(Prop));
+	TestEqual(TEXT("the player's prop takes 40 health from an enemy"), Health(Enemy), 60.f);
+
+	// One enemy's prop does not hurt another enemy.
+	AARThrowable* Friendly = SpawnThrowTestActor<AARThrowable>(World, FVector(400.f, 150.f, 96.f));
+	Friendly->Grab(Enemy);
+	Friendly->Launch(FVector(0.f, 1500.f, 0.f));
+	TestTrue(TEXT("breaks on the second enemy"), FlyUntilGone(Friendly));
+	TestEqual(TEXT("no damage inside a team"), Health(Other), 100.f);
 	return true;
 }
 

@@ -16,6 +16,9 @@
 /** Broadcast after Health changed: old value, new value, current MaxHealth. */
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FAROnHealthChanged, float /*OldValue*/, float /*NewValue*/, float /*MaxHealth*/);
 
+/** Broadcast after Energy changed: old value, new value, current MaxEnergy. */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FAROnEnergyChanged, float /*OldValue*/, float /*NewValue*/, float /*MaxEnergy*/);
+
 /** Core combat attributes. Modify them only through Gameplay Effects. */
 UCLASS()
 class ACTIONROGUELIKE_API UARAttributeSet : public UAttributeSet
@@ -34,6 +37,9 @@ public:
 	/** Used by death handling now and by the HUD later. Unbind in EndPlay. */
 	FAROnHealthChanged OnHealthChanged;
 
+	/** Used by the refill (AARCharacterBase) and the HUD. Unbind in EndPlay. */
+	FAROnEnergyChanged OnEnergyChanged;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes")
 	FGameplayAttributeData Health;
 	AR_ATTRIBUTE_ACCESSORS(UARAttributeSet, Health)
@@ -41,4 +47,16 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes")
 	FGameplayAttributeData MaxHealth;
 	AR_ATTRIBUTE_ACCESSORS(UARAttributeSet, MaxHealth)
+
+	/** Spent by powers and the cloak; refills by itself after a pause (see AARCharacterBase). */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes")
+	FGameplayAttributeData Energy;
+	AR_ATTRIBUTE_ACCESSORS(UARAttributeSet, Energy)
+
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes")
+	FGameplayAttributeData MaxEnergy;
+	AR_ATTRIBUTE_ACCESSORS(UARAttributeSet, MaxEnergy)
+
+private:
+	void ClampNewValue(const FGameplayAttribute& Attribute, float& NewValue) const;
 };

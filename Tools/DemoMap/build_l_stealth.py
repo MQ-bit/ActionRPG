@@ -16,6 +16,8 @@ MAP = "/Game/Maps/L_Stealth"
 # (the fixed scene for the AI cost measurement in Docs/perf-log). L_Stealth itself is left as it is.
 PERF = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[1] == "perf" else 0
 PERF_MAP = "/Game/Maps/Perf/L_StealthPerf_%d" % PERF
+# `py build_l_stealth.py crates`: only replaces the crates in the saved L_Stealth; every other actor is left as it is.
+CRATES_ONLY = len(sys.argv) > 1 and sys.argv[1] == "crates"
 BASE = "/Game/Maps/L_Basic"
 TAG = "StealthGen"
 CUBE = "/Engine/BasicShapes/Cube.Cube"
@@ -38,7 +40,8 @@ BOXES = {
     "Car_2": (2875, 650, 3325, 850, 0, 100),
     "Crates": (3740, -360, 3860, -240, 0, 100),
     # Low walls in front of the side walls: a crouched player behind them is out of the street patrol's sight.
-    "Alley_Cover": (1650, -450, 1750, 450, 0, 130),
+    # 120 cm: the crouched capsule height, and the cover height in Docs parkour metrics (130 sat between the low and high mantle clips).
+    "Alley_Cover": (1650, -450, 1750, 450, 0, 120),
     # Unbroken: a gap is where the patrol spots a player sneaking past it.
     "Barrier_S": (1800, -1250, 4700, -1150, 0, 120),
     "Barrier_N": (1800, 1150, 4400, 1250, 0, 120),
@@ -47,9 +50,10 @@ BOXES = {
     "Container": (4400, 850, 5000, 1650, 0, ROOF_H),
     "Building": (5000, 700, 6600, 1650, 0, ROOF_H),
     # The duct splits the roof: the guard walks the south lane, the player sneaks along the north one and vaults the vent.
-    "Roof_Duct": (5200, 1150, 6300, 1250, ROOF_H, 150),
-    "Roof_Vent": (5750, 1250, 5800, 1650, ROOF_H, 80),
-    "Van": (7800, -1150, 8020, -650, 0, 180),
+    # Heights follow the level spec in Docs/features/parkour/decisions.md ADR-10: cover 120 (crouch behind it), vault 75.
+    "Roof_Duct": (5200, 1150, 6300, 1250, ROOF_H, 120),
+    "Roof_Vent": (5750, 1250, 5800, 1650, ROOF_H, 75),
+    "Van": (7800, -1150, 8020, -650, 0, 120),
 }
 # label, (x, y, z), yaw, patrol points relative to the enemy (its local frame)
 ENEMIES = [
@@ -58,6 +62,10 @@ ENEMIES = [
     ("Enemy_C_Roof", (5300, 900, ROOF_H + ENEMY_Z), 0.0, [(0, 0, 0), (1100, 0, 0)]),
 ]
 BOTTLES = [(1200, 150), (2700, -1320), (3400, 1420), (4200, 400)]
+# Props to pull and launch (AARThrowable with a 30 cm cube): two by the start, one beside each bottle.
+CRATES = [(300, 120), (300, -120), (1280, 150), (2780, -1320), (3480, 1420), (4280, 400)]
+CRATE_SIZE = 30.0
+CRATE_DAMAGE = 60.0
 GOAL = (7500, -900, 150)
 st = {"phase": "build", "t": 0.0}
 
@@ -70,6 +78,19 @@ def tagged(actor, label):
     actor.set_actor_label(label)
     actor.tags = list(actor.tags) + [TAG]
     return actor
+
+
+def spawn_crates(eas):
+    cube = unreal.load_asset(CUBE)
+    for i, (x, y) in enumerate(CRATES):
+        a = eas.spawn_actor_from_class(unreal.ARThrowable, unreal.Vector(x, y, CRATE_SIZE / 2))
+        mesh = a.get_components_by_class(unreal.StaticMeshComponent)[0]
+        mesh.set_static_mesh(cube)
+        mesh.set_relative_scale3d(unreal.Vector(CRATE_SIZE / 100.0, CRATE_SIZE / 100.0, CRATE_SIZE / 100.0))
+        # The flight sweeps the root sphere: a little over half the cube's side.
+        a.root_component.set_sphere_radius(CRATE_SIZE * 0.6)
+        a.set_editor_property("damage", CRATE_DAMAGE)
+        tagged(a, "Crate_%d" % (i + 1))
 
 
 def build_perf():
@@ -107,6 +128,14 @@ def build():
         return build_perf()
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    if CRATES_ONLY:
+        les.load_level(MAP)
+        old = [a for a in eas.get_all_level_actors() if TAG in [str(t) for t in a.tags] and a.get_actor_label().startswith("Crate_")]
+        for a in old:
+            eas.destroy_actor(a)
+        spawn_crates(eas)
+        log("crates only: removed %d, spawned %d" % (len(old), len(CRATES)))
+        return
     if unreal.EditorAssetLibrary.does_asset_exist(MAP):
         les.load_level(MAP)
         old = [a for a in eas.get_all_level_actors() if TAG in [str(t) for t in a.tags]]
@@ -137,6 +166,7 @@ def build():
         tagged(e, label)
     for i, (x, y) in enumerate(BOTTLES):
         tagged(eas.spawn_actor_from_class(unreal.ARThrowable, unreal.Vector(x, y, 15)), "Bottle_%d" % (i + 1))
+    spawn_crates(eas)
     tagged(eas.spawn_actor_from_class(unreal.ARGoalZone, unreal.Vector(*GOAL)), "Goal_Exit")
     tagged(eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(0, 0, 100)), "PlayerStart")
 

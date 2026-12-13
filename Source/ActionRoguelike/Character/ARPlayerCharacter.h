@@ -30,16 +30,29 @@ class ACTIONROGUELIKE_API AARPlayerCharacter : public AARCharacterBase
 public:
 	AARPlayerCharacter();
 
-	/** Remembers a movement input (the key or stick state) with its time; Move calls it even when the input is not applied. Also an exec command for tests. */
+	/**
+	 * Remembers a movement input (the key or stick state) with its time; Move calls it even when the input is not applied. A real input
+	 * also cuts a crouch transition or idle break. Also an exec command for tests.
+	 */
 	UFUNCTION(Exec)
 	void ARMoveInput(float X, float Y);
 
 	/** A movement input was given in the last 0.15 s: the player wants to go somewhere (also while the input is ignored for a parkour move). */
 	bool IsMoveInputHeld() const;
 
-	/** Walk (WalkSpeed) while true, the movement component's own speed (the jog) otherwise. Held with WalkAction. */
+	/** Jump was pressed during a parkour move and waits for its end. */
+	bool IsParkourJumpBuffered() const { return bJumpPressedDuringParkour; }
+
+	/** Walk (WalkSpeed) while true, jog (JogSpeed) otherwise. Held with WalkAction. */
 	void SetWalking(bool bWalk);
 	bool IsWalking() const { return bWalking; }
+
+	/** Sprint (SprintSpeed) while held and allowed; a press while crouched stands up. Held with SprintAction; also an exec command for tests. */
+	UFUNCTION(Exec)
+	void ARSprint(bool bSprint);
+
+	/** Sprint is held and allowed: not locked on (strafing), attacking, aiming a throw or crouched. */
+	bool IsSprinting() const;
 
 	/** Crouches, or stands up if crouched (and there is room). Bound to CrouchAction; also an exec command for tests. */
 	UFUNCTION(Exec)
@@ -49,7 +62,7 @@ public:
 	UFUNCTION(Exec)
 	void ARJump();
 
-	/** Throws a held bottle at a world point through the throw ability (same path as releasing the aim). Also an exec command for tests. */
+	/** Launches the held prop (or else the nearest one in reach) at a world point through the throw ability, the path releasing the aim takes. Also an exec command for tests. */
 	UFUNCTION(Exec)
 	void ARThrowAt(float X, float Y, float Z);
 
@@ -64,8 +77,59 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void OnDeath() override;
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 	virtual void Landed(const FHitResult& Hit) override;
+	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+
+	/** Plays the sit-down (bEnter) or stand-up clip when the character stands still and nothing else animates the body. */
+	void PlayCrouchTransition(bool bEnter);
+
+	/** Stops a crouch transition or idle break (blending out), e.g. when the player moves. */
+	void StopCrouchAnimations();
+
+	/** Plays an idle break after a random 8-15 s of crouched stillness. */
+	void CrouchIdleTick();
+	FTimerHandle CrouchIdleTimer;
+	double CrouchStillSince = 0.0;
+	float NextIdleBreakDelay = 0.f;
+	int32 LastIdleBreak = INDEX_NONE;
+
+	/** True while a jump or attack stands the character up: their own clips follow at once, so no stand-up clip. */
+	bool bSuppressCrouchTransition = false;
+
+	/** Attacking, vaulting, aiming a throw or landing hard: those animate the body themselves. */
+	bool IsBodyBusy() const;
+
+	/**
+	 * Crouching moves the capsule (and the camera boom on it) by the height change in one frame. The boom takes the opposite
+	 * offset and eases it back to zero. It moves the boom's relative location: the parkour ability saves and restores TargetOffset.
+	 */
+	void OffsetCameraForCrouch(float CapsuleDeltaZ);
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	/**
+	 * Hides the player's or an enemy's mesh while the camera is inside or right next to it: the boom pulls the camera to the
+	 * player's back against a wall, and enemies do not block the camera, so it can pass through them.
+	 */
+	void UpdateCameraHiddenBodies();
+	bool bSelfHiddenForCamera = false;
+	TArray<TWeakObjectPtr<ACharacter>> CameraHiddenBodies;
+	void UpdateCrouchCamera();
+	float CrouchCameraOffsetZ = 0.f;
+	float CrouchCameraSpeed = 0.f;
+	float CameraBoomBaseZ = 0.f;
+	FTimerHandle CrouchCameraTimer;
+
+	/** Moves the camera between the follow view and the over-the-shoulder aim view. */
+	void UpdateAimCamera(float DeltaSeconds);
+	float FollowArmLength = 0.f;
+	FVector FollowSocketOffset = FVector::ZeroVector;
+
+	/** The body faces the camera while locked on or aiming, and the move direction otherwise. */
+	void UpdateFacing();
 
 	/** Reports a footstep every FootstepIntervalSeconds while moving on the ground. */
 	void FootstepTick();
@@ -87,7 +151,7 @@ protected:
 	/** Toggles the lock-on. */
 	void OnLockOnInput();
 
-	/** Aim press shows the throw arc; the release throws at the point under the camera. */
+	/** Aim press pulls the nearest prop to the hand and shows the arc; the release launches it at the point under the camera. */
 	void OnAimStarted();
 	void OnAimReleased();
 	void OnAimCanceled();
@@ -98,19 +162,25 @@ protected:
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	double LastMoveInputTime = -1000.0;
 
-	/** The speed the movement component had when play began (the jog), restored when the walk input is released. */
-	float RunSpeed = 0.f;
 	bool bWalking = false;
+	bool bSprintHeld = false;
+
+	/** Sets the movement component's ground speed from the walk and sprint inputs (ARMovement::GroundSpeed). */
+	void UpdateGroundSpeed();
+	void OnSprintStarted() { ARSprint(true); }
+	void OnSprintCompleted() { ARSprint(false); }
 
 	/** A running character pressed jump with a wall ahead that is still too far for the parkour clip. */
 	bool ShouldBufferParkour() const;
 
 	/** Retries the parkour ability every frame while the buffered press is valid. */
+	void StartParkourBuffer();
 	void ParkourBufferTick();
 	void ClearParkourBuffer();
 
 	FTimerHandle ParkourBufferTimer;
 	double ParkourBufferEnd = 0.0;
+	bool bJumpPressedDuringParkour = false;
 
 	/** Console command `ARCancelAbilities`: cancels every running ability, for testing cancel paths (parkour) without a death. */
 	UFUNCTION(Exec)
@@ -156,7 +226,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LockOn")
 	TObjectPtr<UARLockOnComponent> LockOn;
 
-	/** Carried decoy bottles, aiming and the arc preview. */
+	/** Pulls a nearby prop to the hand; aiming and the arc preview. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Throw")
 	TObjectPtr<UARThrowComponent> ThrowComponent;
 
@@ -198,11 +268,23 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> WalkAction;
 
+	/** Held to sprint. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> SprintAction;
+
 	/** Speed while walking (cm/s): the walk row of the movement blend space is made for 300. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float WalkSpeed = 300.f;
 
-	/** How long (s) a jump press made too far from a vaultable wall is kept: the character runs up to it, then the parkour starts. */
+	/** Default speed (cm/s). Equal to the enemies' hunting speed, so only a (loud) sprint outruns them (Docs/plans/sprint-design.md). */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
+	float JogSpeed = 450.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
+	float SprintSpeed = 650.f;
+
+	/** How long (s) a jump press made too far from a vaultable wall is kept: the character runs up to it, then the parkour starts.
+	 *  A press made during a move is kept until the move ends, then this long, so obstacles in a row chain. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0"))
 	float ParkourBufferSeconds = 0.6f;
 
@@ -213,6 +295,10 @@ protected:
 	/** Footstep noise radius (cm) at jog speed; between walk and jog it is interpolated by speed. */
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
 	float JogNoiseRadius = 1200.f;
+
+	/** Footstep noise radius (cm) at sprint speed; between jog and sprint it is interpolated by speed. */
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
+	float SprintNoiseRadius = 1800.f;
 
 	/** Time between footstep noises while moving (s). */
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0.05"))
@@ -237,6 +323,43 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float HardLandingMinHeight = 200.f;
+
+	/** Sit-down and stand-up clips, played when crouching or standing up in place. A movement input cuts them. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch")
+	TObjectPtr<UAnimMontage> CrouchEnterMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch")
+	TObjectPtr<UAnimMontage> CrouchExitMontage;
+
+	/** Played now and then while crouched and still, never the same one twice in a row. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch")
+	TArray<TObjectPtr<UAnimMontage>> CrouchIdleBreakMontages;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchIdleBreakMinSeconds = 8.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchIdleBreakMaxSeconds = 15.f;
+
+	/** Blend out (s) when a movement input or another action cuts a crouch clip. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchAnimCutBlendSeconds = 0.2f;
+
+	/** Camera distance (cm) while aiming. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
+	float AimArmLength = 220.f;
+
+	/** Camera offset (cm) while aiming: Y moves it over the right shoulder. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim")
+	FVector AimSocketOffset = FVector(0.f, 60.f, 15.f);
+
+	/** How fast the camera moves between the follow view and the aim view; 0 switches at once. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
+	float AimCameraInterpSpeed = 10.f;
+
+	/** Time (s) the camera takes to follow the capsule's height change when crouching or standing up. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchCameraBlendSeconds = 0.35f;
 
 	/** Noise radius (cm) when a vault ends. */
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
