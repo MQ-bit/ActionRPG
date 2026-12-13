@@ -27,6 +27,7 @@
 #include "Core/ARCamera.h"
 #include "Core/ARMovement.h"
 #include "Core/ARNoise.h"
+#include "Core/ARParkour.h"
 #include "DrawDebugHelpers.h"
 #include "HAL/IConsoleManager.h"
 #include "Perception/AISense_Hearing.h"
@@ -641,10 +642,16 @@ void AARPlayerCharacter::ARThrowAt(float X, float Y, float Z)
 
 void AARPlayerCharacter::OnJumpInput()
 {
-	// The attack montage animates the whole body; a jump would cut it. A running vault or mantle is not interrupted either.
-	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
-		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
+	// The attack montage animates the whole body; a jump would cut it.
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag()))
 	{
+		return;
+	}
+	// A move is not interrupted: the press waits for its end and goes to the next obstacle, or is dropped if there is none.
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
+	{
+		bJumpPressedDuringParkour = true;
+		StartParkourBuffer();
 		return;
 	}
 
@@ -681,7 +688,7 @@ void AARPlayerCharacter::OnJumpInput()
 	if (ParkourBufferSeconds > 0.f && ShouldBufferParkour())
 	{
 		ParkourBufferEnd = GetWorld()->GetTimeSeconds() + ParkourBufferSeconds;
-		GetWorldTimerManager().SetTimer(ParkourBufferTimer, this, &AARPlayerCharacter::ParkourBufferTick, 1.f / 120.f, true);
+		StartParkourBuffer();
 		return;
 	}
 	Jump();
@@ -698,19 +705,31 @@ bool AARPlayerCharacter::ShouldBufferParkour() const
 	{
 		if (const UARGA_Parkour* Parkour = Cast<UARGA_Parkour>(Spec.GetPrimaryInstance()))
 		{
-			return Parkour->ShouldBufferJump();
+			return Parkour->ShouldBufferJump(ParkourBufferSeconds);
 		}
 	}
 	return false;
 }
 
+void AARPlayerCharacter::StartParkourBuffer()
+{
+	GetWorldTimerManager().SetTimer(ParkourBufferTimer, this, &AARPlayerCharacter::ParkourBufferTick, 1.f / 120.f, true);
+}
+
 void AARPlayerCharacter::ParkourBufferTick()
 {
+	const double Now = GetWorld()->GetTimeSeconds();
+	const ARParkour::EBufferedJump Step = ARParkour::BufferedJumpStep(AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()),
+		bJumpPressedDuringParkour, Now, ParkourBufferEnd);
+	if (Step == ARParkour::EBufferedJump::Extend)
+	{
+		ParkourBufferEnd = Now + ParkourBufferSeconds;
+		return;
+	}
 	// Done when the time is up, something else took over, the parkour started, or there is nothing left to wait for (the wall
 	// is gone or the character stopped: a standing character is walked up to the wall by the ability itself).
-	if (GetWorld()->GetTimeSeconds() > ParkourBufferEnd
+	if (Step == ARParkour::EBufferedJump::Drop
 		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
-		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
 		|| TryParkour() || !ShouldBufferParkour())
 	{
 		ClearParkourBuffer();
@@ -720,6 +739,7 @@ void AARPlayerCharacter::ParkourBufferTick()
 void AARPlayerCharacter::ClearParkourBuffer()
 {
 	GetWorldTimerManager().ClearTimer(ParkourBufferTimer);
+	bJumpPressedDuringParkour = false;
 }
 
 void AARPlayerCharacter::ARCancelAbilities()

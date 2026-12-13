@@ -5,11 +5,19 @@ Runs a fixed list of vault/mantle cases once, measures what the numbers can judg
   - bone segments do not go into the obstacle deeper than the limits (mannequin bone radii, so feet show ~5-7 cm at rest),
   - hands stay on the ledge during the clip's hand IK window (windows are read from BP_GA_Parkour, ramps excluded),
   - a mantle ends standing on the top, without a height pop when the montage ends.
+Reported without a limit (2026-12-11, for before/after comparisons of the clip seams):
+  - entry drop: capsule speed before the move minus the lowest speed in its first ENTRY_WINDOW s,
+  - max speed step: the largest change of capsule ground speed in one tick (cm/s),
+  - foot slip: the largest horizontal travel of one foot during one plant, in the entry window and in the exit (from the end
+    of the root-motion move to EXIT_WINDOW s later), in cm. A foot is planted while its ball bone is within PLANT_MARGIN_CM of
+    its standing height above the ground under it and moves up or down slower than PLANT_MAX_VZ (a lifting or swinging foot
+    is not a plant).
 How natural the motion looks is NOT judged here; that stays a developer PIE check.
 
 Run: Tools/MotionRegression/run_parkour_motion_regression.ps1 (editor must be closed).
 Needs the gitignored parkour assets (Survival_Character, Content/Animations/Parkour); without them the cases do not start.
 """
+import os
 import unreal, builtins
 
 V = unreal.Vector
@@ -26,19 +34,50 @@ LIMITS = {
     "mantle_end_height": 4.0,  # capsule bottom vs the top surface after the move
     "end_pop": 3.0,            # largest capsule z change in one tick during the 0.5 s after the montage ends
 }
-# label, block height, block depth, entry speed (0 = stand), distance from the front face when the move starts
+# label, block height, block depth, entry speed (0 = stand), distance from the front face when the move starts,
+# optional: how much further back the run-up starts (cm; shifts the foot phase at the start, so the other foot's clip can be picked)
 CASES = [
     ("vault h80 stand", 80.0, 40.0, 0.0, 90.0),
     ("vault h80 walk150", 80.0, 40.0, 150.0, 120.0),
     ("mantle h110 stand", 110.0, 300.0, 0.0, 90.0),
     ("mantle h100 walk150", 100.0, 300.0, 150.0, 120.0),
     ("mantle h115 run400", 115.0, 300.0, 400.0, 120.0),
+    ("mantle h130 stand", 130.0, 300.0, 0.0, 90.0),  # L_Stealth Alley_Cover; the low and high clips meet near this height
     ("mantle h150 stand", 150.0, 300.0, 0.0, 90.0),
     ("mantle h200 stand", 200.0, 300.0, 0.0, 90.0),
     ("mantle h240 stand", 240.0, 300.0, 0.0, 90.0),
     ("mantle h240 walk150", 240.0, 300.0, 150.0, 120.0),
     ("mantle h240 run400", 240.0, 300.0, 400.0, 90.0),
+    ("vault h80 sprint650", 80.0, 40.0, 650.0, 120.0),
+    # Standard heights of Docs/plans/parkour-metrics.md (vault 90, cover 120, high mantle 250).
+    ("vault h90 stand", 90.0, 40.0, 0.0, 90.0),
+    ("vault h90 walk150", 90.0, 40.0, 150.0, 120.0),
+    ("mantle h120 stand", 120.0, 300.0, 0.0, 90.0),
+    ("mantle h120 walk150", 120.0, 300.0, 150.0, 120.0),
+    ("mantle h250 stand", 250.0, 300.0, 0.0, 90.0),
+    ("mantle h250 run400", 250.0, 300.0, 400.0, 90.0),
+    ("mantle h115 sprint650", 115.0, 300.0, 650.0, 120.0),
+    # The run vault takes off about 1.3 m before the wall: started from 3 m, as when the jump is pressed early.
+    ("vault h80 run450 far", 80.0, 40.0, 450.0, 300.0),
+    ("vault h80 sprint650 far", 80.0, 40.0, 650.0, 300.0),
+    ("vault h90 sprint650 far", 90.0, 40.0, 650.0, 300.0),
+    # The right-foot run clips: picked only from these foot phases (the run-up starts further back / the move starts closer).
+    ("vault h80 sprint650 far rfoot", 80.0, 40.0, 650.0, 300.0, 180.0),
+    ("mantle h110 sprint650 rfoot", 110.0, 300.0, 650.0, 133.0),
+    # 140-235 cm used to have only the standing clip: a run stopped dead at the wall.
+    ("mantle h150 run400", 150.0, 300.0, 400.0, 120.0),
+    ("mantle h150 sprint650", 150.0, 300.0, 650.0, 120.0),
+    ("mantle h140 sprint650", 140.0, 300.0, 650.0, 120.0),
+    ("mantle h200 run400", 200.0, 300.0, 400.0, 120.0),
+    ("mantle h200 sprint650", 200.0, 300.0, 650.0, 120.0),
+    ("mantle h150 walk150", 150.0, 300.0, 150.0, 120.0),
+    ("mantle h200 walk150", 200.0, 300.0, 150.0, 120.0),
+    # A top too short for the stop exit's run-out (89 cm): the exit must not start, or the character runs off the far edge (end height).
+    ("mantle h115 run400 narrow top", 115.0, 110.0, 400.0, 120.0),
 ]
+# The run-up caps the movement component at this speed (the jog before 2026-12-08) or at the case speed when faster, and scales the
+# input to reach the case speed, so the cases above keep the run-up they were measured with.
+RUNUP_MAX_SPEED = 600.0
 LANE_Y = -700.0
 FRONT_X = 1000.0
 RUNUP_X = 300.0
@@ -49,7 +88,12 @@ SEGS = [("thigh_l", "calf_l", 9.0, "legs"), ("calf_l", "foot_l", 6.5, "legs"), (
         ("upperarm_r", "lowerarm_r", 5.0, "arms"), ("lowerarm_r", "hand_r", 4.0, "arms"),
         ("pelvis", "spine_02", 12.0, "torso"), ("spine_02", "spine_03", 12.0, "torso"), ("neck_01", "head", 9.0, "torso")]
 SEG_BONES = sorted(set([x for sg in SEGS for x in sg[:2]]))
+TRACE = [part for part in os.environ.get("MREG_TRACE", "").split(";") if part]
 CASE_TIMEOUT = 90.0
+ENTRY_WINDOW = 0.3
+EXIT_WINDOW = 0.6
+PLANT_MARGIN_CM = 2.0
+PLANT_MAX_VZ = 15.0  # cm/s
 builtins.MREG = {"t": 0.0, "phase": "boot", "i": 0, "pt": 0.0, "tries": 0, "pass": 0, "fail": 0}
 
 
@@ -126,7 +170,9 @@ def evaluate(s, label, top, is_mantle, pawn, mesh):
             fails.append("ends %.1f cm off the top" % (bottom - top))
         if pop > LIMITS["end_pop"]:
             fails.append("end pop %.1f" % pop)
-    msg = "%s | segments: %s | hands: %s%s" % (s.get("mname", "?"), ", ".join(parts), hand_txt, end_txt)
+    seam = " | seams: entry drop %.0f, max speed step %.0f, foot slip max per plant entry %.1f exit %.1f, travel after the move %.0f" % (
+        s["v0"] - s["vmin"] if s["vmin"] is not None else 0.0, s["dvmax"], s["slip_in"], s["slip_out"], s["exit_travel"])
+    msg = "%s | segments: %s | hands: %s%s%s" % (s.get("mname", "?"), ", ".join(parts), hand_txt, end_txt, seam)
     if fails:
         msg += " | " + "; ".join(fails)
     finish_case(s, label, not fails, msg)
@@ -142,7 +188,7 @@ def tick(dt):
         if not s.get("started"):
             s["started"] = True
             u.EditorLevelLibrary.load_level("/Game/Maps/L_Parkour")
-            for _, top, depth, _, _ in CASES:
+            for _, top, depth, *_ in CASES:
                 lab = "MREG_%d_%d" % (top, depth)
                 if any(a.get_actor_label() == lab for a in u.EditorLevelLibrary.get_all_level_actors()):
                     continue
@@ -153,6 +199,11 @@ def tick(dt):
                 cc.set_static_mesh(u.load_asset("/Engine/BasicShapes/Cube"))
                 ca.set_actor_scale3d(V(depth / 100.0, 4.0, (top + 1.0) / 100.0))
             s["windows"] = hand_windows()
+            # Console variables for an A/B run (run_parkour_motion_regression.ps1 -Cvars "name value;name value").
+            for cmd in __import__("os").environ.get("MREG_CVARS", "").split(";"):
+                if cmd.strip():
+                    u.SystemLibrary.execute_console_command(None, cmd.strip())
+                    log("cvar " + cmd.strip())
             u.get_editor_subsystem(u.LevelEditorSubsystem).editor_request_begin_play()
         pw = u.GameplayStatics.get_player_pawn(w, 0) if w is not None else None
         if pw is not None and pw.get_class().get_name().startswith("BP_PlayerCharacter") and s["t"] > 5.0:
@@ -175,7 +226,8 @@ def tick(dt):
         s["phase"] = "done"
         u.SystemLibrary.execute_console_command(w, "QUIT_EDITOR")
         return
-    label, top, depth, speed, dist = CASES[s["i"]]
+    label, top, depth, speed, dist = CASES[s["i"]][:5]
+    runup_shift = CASES[s["i"]][5] if len(CASES[s["i"]]) > 5 else 0.0
     x1 = FRONT_X + depth
     box = (FRONT_X, x1, LANE_Y - 200.0, LANE_Y + 200.0, -1.0, top)
     is_mantle = label.startswith("mantle")
@@ -186,23 +238,31 @@ def tick(dt):
             if al.startswith("MREG_"):
                 here = al == lab
                 ac.set_actor_location(V(FRONT_X + depth / 2.0, LANE_Y, (top - 1.0) / 2.0) if here else V(5000.0, LANE_Y, -1000.0), False, True)
-        pawn.set_actor_location(V(RUNUP_X if speed > 0 else FRONT_X - dist, LANE_Y, 100.0), False, True)
+        pawn.set_actor_location(V(RUNUP_X - runup_shift if speed > 0 else FRONT_X - dist, LANE_Y, 100.0), False, True)
         pawn.set_actor_rotation(u.Rotator(0, 0, 0), False)
         pc.set_control_rotation(u.Rotator(0, 0, 0))
         cmc.set_editor_property("velocity", V(0, 0, 0))
+        cmc.set_editor_property("max_walk_speed", max(RUNUP_MAX_SPEED, speed))
         s["phase"], s["pt"] = "settle", 0.0
     elif s["phase"] == "settle" and s["pt"] > 2.0:
+        # Standing still on the floor (z 0): each ball bone's height here is its planted height.
+        s["rest"] = [mesh.get_socket_location(bn).z for bn in ("ball_l", "ball_r")]
         if speed > 0:
             s["phase"], s["pt"] = "runup", 0.0
         else:
             pawn.set_actor_location(V(FRONT_X - dist, LANE_Y, 100.0), False, True)
             s["phase"], s["pt"] = "activate", 0.0
     elif s["phase"] == "runup":
-        pawn.add_movement_input(V(1, 0, 0), min(1.0, speed / 600.0), False)
+        pawn.add_movement_input(V(1, 0, 0), min(1.0, speed / max(RUNUP_MAX_SPEED, speed)), False)
         if pawn.get_actor_location().x >= FRONT_X - dist or s["pt"] > 20.0:
-            s["phase"] = "activate"
+            s["phase"], s["pt"] = "activate", 0.0
     elif s["phase"] == "activate" and (speed == 0 and s["pt"] > 1.5 or speed > 0):
+        v0 = pawn.get_velocity().length()
         ok = asc.try_activate_ability_by_class(u.load_class(None, BP + ".BP_GA_Parkour_C"))
+        if not ok and speed > 0 and pawn.get_actor_location().x < FRONT_X - 30.0 and s["pt"] < 5.0:
+            # A running press waits like the player's jump buffer: try again every tick until the wall.
+            pawn.add_movement_input(V(1, 0, 0), min(1.0, speed / max(RUNUP_MAX_SPEED, speed)), False)
+            return
         if not ok:
             s["tries"] += 1
             if s["tries"] >= 2:
@@ -211,7 +271,8 @@ def tick(dt):
             s["phase"] = "teleport"
             return
         s.update({"tries": 0, "phase": "watch", "flying": False, "after": 0.0, "seg": {}, "hrec": [], "pt": 0.0,
-                  "ended": False, "endt": 0.0, "lastz": None, "pop": 0.0, "mname": "?"})
+                  "ended": False, "endt": 0.0, "lastz": None, "pop": 0.0, "mname": "?",
+                  "v0": v0, "vmin": None, "vlast": v0, "dvmax": 0.0, "slip_in": 0.0, "slip_out": 0.0, "exit_from": None, "exit_travel": 0.0, "feet": None, "plant": [None, None]})
     elif s["phase"] == "watch":
         flying = "FLYING" in str(cmc.get_editor_property("movement_mode"))
         if flying:
@@ -221,12 +282,43 @@ def tick(dt):
         ai = mesh.get_anim_instance()
         mt = ai.get_current_active_montage() if ai else None
         mpos = ai.montage_get_position(mt) if mt is not None else -1.0
-        if mt is not None and mpos >= 0:
+        # Only the move's own montage (the first one): the exit clips that follow it (stop, tail) have no hand windows and
+        # would otherwise take the case's name, and the end pop is measured from the end of the move, not of the exit.
+        if mt is not None and mpos >= 0 and s["mname"] in ("?", mt.get_name()):
             s["mname"] = mt.get_name()
             hl, hr = mesh.get_socket_location("hand_l"), mesh.get_socket_location("hand_r")
             s["hrec"].append((mpos, signed_dist(hl, box) - 4.0, signed_dist(hr, box) - 4.0))
         elif s["flying"] and not s["ended"]:
             s["ended"] = True
+        v = pawn.get_velocity()
+        v2 = (v.x * v.x + v.y * v.y) ** 0.5
+        loc = pawn.get_actor_location()
+        if s["flying"] and not flying and s["exit_from"] is None:
+            s["exit_from"] = loc
+        if s["exit_from"] is not None:
+            s["exit_travel"] = ((loc.x - s["exit_from"].x) ** 2 + (loc.y - s["exit_from"].y) ** 2) ** 0.5
+        # MREG_TRACE=<parts of case labels, separated by ;>: one line per tick, to look at a seam (the capsule's real step, not its velocity).
+        if any(part in label for part in TRACE):
+            log("TRACE %s | t %.3f dt %.4f x %.1f z %.1f v %.0f %s %s@%.3f" % (label, s["pt"], dt, loc.x, loc.z, v2,
+                "fly" if flying else "walk", mt.get_name() if mt is not None else "-", mpos))
+        s["dvmax"] = max(s["dvmax"], abs(v2 - s["vlast"]))
+        s["vlast"] = v2
+        in_entry = s["pt"] <= ENTRY_WINDOW
+        in_exit = s["flying"] and not flying and s["after"] <= EXIT_WINDOW
+        if in_entry:
+            s["vmin"] = v2 if s["vmin"] is None else min(s["vmin"], v2)
+        feet = [mesh.get_socket_location(bn) for bn in ("ball_l", "ball_r")]
+        if s["feet"] is not None and dt > 0.0:
+            for k, (f, pf) in enumerate(zip(feet, s["feet"])):
+                ground = top if FRONT_X <= f.x <= x1 and f.z > top - 10.0 else 0.0
+                planted = f.z - ground < s["rest"][k] + PLANT_MARGIN_CM and abs(f.z - pf.z) / dt < PLANT_MAX_VZ
+                if planted and (in_entry or in_exit):
+                    s["plant"][k] = (s["plant"][k] or 0.0) + ((f.x - pf.x) ** 2 + (f.y - pf.y) ** 2) ** 0.5
+                    key = "slip_in" if in_entry else "slip_out"
+                    s[key] = max(s[key], s["plant"][k])
+                else:
+                    s["plant"][k] = None
+        s["feet"] = feet
         if s["ended"] and s["endt"] < 0.5:
             s["endt"] += dt
             z = pawn.get_actor_location().z

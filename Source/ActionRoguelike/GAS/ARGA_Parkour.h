@@ -47,9 +47,10 @@ public:
 public:
 	/**
 	 * For the jump input buffer: a running character pressed jump with a wall ahead that is still too far for the clip. The caller
-	 * keeps the input and tries to activate every frame until the character has run up to the clip's distance.
+	 * keeps the input and tries to activate every frame until the character has run up to the clip's distance. Only when it gets there within
+	 * MaxWaitSeconds at its speed now: a press it cannot reach in time is a plain jump, not a lost input.
 	 */
-	bool ShouldBufferJump() const;
+	bool ShouldBufferJump(float MaxWaitSeconds) const;
 
 protected:
 	/** What the probe decided: the move, where the capsule ends up, and which way to face. */
@@ -79,6 +80,15 @@ protected:
 
 	/** The clip the move would play, or INDEX_NONE. */
 	int32 PickClipIndex(const FProbeResult& Result, const ACharacter* Character) const;
+
+	/**
+	 * The clip's distance from the wall where it starts (cm): its reference distance, or for a clip that starts at the takeoff at this
+	 * speed (ARParkour::StartsAtTakeoff) the distance left when its approach ends.
+	 */
+	float StartReferenceCm(const FARParkourClip& Clip, float Speed) const;
+
+	/** Whether a clip entered at this speed starts at its takeoff (ARParkour::StartsAtTakeoff). */
+	bool SkipsApproach(const FARParkourClip& Clip, float Speed) const;
 
 	/** The wall is more than the approach warp can absorb beyond the clip's reference distance. */
 	bool IsTooFar(const FProbeResult& Result, const FGameplayAbilityActorInfo* ActorInfo) const;
@@ -114,6 +124,25 @@ protected:
 	/** Arrival check and clean-up, one tick after the montage ended. */
 	void FinishMontageMove(int32 PlaybackId);
 
+	/**
+	 * The move is on its target with no direction held: plays the clip's exit (FARParkourClip::ExitTailMontage, then ExitStopMontage) on the
+	 * ground, so the stride the montage ends in comes to a stand in steps. False, and nothing changed, without an exit for the clip, with a
+	 * direction held, or when the way ahead is blocked or has no floor. True: the move is cleaned up and the ability ends with the exit.
+	 */
+	bool TryBeginExit();
+	bool PlayExitMontage(UAnimMontage* Montage, float StartPosition);
+	void OnExitMontageEnded(UAnimMontage* Montage, bool bInterrupted, int32 PlaybackId);
+	/** A direction or a jump press during the exit gives the character back at once. */
+	void CheckExitCancel();
+	/** No wall within DistanceCm ahead and floor under the way, so the exit's root motion neither pushes into a wall nor walks off an edge. */
+	bool ExitPathClear(const ACharacter* Character, float DistanceCm) const;
+	/** The move's noise, once: when the exit starts or, without one, when the ability ends. */
+	void ReportMoveNoise();
+	bool bExitActive = false;
+	bool bExitStopPending = false;
+	int32 ActiveClipIndex = INDEX_NONE;
+	FTimerHandle ExitCancelTimer;
+
 	/** Remembers the last capsule position that overlapped nothing, as the spot to return to when the montage is cut short. */
 	void SampleSafeLocation();
 
@@ -143,6 +172,12 @@ protected:
 	FTimerHandle MoveCancelTimer;
 	TWeakObjectPtr<UAnimMontage> ActiveMontage;
 	float ActiveMoveCancelFrom = 0.f;
+	float ActiveExitLocomotionPhase = -1.f;
+	/** The clip plays as made past a top too short for its end: CheckMoveCancel ends the move at MoveCancelFrom, held direction or not. */
+	bool bEndAtCancel = false;
+
+	/** Ground speed when the clip started (cm/s): a held direction resumes it when the move ends on its target. */
+	float EntrySpeed = 0.f;
 
 	/** The move started by BeginMove, for its noise at the end; None before that (also during the step back). */
 	ARParkour::EMove ActiveMove = ARParkour::EMove::None;
@@ -171,9 +206,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour")
 	float MantleDuration = 0.7f;
 
-	/** How far in front of the capsule an obstacle is looked for (cm). */
+	/**
+	 * How far in front of the capsule an obstacle is looked for when standing (cm): past the longest clip reference (the run vault starts
+	 * 310 cm out) plus the glide. Moving adds DetectLookAheadSeconds of travel, so a faster character finds the wall earlier.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour")
-	float DetectDistance = 300.f;
+	float DetectDistance = 380.f;
+
+	/** How early (s) a jump press counts at any speed: the detect distance grows by the distance covered in this time. */
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0"))
+	float DetectLookAheadSeconds = 0.3f;
 
 	/** The montage counts as arrived when the capsule ends within this distance of the target (cm); it is then snapped onto it. */
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Montage")
@@ -182,6 +224,18 @@ protected:
 	/** The arrival overlap test uses a capsule this much smaller (cm). */
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Montage")
 	float ArrivalInset = 4.f;
+
+	/** A move started from a crouch blends its montage in over at least this long (s), so the body rises from the crouch into the clip. */
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Montage", meta = (ClampMin = "0"))
+	float CrouchBlendInSeconds = 0.3f;
+
+	/** From this speed (cm/s) a move counts as entered at a sprint: no clip is made for it (ARParkour::StartsAtTakeoff). */
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Montage", meta = (ClampMin = "0"))
+	float SprintMinSpeed = 550.f;
+
+	/** One cycle of the run loop the clips' ExitLocomotionPhase refers to (s): A_Sprint_Loop (2 s) at its blend space rate 0.94. */
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Montage", meta = (ClampMin = "0.1"))
+	float ExitRunCycleSeconds = 2.128f;
 
 	/** A hand target lies on the ledge edge, this far onto the top and to the side of the body centre line (cm). */
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Hand IK")
@@ -218,8 +272,11 @@ private:
 	TWeakObjectPtr<UARParkourIKComponent> HandIKComponent;
 	FTimerHandle SafeLocationTimer;
 
-	/** The collision test is switched back on after this long at the latest, if the camera's spot never clears (s). */
-	static constexpr float MaxCameraRestoreSeconds = 10.f;
+	/**
+	 * The collision test is switched back on after this long at the latest, if the camera's spot never clears (s). Until then
+	 * the camera can sit inside a wall; the player's own mesh hides when the boom then pulls the camera to its back.
+	 */
+	static constexpr float MaxCameraRestoreSeconds = 1.f;
 	/** The camera lag and collision test come back no sooner than this after the move: the camera needs it to glide back from a raised pivot (s). */
 	static constexpr float MinCameraRestoreSeconds = 0.5f;
 

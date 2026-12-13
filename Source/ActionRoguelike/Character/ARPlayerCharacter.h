@@ -40,6 +40,9 @@ public:
 	/** A movement input was given in the last 0.15 s: the player wants to go somewhere (also while the input is ignored for a parkour move). */
 	bool IsMoveInputHeld() const;
 
+	/** Jump was pressed during a parkour move and waits for its end. */
+	bool IsParkourJumpBuffered() const { return bJumpPressedDuringParkour; }
+
 	/** Walk (WalkSpeed) while true, jog (JogSpeed) otherwise. Held with WalkAction. */
 	void SetWalking(bool bWalk);
 	bool IsWalking() const { return bWalking; }
@@ -171,11 +174,13 @@ protected:
 	bool ShouldBufferParkour() const;
 
 	/** Retries the parkour ability every frame while the buffered press is valid. */
+	void StartParkourBuffer();
 	void ParkourBufferTick();
 	void ClearParkourBuffer();
 
 	FTimerHandle ParkourBufferTimer;
 	double ParkourBufferEnd = 0.0;
+	bool bJumpPressedDuringParkour = false;
 
 	/** Console command `ARCancelAbilities`: cancels every running ability, for testing cancel paths (parkour) without a death. */
 	UFUNCTION(Exec)
@@ -278,7 +283,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float SprintSpeed = 650.f;
 
-	/** How long (s) a jump press made too far from a vaultable wall is kept: the character runs up to it, then the parkour starts. */
+	/** How long (s) a jump press made too far from a vaultable wall is kept: the character runs up to it, then the parkour starts.
+	 *  A press made during a move is kept until the move ends, then this long, so obstacles in a row chain. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0"))
 	float ParkourBufferSeconds = 0.6f;
 
