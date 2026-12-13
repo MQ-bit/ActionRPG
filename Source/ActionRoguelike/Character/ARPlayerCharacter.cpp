@@ -15,12 +15,14 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GAS/ARAbilitySystemComponent.h"
 #include "GAS/ARGA_Parkour.h"
+#include "GAS/ARAttributeSet.h"
 #include "GAS/ARGA_Throw.h"
 #include "GAS/ARGameplayTags.h"
 #include "InputActionValue.h"
 #include "MotionWarpingComponent.h"
 #include "Character/ARLockOnComponent.h"
 #include "Character/ARParkourIKComponent.h"
+#include "UI/AREnergyBarWidget.h"
 #include "UI/ARHealthBarWidget.h"
 #include "Core/ARCamera.h"
 #include "Core/ARMovement.h"
@@ -407,6 +409,14 @@ void AARPlayerCharacter::BeginPlay()
 		{
 			HealthBar->BindToCharacter(this);
 			HealthBar->AddToViewport();
+		}
+	}
+	if (PC->IsLocalController())
+	{
+		if (UAREnergyBarWidget* EnergyBar = CreateWidget<UAREnergyBarWidget>(PC, UAREnergyBarWidget::StaticClass()))
+		{
+			EnergyBar->BindToCharacter(this);
+			EnergyBar->AddToViewport();
 		}
 	}
 
