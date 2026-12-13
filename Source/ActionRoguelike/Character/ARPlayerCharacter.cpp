@@ -20,6 +20,7 @@
 #include "Character/ARLockOnComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "UI/ARHealthBarWidget.h"
+#include "Core/ARMovement.h"
 #include "Core/ARNoise.h"
 #include "DrawDebugHelpers.h"
 #include "HAL/IConsoleManager.h"
@@ -43,6 +44,7 @@ AARPlayerCharacter::AARPlayerCharacter()
 	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
 	GetCharacterMovement()->SetCrouchedHalfHeight(60.f);
 	GetCharacterMovement()->MaxWalkSpeedCrouched = 150.f;
+	GetCharacterMovement()->MaxWalkSpeed = JogSpeed;
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
@@ -63,14 +65,28 @@ AARPlayerCharacter::AARPlayerCharacter()
 void AARPlayerCharacter::SetWalking(bool bWalk)
 {
 	bWalking = bWalk;
-	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	UpdateGroundSpeed();
+}
+
+void AARPlayerCharacter::ARSprint(bool bSprint)
+{
+	bSprintHeld = bSprint;
+	if (bSprint && bIsCrouched)
 	{
-		if (RunSpeed <= 0.f)
-		{
-			RunSpeed = Movement->MaxWalkSpeed;
-		}
-		Movement->MaxWalkSpeed = bWalk ? WalkSpeed : RunSpeed;
+		UnCrouch();
 	}
+	UpdateGroundSpeed();
+}
+
+bool AARPlayerCharacter::IsSprinting() const
+{
+	return bSprintHeld && !bIsCrouched && !LockOn->IsLockedOn() && !ThrowComponent->IsAiming()
+		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag());
+}
+
+void AARPlayerCharacter::UpdateGroundSpeed()
+{
+	GetCharacterMovement()->MaxWalkSpeed = ARMovement::GroundSpeed(bWalking, bSprintHeld, IsSprinting(), WalkSpeed, JogSpeed, SprintSpeed);
 }
 
 float AARPlayerCharacter::GetFootstepNoiseRadius() const
@@ -80,8 +96,7 @@ float AARPlayerCharacter::GetFootstepNoiseRadius() const
 	{
 		return 0.f;
 	}
-	const float JogSpeed = RunSpeed > 0.f ? RunSpeed : Movement->MaxWalkSpeed;
-	return ARNoise::FootstepRadius(GetVelocity().Size2D(), WalkSpeed, JogSpeed, WalkNoiseRadius, JogNoiseRadius, bIsCrouched);
+	return ARNoise::FootstepRadius(GetVelocity().Size2D(), WalkSpeed, JogSpeed, WalkNoiseRadius, JogNoiseRadius, bIsCrouched, SprintSpeed, SprintNoiseRadius);
 }
 
 void AARPlayerCharacter::ReportNoise(float RadiusCm)
@@ -222,6 +237,11 @@ void AARPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			EIC->BindAction(WalkAction, ETriggerEvent::Started, this, &AARPlayerCharacter::SetWalking, true);
 			EIC->BindAction(WalkAction, ETriggerEvent::Completed, this, &AARPlayerCharacter::SetWalking, false);
 		}
+		if (SprintAction)
+		{
+			EIC->BindAction(SprintAction, ETriggerEvent::Started, this, &AARPlayerCharacter::OnSprintStarted);
+			EIC->BindAction(SprintAction, ETriggerEvent::Completed, this, &AARPlayerCharacter::OnSprintCompleted);
+		}
 		if (JumpAction)
 		{
 			EIC->BindAction(JumpAction, ETriggerEvent::Started, this, &AARPlayerCharacter::OnJumpInput);
@@ -245,6 +265,8 @@ void AARPlayerCharacter::Move(const FInputActionValue& Value)
 {
 	const FVector2D Raw = Value.Get<FVector2D>();
 	ARMoveInput(Raw.X, Raw.Y);
+	// Lock-on, attacks and aiming start and stop without an input of their own here: re-check the sprint while moving.
+	UpdateGroundSpeed();
 
 	// Attack, parkour and hard-landing clips animate the whole body, so moving during them looks like sliding.
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
