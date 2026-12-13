@@ -143,6 +143,14 @@ bool FARNoiseFootstepTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("faster than the jog stays at the jog radius"), Radius(900.f), 1200.f);
 	TestEqual(TEXT("crouched is silent even at speed"), Radius(500.f, true), 0.f);
 	TestEqual(TEXT("jog not faster than walk: above the walk speed is the jog radius"), ARNoise::FootstepRadius(350.f, 300.f, 300.f, 400.f, 1200.f, false), 1200.f);
+
+	// With a sprint step: jog 450 -> 1200 cm, sprint 650 -> 1800 cm.
+	auto Sprint = [](float Speed, bool bCrouched = false) { return ARNoise::FootstepRadius(Speed, 300.f, 450.f, 400.f, 1200.f, bCrouched, 650.f, 1800.f); };
+	TestEqual(TEXT("sprint: jog speed is still the jog radius"), Sprint(450.f), 1200.f);
+	TestEqual(TEXT("sprint: halfway from jog to sprint is halfway"), Sprint(550.f), 1500.f);
+	TestEqual(TEXT("sprint speed is the sprint radius"), Sprint(650.f), 1800.f);
+	TestEqual(TEXT("faster than the sprint stays at the sprint radius"), Sprint(900.f), 1800.f);
+	TestEqual(TEXT("sprint: walk unchanged"), Sprint(300.f), 400.f);
 	return true;
 }
 

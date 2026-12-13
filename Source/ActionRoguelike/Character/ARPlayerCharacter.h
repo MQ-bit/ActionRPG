@@ -37,9 +37,16 @@ public:
 	/** A movement input was given in the last 0.15 s: the player wants to go somewhere (also while the input is ignored for a parkour move). */
 	bool IsMoveInputHeld() const;
 
-	/** Walk (WalkSpeed) while true, the movement component's own speed (the jog) otherwise. Held with WalkAction. */
+	/** Walk (WalkSpeed) while true, jog (JogSpeed) otherwise. Held with WalkAction. */
 	void SetWalking(bool bWalk);
 	bool IsWalking() const { return bWalking; }
+
+	/** Sprint (SprintSpeed) while held and allowed; a press while crouched stands up. Held with SprintAction; also an exec command for tests. */
+	UFUNCTION(Exec)
+	void ARSprint(bool bSprint);
+
+	/** Sprint is held and allowed: not locked on (strafing), attacking, aiming a throw or crouched. */
+	bool IsSprinting() const;
 
 	/** Crouches, or stands up if crouched (and there is room). Bound to CrouchAction; also an exec command for tests. */
 	UFUNCTION(Exec)
@@ -98,9 +105,13 @@ protected:
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	double LastMoveInputTime = -1000.0;
 
-	/** The speed the movement component had when play began (the jog), restored when the walk input is released. */
-	float RunSpeed = 0.f;
 	bool bWalking = false;
+	bool bSprintHeld = false;
+
+	/** Sets the movement component's ground speed from the walk and sprint inputs (ARMovement::GroundSpeed). */
+	void UpdateGroundSpeed();
+	void OnSprintStarted() { ARSprint(true); }
+	void OnSprintCompleted() { ARSprint(false); }
 
 	/** A running character pressed jump with a wall ahead that is still too far for the parkour clip. */
 	bool ShouldBufferParkour() const;
@@ -198,9 +209,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> WalkAction;
 
+	/** Held to sprint. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> SprintAction;
+
 	/** Speed while walking (cm/s): the walk row of the movement blend space is made for 300. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float WalkSpeed = 300.f;
+
+	/** Default speed (cm/s). Equal to the enemies' hunting speed, so only a (loud) sprint outruns them (Docs/plans/sprint-design.md). */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
+	float JogSpeed = 450.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
+	float SprintSpeed = 650.f;
 
 	/** How long (s) a jump press made too far from a vaultable wall is kept: the character runs up to it, then the parkour starts. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0"))
@@ -213,6 +235,10 @@ protected:
 	/** Footstep noise radius (cm) at jog speed; between walk and jog it is interpolated by speed. */
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
 	float JogNoiseRadius = 1200.f;
+
+	/** Footstep noise radius (cm) at sprint speed; between jog and sprint it is interpolated by speed. */
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
+	float SprintNoiseRadius = 1800.f;
 
 	/** Time between footstep noises while moving (s). */
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0.05"))
