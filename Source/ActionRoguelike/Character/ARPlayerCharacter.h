@@ -14,7 +14,6 @@ class UAnimInstance;
 class UAnimMontage;
 class UARParkourIKComponent;
 class UARLockOnComponent;
-class UMotionWarpingComponent;
 class UARHealthBarWidget;
 class UARThrowComponent;
 class UARGA_Throw;
@@ -200,10 +199,6 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> FollowCamera;
-
-	/** Lets parkour montages with root motion land exactly on the obstacle (target set by UARGA_Parkour). */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parkour")
-	TObjectPtr<UMotionWarpingComponent> MotionWarping;
 
 	/**
 	 * Bones hidden on the mesh when the game starts (the bone and everything below it). For a mesh with parts built in that the game does

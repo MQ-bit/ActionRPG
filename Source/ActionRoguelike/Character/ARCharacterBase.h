@@ -7,7 +7,7 @@
 #include "ActiveGameplayEffectHandle.h"
 #include "Core/ARTeam.h"
 #include "Engine/TimerHandle.h"
-#include "GameFramework/Character.h"
+#include "Actors/GASPCharacter.h"
 #include "GenericTeamAgentInterface.h"
 #include "ARCharacterBase.generated.h"
 
@@ -21,12 +21,12 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FAROnCharacterDied, AARCharacterBase*);
 
 /** Shared base for player and enemy characters. Owns the ASC and attributes (single-player: no PlayerState ownership). */
 UCLASS(Abstract)
-class ACTIONROGUELIKE_API AARCharacterBase : public ACharacter, public IAbilitySystemInterface, public IGenericTeamAgentInterface
+class ACTIONROGUELIKE_API AARCharacterBase : public AGASPCharacter, public IAbilitySystemInterface, public IGenericTeamAgentInterface
 {
 	GENERATED_BODY()
 
 public:
-	AARCharacterBase();
+	explicit AARCharacterBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 
