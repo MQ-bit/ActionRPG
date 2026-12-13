@@ -204,6 +204,11 @@ def tick(dt):
                 if cmd.strip():
                     u.SystemLibrary.execute_console_command(None, cmd.strip())
                     log("cvar " + cmd.strip())
+            # MREG_GAMEMODE=<class path>: play as another game mode's pawn. Set in memory only; the map is not saved.
+            game_mode = __import__("os").environ.get("MREG_GAMEMODE", "")
+            if game_mode:
+                u.EditorLevelLibrary.get_editor_world().get_world_settings().set_editor_property("default_game_mode", u.load_class(None, game_mode))
+                log("game mode " + game_mode)
             u.get_editor_subsystem(u.LevelEditorSubsystem).editor_request_begin_play()
         pw = u.GameplayStatics.get_player_pawn(w, 0) if w is not None else None
         if pw is not None and pw.get_class().get_name().startswith("BP_PlayerCharacter") and s["t"] > 5.0:
