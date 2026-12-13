@@ -22,6 +22,8 @@ AAREnemyCharacter::AAREnemyCharacter()
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
+	// An enemy walking behind the player would snap the camera boom in to the player's back.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
 	// The pawn follows the controller's desired rotation (the move direction while walking, the focus target while
 	// standing). Orient-to-movement would never turn a standing pawn, so BTTask_RotateToFaceBBEntry would wait forever.

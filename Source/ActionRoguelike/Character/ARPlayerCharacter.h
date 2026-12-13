@@ -30,7 +30,10 @@ class ACTIONROGUELIKE_API AARPlayerCharacter : public AARCharacterBase
 public:
 	AARPlayerCharacter();
 
-	/** Remembers a movement input (the key or stick state) with its time; Move calls it even when the input is not applied. Also an exec command for tests. */
+	/**
+	 * Remembers a movement input (the key or stick state) with its time; Move calls it even when the input is not applied. A real input
+	 * also cuts a crouch transition or idle break. Also an exec command for tests.
+	 */
 	UFUNCTION(Exec)
 	void ARMoveInput(float X, float Y);
 
@@ -73,6 +76,56 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 	virtual void Landed(const FHitResult& Hit) override;
+	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+
+	/** Plays the sit-down (bEnter) or stand-up clip when the character stands still and nothing else animates the body. */
+	void PlayCrouchTransition(bool bEnter);
+
+	/** Stops a crouch transition or idle break (blending out), e.g. when the player moves. */
+	void StopCrouchAnimations();
+
+	/** Plays an idle break after a random 8-15 s of crouched stillness. */
+	void CrouchIdleTick();
+	FTimerHandle CrouchIdleTimer;
+	double CrouchStillSince = 0.0;
+	float NextIdleBreakDelay = 0.f;
+	int32 LastIdleBreak = INDEX_NONE;
+
+	/** True while a jump or attack stands the character up: their own clips follow at once, so no stand-up clip. */
+	bool bSuppressCrouchTransition = false;
+
+	/** Attacking, vaulting, aiming a throw or landing hard: those animate the body themselves. */
+	bool IsBodyBusy() const;
+
+	/**
+	 * Crouching moves the capsule (and the camera boom on it) by the height change in one frame. The boom takes the opposite
+	 * offset and eases it back to zero. It moves the boom's relative location: the parkour ability saves and restores TargetOffset.
+	 */
+	void OffsetCameraForCrouch(float CapsuleDeltaZ);
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	/**
+	 * Hides the player's or an enemy's mesh while the camera is inside or right next to it: the boom pulls the camera to the
+	 * player's back against a wall, and enemies do not block the camera, so it can pass through them.
+	 */
+	void UpdateCameraHiddenBodies();
+	bool bSelfHiddenForCamera = false;
+	TArray<TWeakObjectPtr<ACharacter>> CameraHiddenBodies;
+	void UpdateCrouchCamera();
+	float CrouchCameraOffsetZ = 0.f;
+	float CrouchCameraSpeed = 0.f;
+	float CameraBoomBaseZ = 0.f;
+	FTimerHandle CrouchCameraTimer;
+
+	/** Moves the camera between the follow view and the over-the-shoulder aim view. */
+	void UpdateAimCamera(float DeltaSeconds);
+	float FollowArmLength = 0.f;
+	FVector FollowSocketOffset = FVector::ZeroVector;
+
+	/** The body faces the camera while locked on or aiming, and the move direction otherwise. */
+	void UpdateFacing();
 
 	/** Reports a footstep every FootstepIntervalSeconds while moving on the ground. */
 	void FootstepTick();
@@ -263,6 +316,43 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float HardLandingMinHeight = 200.f;
+
+	/** Sit-down and stand-up clips, played when crouching or standing up in place. A movement input cuts them. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch")
+	TObjectPtr<UAnimMontage> CrouchEnterMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch")
+	TObjectPtr<UAnimMontage> CrouchExitMontage;
+
+	/** Played now and then while crouched and still, never the same one twice in a row. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch")
+	TArray<TObjectPtr<UAnimMontage>> CrouchIdleBreakMontages;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchIdleBreakMinSeconds = 8.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchIdleBreakMaxSeconds = 15.f;
+
+	/** Blend out (s) when a movement input or another action cuts a crouch clip. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchAnimCutBlendSeconds = 0.2f;
+
+	/** Camera distance (cm) while aiming. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
+	float AimArmLength = 220.f;
+
+	/** Camera offset (cm) while aiming: Y moves it over the right shoulder. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim")
+	FVector AimSocketOffset = FVector(0.f, 60.f, 15.f);
+
+	/** How fast the camera moves between the follow view and the aim view; 0 switches at once. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
+	float AimCameraInterpSpeed = 10.f;
+
+	/** Time (s) the camera takes to follow the capsule's height change when crouching or standing up. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchCameraBlendSeconds = 0.35f;
 
 	/** Noise radius (cm) when a vault ends. */
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))

@@ -16,7 +16,7 @@ class ACTIONROGUELIKE_API UARPlayerAnimInstance : public UAnimInstance
 	GENERATED_BODY()
 
 public:
-	/** The owning character is crouched (ACharacter::bIsCrouched): the graph blends to the crouch blend space. */
+	/** The owning character is crouched (ACharacter::bIsCrouched), or was until a montage that is still blending in started: the graph blends to the crouch blend space. */
 	UPROPERTY(BlueprintReadOnly, Category = "Movement")
 	bool bIsCrouching = false;
 

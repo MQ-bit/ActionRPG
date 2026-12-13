@@ -6,9 +6,11 @@
 #include "Blueprint/UserWidget.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Engine/OverlapResult.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GAS/ARAbilitySystemComponent.h"
@@ -20,6 +22,7 @@
 #include "Character/ARLockOnComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "UI/ARHealthBarWidget.h"
+#include "Core/ARCamera.h"
 #include "Core/ARMovement.h"
 #include "Core/ARNoise.h"
 #include "DrawDebugHelpers.h"
@@ -32,6 +35,7 @@ static TAutoConsoleVariable<int32> CVarNoiseDebug(TEXT("ar.Noise.Debug"), 0, TEX
 AARPlayerCharacter::AARPlayerCharacter()
 {
 	TeamId = ARTeam::Player;
+	PrimaryActorTick.bCanEverTick = true;
 
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
 
@@ -147,10 +151,229 @@ void AARPlayerCharacter::Landed(const FHitResult& Hit)
 	}
 }
 
+bool AARPlayerCharacter::IsBodyBusy() const
+{
+	const UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	return AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
+		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
+		|| ThrowComponent->IsAiming()
+		|| (HardLandingMontage && Anim && Anim->Montage_IsPlaying(HardLandingMontage));
+}
+
+void AARPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	OffsetCameraForCrouch(-ScaledHalfHeightAdjust);
+	StopCrouchAnimations();
+	PlayCrouchTransition(true);
+}
+
+void AARPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	OffsetCameraForCrouch(ScaledHalfHeightAdjust);
+	StopCrouchAnimations();
+	PlayCrouchTransition(false);
+}
+
+void AARPlayerCharacter::OffsetCameraForCrouch(float CapsuleDeltaZ)
+{
+	if (CrouchCameraBlendSeconds <= 0.f)
+	{
+		return;
+	}
+	CrouchCameraOffsetZ -= CapsuleDeltaZ;
+	CrouchCameraSpeed = FMath::Abs(CrouchCameraOffsetZ) / CrouchCameraBlendSeconds;
+	FVector Location = CameraBoom->GetRelativeLocation();
+	Location.Z = CameraBoomBaseZ + CrouchCameraOffsetZ;
+	CameraBoom->SetRelativeLocation(Location);
+	if (!GetWorldTimerManager().TimerExists(CrouchCameraTimer))
+	{
+		CrouchCameraTimer = GetWorldTimerManager().SetTimerForNextTick(this, &AARPlayerCharacter::UpdateCrouchCamera);
+	}
+}
+
+void AARPlayerCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	UpdateFacing();
+	UpdateAimCamera(DeltaSeconds);
+	UpdateCameraHiddenBodies();
+}
+
+void AARPlayerCharacter::UpdateFacing()
+{
+	// A parkour move turns orienting off and restores it itself.
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
+	{
+		return;
+	}
+	// Set from the state every tick: lock-on and aiming overlap, so saved-and-restored flags would go stale.
+	const bool bFaceCamera = LockOn->IsLockedOn() || ThrowComponent->IsAiming();
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->bOrientRotationToMovement = !bFaceCamera;
+	Movement->bUseControllerDesiredRotation = bFaceCamera;
+}
+
+void AARPlayerCharacter::UpdateAimCamera(float DeltaSeconds)
+{
+	const bool bAiming = ThrowComponent->IsAiming();
+	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, bAiming ? AimArmLength : FollowArmLength,
+		DeltaSeconds, AimCameraInterpSpeed);
+	CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, bAiming ? AimSocketOffset : FollowSocketOffset,
+		DeltaSeconds, AimCameraInterpSpeed);
+}
+
+void AARPlayerCharacter::UpdateCameraHiddenBodies()
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || !PC->PlayerCameraManager)
+	{
+		return;
+	}
+	const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
+	auto DistanceToBody = [&Camera](const ACharacter* Character)
+	{
+		const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+		const FVector Axis = Capsule->GetUpVector() * (Capsule->GetScaledCapsuleHalfHeight() - Capsule->GetScaledCapsuleRadius());
+		const FVector Center = Capsule->GetComponentLocation();
+		return FMath::PointDistToSegment(Camera, Center - Axis, Center + Axis);
+	};
+
+	const bool bHideSelf = ARCamera::ShouldHideBody(DistanceToBody(this), bSelfHiddenForCamera);
+	if (bHideSelf != bSelfHiddenForCamera)
+	{
+		bSelfHiddenForCamera = bHideSelf;
+		GetMesh()->SetVisibility(!bHideSelf, true);
+	}
+
+	TArray<FOverlapResult> Overlaps;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARCameraBodies), false, this);
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Camera, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
+		FCollisionShape::MakeSphere(ARCamera::ShowBodyAboveCm), Params);
+	TArray<TWeakObjectPtr<ACharacter>> StillHidden;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		ACharacter* Other = Cast<ACharacter>(Overlap.GetActor());
+		if (!Other || Other == this || StillHidden.Contains(Other))
+		{
+			continue;
+		}
+		const bool bWasHidden = CameraHiddenBodies.Contains(Other);
+		if (ARCamera::ShouldHideBody(DistanceToBody(Other), bWasHidden))
+		{
+			StillHidden.Add(Other);
+			if (!bWasHidden)
+			{
+				Other->GetMesh()->SetVisibility(false, true);
+			}
+		}
+	}
+	for (const TWeakObjectPtr<ACharacter>& Body : CameraHiddenBodies)
+	{
+		if (Body.IsValid() && !StillHidden.Contains(Body))
+		{
+			Body->GetMesh()->SetVisibility(true, true);
+		}
+	}
+	CameraHiddenBodies = MoveTemp(StillHidden);
+}
+
+void AARPlayerCharacter::UpdateCrouchCamera()
+{
+	CrouchCameraOffsetZ = FMath::FInterpConstantTo(CrouchCameraOffsetZ, 0.f, GetWorld()->GetDeltaSeconds(), CrouchCameraSpeed);
+	FVector Location = CameraBoom->GetRelativeLocation();
+	Location.Z = CameraBoomBaseZ + CrouchCameraOffsetZ;
+	CameraBoom->SetRelativeLocation(Location);
+	if (!FMath::IsNearlyZero(CrouchCameraOffsetZ))
+	{
+		CrouchCameraTimer = GetWorldTimerManager().SetTimerForNextTick(this, &AARPlayerCharacter::UpdateCrouchCamera);
+	}
+}
+
+void AARPlayerCharacter::PlayCrouchTransition(bool bEnter)
+{
+	UAnimMontage* Montage = bEnter ? CrouchEnterMontage : CrouchExitMontage;
+	if (Montage && !bSuppressCrouchTransition && ARMovement::ShouldPlayCrouchTransition(GetVelocity().Size2D(), IsBodyBusy()))
+	{
+		PlayAnimMontage(Montage);
+	}
+}
+
+void AARPlayerCharacter::StopCrouchAnimations()
+{
+	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	if (!Anim)
+	{
+		return;
+	}
+	auto Stop = [&](UAnimMontage* Montage)
+	{
+		if (Montage && Anim->Montage_IsPlaying(Montage))
+		{
+			Anim->Montage_Stop(CrouchAnimCutBlendSeconds, Montage);
+		}
+	};
+	Stop(CrouchEnterMontage);
+	Stop(CrouchExitMontage);
+	for (UAnimMontage* Montage : CrouchIdleBreakMontages)
+	{
+		Stop(Montage);
+	}
+}
+
+void AARPlayerCharacter::CrouchIdleTick()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	const UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	// Any montage (a transition, a break or an action) counts as not idle, so the wait starts after it.
+	const bool bStill = bIsCrouched && Anim && !Anim->IsAnyMontagePlaying() && !IsMoveInputHeld() && !IsBodyBusy()
+		&& GetVelocity().Size2D() < ARMovement::CrouchStillMaxSpeed;
+	if (!bStill)
+	{
+		CrouchStillSince = Now;
+		return;
+	}
+	if (Now - CrouchStillSince < NextIdleBreakDelay)
+	{
+		return;
+	}
+	const int32 Index = ARMovement::PickIdleBreak(CrouchIdleBreakMontages.Num(), LastIdleBreak, FMath::Rand());
+	if (CrouchIdleBreakMontages.IsValidIndex(Index) && CrouchIdleBreakMontages[Index])
+	{
+		PlayAnimMontage(CrouchIdleBreakMontages[Index]);
+		LastIdleBreak = Index;
+	}
+	CrouchStillSince = Now;
+	NextIdleBreakDelay = ARMovement::IdleBreakDelay(CrouchIdleBreakMinSeconds, CrouchIdleBreakMaxSeconds, FMath::FRand());
+}
+
 void AARPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	CameraBoomBaseZ = CameraBoom->GetRelativeLocation().Z;
+	FollowArmLength = CameraBoom->TargetArmLength;
+	FollowSocketOffset = CameraBoom->SocketOffset;
+	// The shadow stays when the camera hides the body against a wall, so the player still sees where the character is.
+	TArray<USceneComponent*> BodyParts;
+	GetMesh()->GetChildrenComponents(true, BodyParts);
+	BodyParts.Add(GetMesh());
+	for (USceneComponent* Part : BodyParts)
+	{
+		if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Part))
+		{
+			Primitive->SetCastHiddenShadow(true);
+		}
+	}
+	if (CrouchIdleBreakMontages.Num() > 0)
+	{
+		NextIdleBreakDelay = ARMovement::IdleBreakDelay(CrouchIdleBreakMinSeconds, CrouchIdleBreakMaxSeconds, FMath::FRand());
+		GetWorldTimerManager().SetTimer(CrouchIdleTimer, this, &AARPlayerCharacter::CrouchIdleTick, 0.25f, true);
+	}
+
+	// JogSpeed is the source of truth; a speed set on the Blueprint's movement component would otherwise win.
+	UpdateGroundSpeed();
 	GetWorldTimerManager().SetTimer(FootstepTimer, this, &AARPlayerCharacter::FootstepTick, FootstepIntervalSeconds, true);
 
 	if (ThrowAbilityClass)
@@ -254,6 +477,10 @@ void AARPlayerCharacter::ARMoveInput(float X, float Y)
 {
 	LastMoveInput = FVector2D(X, Y);
 	LastMoveInputTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (LastMoveInput.SizeSquared() > 0.04)
+	{
+		StopCrouchAnimations();
+	}
 }
 
 bool AARPlayerCharacter::IsMoveInputHeld() const
@@ -336,6 +563,7 @@ void AARPlayerCharacter::OnAttackInput()
 	// The attack clip is a standing swing: stand up for it. shortcut: the swing starts while the capsule grows; add a crouched attack clip if it looks wrong.
 	if (bIsCrouched)
 	{
+		TGuardValue<bool> NoStandUpClip(bSuppressCrouchTransition, true);
 		UnCrouch();
 	}
 	AbilitySystemComponent->AbilityInputTagPressed(TAG_InputTag_Attack.GetTag());
@@ -352,6 +580,7 @@ void AARPlayerCharacter::OnAimStarted()
 		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
 		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
 	{
+		StopCrouchAnimations();
 		ThrowComponent->StartAim();
 	}
 }
@@ -396,12 +625,19 @@ void AARPlayerCharacter::OnJumpInput()
 		return;
 	}
 
-	// Crouched: jump only stands up. Parkour is probed with the standing capsule, so it never starts crouched.
-	if (bIsCrouched)
+	// Crouched: stand up now, not on the next movement update, so the parkour probe below sees the standing capsule.
+	// A low ceiling keeps the crouch. Without an obstacle, standing up is all the press does.
+	const bool bWasCrouched = bIsCrouched;
+	if (bWasCrouched)
 	{
+		TGuardValue<bool> NoStandUpClip(bSuppressCrouchTransition, true);
 		UnCrouch();
+		GetCharacterMovement()->UnCrouch(false);
 		ClearParkourBuffer();
-		return;
+		if (bIsCrouched)
+		{
+			return;
+		}
 	}
 
 	// An obstacle in reach means parkour; otherwise it is a plain jump.
@@ -410,6 +646,11 @@ void AARPlayerCharacter::OnJumpInput()
 		// Parkour turns the body itself, so the lock-on steps aside (the component also lets go when it sees the parkour tag).
 		LockOn->Release();
 		ClearParkourBuffer();
+		return;
+	}
+	if (bWasCrouched)
+	{
+		PlayCrouchTransition(false);
 		return;
 	}
 

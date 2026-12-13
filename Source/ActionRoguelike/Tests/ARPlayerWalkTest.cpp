@@ -7,6 +7,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "Character/ARPlayerCharacter.h"
+#include "Core/ARCamera.h"
 #include "Core/ARMovement.h"
 #include "GAS/ARGameplayTags.h"
 #include "Engine/World.h"
@@ -24,6 +25,45 @@ bool FARMovementGroundSpeedTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("both held: sprint wins"), Speed(true, true, true), 650.f);
 	TestEqual(TEXT("sprint not allowed: jog"), Speed(false, true, false), 450.f);
 	TestEqual(TEXT("sprint not allowed, walk held: walk"), Speed(true, true, false), 300.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementCrouchAnimTest, "ActionRoguelike.Movement.CrouchAnimations", AR_TEST_FLAGS)
+bool FARMovementCrouchAnimTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	TestTrue(TEXT("standing still: transition"), ShouldPlayCrouchTransition(0.f, false));
+	TestFalse(TEXT("moving: no transition"), ShouldPlayCrouchTransition(150.f, false));
+	TestFalse(TEXT("busy (attack, parkour): no transition"), ShouldPlayCrouchTransition(0.f, true));
+
+	TestEqual(TEXT("no breaks: none"), PickIdleBreak(0, INDEX_NONE, 7), (int32)INDEX_NONE);
+	TestEqual(TEXT("one break: always it"), PickIdleBreak(1, 0, 7), 0);
+	bool bRepeated = false;
+	TSet<int32> Seen;
+	for (int32 Roll = 0; Roll < 40; ++Roll)
+	{
+		const int32 Index = PickIdleBreak(5, 2, Roll);
+		bRepeated |= Index == 2 || Index < 0 || Index >= 5;
+		Seen.Add(Index);
+	}
+	TestFalse(TEXT("never the last one again, always in range"), bRepeated);
+	TestEqual(TEXT("every other break can come"), Seen.Num(), 4);
+
+	TestEqual(TEXT("delay min"), IdleBreakDelay(8.f, 15.f, 0.f), 8.f);
+	TestEqual(TEXT("delay max"), IdleBreakDelay(8.f, 15.f, 1.f), 15.f);
+	TestEqual(TEXT("delay alpha out of range clamps"), IdleBreakDelay(8.f, 15.f, 2.f), 15.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARCameraHideBodyTest, "ActionRoguelike.Camera.HideBody", AR_TEST_FLAGS)
+bool FARCameraHideBodyTest::RunTest(const FString& Parameters)
+{
+	using ARCamera::ShouldHideBody;
+	TestTrue(TEXT("camera at the body hides it"), ShouldHideBody(30.f, false));
+	TestFalse(TEXT("camera at arm's length keeps it"), ShouldHideBody(400.f, false));
+	TestFalse(TEXT("between the limits a shown body stays shown"), ShouldHideBody(70.f, false));
+	TestTrue(TEXT("between the limits a hidden body stays hidden"), ShouldHideBody(70.f, true));
+	TestFalse(TEXT("past the show limit it comes back"), ShouldHideBody(80.f, true));
 	return true;
 }
 
