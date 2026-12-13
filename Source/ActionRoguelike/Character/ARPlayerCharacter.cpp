@@ -19,7 +19,6 @@
 #include "GAS/ARGA_Throw.h"
 #include "GAS/ARGameplayTags.h"
 #include "InputActionValue.h"
-#include "MotionWarpingComponent.h"
 #include "Character/ARLockOnComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "UI/AREnergyBarWidget.h"
@@ -62,7 +61,7 @@ AARPlayerCharacter::AARPlayerCharacter()
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
 
-	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
+	// Motion warping for the parkour montages comes from AGASPCharacter (MotionWarpingComponent, same subobject name).
 	ParkourIK = CreateDefaultSubobject<UARParkourIKComponent>(TEXT("ParkourIK"));
 	LockOn = CreateDefaultSubobject<UARLockOnComponent>(TEXT("LockOn"));
 	ThrowComponent = CreateDefaultSubobject<UARThrowComponent>(TEXT("Throw"));
