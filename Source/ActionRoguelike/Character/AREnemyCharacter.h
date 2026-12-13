@@ -33,6 +33,15 @@ public:
 	const ARAlert::FMarker& GetAlertMarker() const { return AlertMarker; }
 	bool IsAlertMarkerShown() const;
 
+	/** Picks the next patrol point (see ARPatrol::NextIndex) and where to face there. False without patrol points. */
+	bool AdvancePatrol(FVector& OutPoint, FVector& OutLookAt);
+
+	/** Patrol points in world space; empty for an enemy that stands still. */
+	const TArray<FVector>& GetPatrolWorldPoints() const { return PatrolWorldPoints; }
+
+	/** Sets the patrol in world space (tests and level scripts; the editor uses PatrolPoints). */
+	void SetPatrolWorldPoints(const TArray<FVector>& Points);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void OnDeath() override;
@@ -54,6 +63,14 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "AI")
 	TObjectPtr<UBehaviorTree> BehaviorTree;
+
+	/** Patrol points relative to the placed enemy, walked in order and looped. One point is a guard post (faces the placed direction). None: stands still. */
+	UPROPERTY(EditInstanceOnly, Category = "AI|Patrol", meta = (MakeEditWidget))
+	TArray<FVector> PatrolPoints;
+
+	TArray<FVector> PatrolWorldPoints;
+	FVector HomeForward = FVector::ForwardVector;
+	int32 PatrolIndex = INDEX_NONE;
 
 	/** Seconds until the body is removed after death. 0 keeps it. */
 	UPROPERTY(EditDefaultsOnly, Category = "Death", meta = (ClampMin = "0"))

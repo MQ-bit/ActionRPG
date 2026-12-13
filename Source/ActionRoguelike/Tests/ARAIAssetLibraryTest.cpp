@@ -9,6 +9,7 @@
 #include "AI/BTService_ARUpdateTargetDistance.h"
 #include "AI/BTTask_ARActivateAbilityByTag.h"
 #include "AI/BTTask_ARClearBlackboardKey.h"
+#include "AI/BTTask_ARNextPatrolPoint.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Object.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Vector.h"
 #include "BehaviorTree/BlackboardData.h"
@@ -79,11 +80,11 @@ bool FARAITreeTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	TestEqual(TEXT("root has five branches"), Root->Children.Num(), 5);
+	TestEqual(TEXT("root has six branches"), Root->Children.Num(), 6);
 	TestEqual(TEXT("root has the distance service"), Root->Services.Num(), 1);
 	TestTrue(TEXT("service is the project service"), Root->Services.Num() > 0 && Root->Services[0]->IsA<UBTService_ARUpdateTargetDistance>());
 
-	if (Root->Children.Num() != 5) { return false; }
+	if (Root->Children.Num() != 6) { return false; }
 
 	const FBTCompositeChild& Attack = Root->Children[0];
 	TestTrue(TEXT("branch 1 is a sequence"), Attack.ChildComposite && Attack.ChildComposite->IsA<UBTComposite_Sequence>());
@@ -108,8 +109,8 @@ bool FARAITreeTest::RunTest(const FString& Parameters)
 	const FBTCompositeChild& Search = Root->Children[2];
 	TestTrue(TEXT("branch 3 is a sequence"), Search.ChildComposite && Search.ChildComposite->IsA<UBTComposite_Sequence>());
 	const UBTDecorator_Blackboard* LostTarget = Search.Decorators.Num() == 1 ? Cast<UBTDecorator_Blackboard>(Search.Decorators[0]) : nullptr;
-	TestTrue(TEXT("branch 3 runs on the last known location and restarts when it moves"), LostTarget && LostTarget->GetSelectedBlackboardKey() == ARBlackboard::LastKnownLocation
-		&& LostTarget->GetFlowAbortMode() == EBTFlowAbortMode::Self);
+	TestTrue(TEXT("branch 3 runs on the last known location, restarts when it moves and cuts the patrol short"), LostTarget && LostTarget->GetSelectedBlackboardKey() == ARBlackboard::LastKnownLocation
+		&& LostTarget->GetFlowAbortMode() == EBTFlowAbortMode::Both);
 	if (Search.ChildComposite && Search.ChildComposite->Children.Num() == 2)
 	{
 		const UBTCompositeNode* OrGiveUp = Search.ChildComposite->Children[0].ChildComposite;
@@ -129,7 +130,7 @@ bool FARAITreeTest::RunTest(const FString& Parameters)
 	const FBTCompositeChild& Investigate = Root->Children[3];
 	TestTrue(TEXT("branch 4 is a sequence"), Investigate.ChildComposite && Investigate.ChildComposite->IsA<UBTComposite_Sequence>());
 	const UBTDecorator_Blackboard* HeardNoise = Investigate.Decorators.Num() == 1 ? Cast<UBTDecorator_Blackboard>(Investigate.Decorators[0]) : nullptr;
-	TestTrue(TEXT("branch 4 restarts itself when a new spot replaces the key"), HeardNoise && HeardNoise->GetFlowAbortMode() == EBTFlowAbortMode::Self
+	TestTrue(TEXT("branch 4 restarts itself when a new spot replaces the key and cuts the patrol short"), HeardNoise && HeardNoise->GetFlowAbortMode() == EBTFlowAbortMode::Both
 		&& [HeardNoise]() { const FProperty* P = UBTDecorator_Blackboard::StaticClass()->FindPropertyByName(TEXT("NotifyObserver"));
 			return P && *P->ContainerPtrToValuePtr<uint8>(HeardNoise) == EBTBlackboardRestart::ValueChange; }());
 	if (Investigate.ChildComposite && Investigate.ChildComposite->Children.Num() == 3)
@@ -145,7 +146,13 @@ bool FARAITreeTest::RunTest(const FString& Parameters)
 		AddError(TEXT("investigate branch must have three steps"));
 	}
 
-	TestTrue(TEXT("branch 5 is the idle task"), Root->Children[4].ChildTask != nullptr);
+	// Patrol: next point, move, face along the route, pause. No decorator: every higher branch takes over when it has work.
+	const FBTCompositeChild& Patrol = Root->Children[4];
+	TestTrue(TEXT("branch 5 is the patrol: next point, move, face, pause"), Patrol.ChildComposite && Patrol.ChildComposite->IsA<UBTComposite_Sequence>()
+		&& Patrol.Decorators.Num() == 0 && Patrol.ChildComposite->Children.Num() == 4
+		&& Patrol.ChildComposite->Children[0].ChildTask && Patrol.ChildComposite->Children[0].ChildTask->IsA<UBTTask_ARNextPatrolPoint>()
+		&& Patrol.ChildComposite->Children[1].ChildTask && Patrol.ChildComposite->Children[1].ChildTask->IsA<UBTTask_MoveTo>());
+	TestTrue(TEXT("branch 6 is the idle task (enemies without patrol points)"), Root->Children[5].ChildTask != nullptr);
 	return true;
 }
 
