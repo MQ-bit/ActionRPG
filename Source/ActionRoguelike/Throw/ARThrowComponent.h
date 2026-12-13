@@ -6,14 +6,14 @@
 #include "Components/ActorComponent.h"
 #include "ARThrowComponent.generated.h"
 
-class AARThrownBottle;
+class AARThrowable;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 
 /**
- * Carries the decoy bottles and aims them. While aiming it draws the arc to the point under the camera as a row of small spheres
- * (ticks only then). The launch uses ARThrow::LaunchToward from GetReleaseLocation, so the preview and the thrown bottle share one path.
- * The throw itself runs in UARGA_Throw, which reads the target from GetPendingTarget.
+ * Pulls a nearby AARThrowable to the owner's hand, aims it and launches it. While aiming it draws the arc to the point under the camera
+ * as a row of small spheres. It ticks only while it holds a prop or aims. The launch uses ARThrow::LaunchToward from GetReleaseLocation,
+ * so the preview and the launched prop share one path. The launch itself runs in UARGA_Throw, which reads the target from GetPendingTarget.
  */
 UCLASS(ClassGroup = (AR), meta = (BlueprintSpawnableComponent))
 class ACTIONROGUELIKE_API UARThrowComponent : public UActorComponent
@@ -23,10 +23,13 @@ class ACTIONROGUELIKE_API UARThrowComponent : public UActorComponent
 public:
 	UARThrowComponent();
 
-	/** One more bottle; false (nothing changes) when already carrying MaxCount. */
-	bool AddThrowable();
-	int32 GetCount() const { return Count; }
-	int32 GetMaxCount() const { return MaxCount; }
+	/** Takes the nearest resting throwable within PullRange that the owner can see; it then flies to the hand. False when there is none. */
+	bool GrabNearest();
+
+	/** A held throwable goes back to where it lay. */
+	void DropHeld();
+
+	AARThrowable* GetHeld() const { return Held; }
 
 	void StartAim();
 	void StopAim();
@@ -35,15 +38,15 @@ public:
 	/** Point under the camera's center (a trace of AimTraceDistance), or the trace end when it hits nothing. */
 	FVector GetAimTarget() const;
 
-	/** Where the bottle leaves the owner: ReleaseOffset in the owner's frame (the hand at the throw clip's release). */
+	/** Where a held prop hovers and leaves the owner: ReleaseOffset in the owner's frame (the hand at the throw clip's release). */
 	FVector GetReleaseLocation() const;
 	FVector GetLaunchVelocity(const FVector& Target) const;
 
 	void SetPendingTarget(const FVector& Target) { PendingTarget = Target; }
 	const FVector& GetPendingTarget() const { return PendingTarget; }
 
-	/** Spawns a bottle flying at Target and uses one up. Null when none is left. */
-	AARThrownBottle* Throw(const FVector& Target);
+	/** Launches the held throwable at Target from GetReleaseLocation. Null when nothing is held. */
+	AARThrowable* Throw(const FVector& Target);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -51,9 +54,15 @@ protected:
 	virtual void BeginPlay() override;
 
 	void UpdatePreview();
+	void UpdateTickEnabled();
 
-	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "1"))
-	int32 MaxCount = 3;
+	/** How far (cm) from the owner a throwable can be pulled. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
+	float PullRange = 1200.f;
+
+	/** How fast a pulled throwable closes on the hand (FMath::VInterpTo speed). */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0.1"))
+	float PullInterpSpeed = 12.f;
 
 	/** Launch speed (cm/s). The arc to a target is the lower one at this speed; farther targets get a 45-degree throw. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "1"))
@@ -65,9 +74,6 @@ protected:
 	/** Release point in the owner's frame (cm: forward, right, up from its center); the right hand at UARGA_Throw's release time, measured in PIE. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw")
 	FVector ReleaseOffset = FVector(40.f, 30.f, 65.f);
-
-	UPROPERTY(EditDefaultsOnly, Category = "Throw")
-	TSubclassOf<AARThrownBottle> BottleClass;
 
 	/** Mesh of the arc dots and the landing marker (engine sphere by default). */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw|Preview")
@@ -83,7 +89,9 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> Preview;
 
-	int32 Count = 0;
+	UPROPERTY(Transient)
+	TObjectPtr<AARThrowable> Held;
+
 	bool bAiming = false;
 	FVector PendingTarget = FVector::ZeroVector;
 };

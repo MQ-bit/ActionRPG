@@ -145,6 +145,31 @@ bool FARParkourVariantTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourVariantAllowedTest, "ActionRoguelike.Parkour.VariantAllowedForSpeed", AR_TEST_FLAGS)
+bool FARParkourVariantAllowedTest::RunTest(const FString& Parameters)
+{
+	using namespace ARParkour;
+	TestFalse(TEXT("a crouched walk (150) does not get the run clip"), VariantAllowedForSpeed(EVariant::Run, 150.f));
+	TestTrue(TEXT("a crouched walk gets the walk clip"), VariantAllowedForSpeed(EVariant::Walk, 150.f));
+	TestTrue(TEXT("a run may use a slower clip"), VariantAllowedForSpeed(EVariant::Walk, 450.f));
+	TestTrue(TEXT("a run gets the run clip"), VariantAllowedForSpeed(EVariant::Run, 300.f));
+	TestFalse(TEXT("standing does not get the walk clip"), VariantAllowedForSpeed(EVariant::Walk, 0.f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourStartsAtTakeoffTest, "ActionRoguelike.Parkour.StartsAtTakeoff", AR_TEST_FLAGS)
+bool FARParkourStartsAtTakeoffTest::RunTest(const FString& Parameters)
+{
+	using namespace ARParkour;
+	TestTrue(TEXT("a sprint into a run vault starts at the takeoff"), StartsAtTakeoff(EMove::Vault, EVariant::Run, 650.f, 550.f));
+	TestFalse(TEXT("a jog plays the run clip's approach"), StartsAtTakeoff(EMove::Vault, EVariant::Run, 450.f, 550.f));
+	TestFalse(TEXT("a sprint into a stand clip keeps its step in"), StartsAtTakeoff(EMove::Vault, EVariant::Stand, 650.f, 550.f));
+	TestFalse(TEXT("a sprint into a walk clip keeps its step in"), StartsAtTakeoff(EMove::Vault, EVariant::Walk, 650.f, 550.f));
+	TestFalse(TEXT("a sprinting mantle keeps its approach: the hands must reach the edge"), StartsAtTakeoff(EMove::Mantle, EVariant::Run, 650.f, 550.f));
+	TestTrue(TEXT("from exactly the threshold"), StartsAtTakeoff(EMove::Vault, EVariant::Run, 550.f, 550.f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourHandWeightTest, "ActionRoguelike.Parkour.HandIK.Weight", AR_TEST_FLAGS)
 bool FARParkourHandWeightTest::RunTest(const FString& Parameters)
 {
@@ -211,6 +236,21 @@ bool FARParkourMoveCancelTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("no input: the clip goes on"), MoveCancelAllowed(1.2f, 1.0f, false, 2.f));
 	TestFalse(TEXT("not on the target yet: no pop"), MoveCancelAllowed(1.2f, 1.0f, true, MoveCancelArrivalCm + 1.f));
 	TestTrue(TEXT("exactly at the cancel time"), MoveCancelAllowed(1.0f, 1.0f, true, MoveCancelArrivalCm));
+
+	TestEqual(TEXT("no exit phase: the run cycle starts at 0"), ExitLocomotionPhase(-1.f, 0.9f, 0.8f, 2.f), 0.f);
+	TestEqual(TEXT("ended at the cancel time: the clip's phase"), ExitLocomotionPhase(0.04f, 0.8f, 0.8f, 2.f), 0.04f, 0.0001f);
+	TestEqual(TEXT("ended 0.1 s later: moved on by 0.1 of a 2 s cycle"), ExitLocomotionPhase(0.04f, 0.9f, 0.8f, 2.f), 0.09f, 0.0001f);
+	TestEqual(TEXT("wraps past the end of the cycle"), ExitLocomotionPhase(0.98f, 0.9f, 0.8f, 2.f), 0.03f, 0.0001f);
+
+	TestTrue(TEXT("sprinting 650, 80 cm too far: held (0.12 s)"), ReachesClipInTime(80.f, 650.f, 0.6f));
+	TestFalse(TEXT("walking 150, 250 cm too far: a plain jump (1.7 s)"), ReachesClipInTime(250.f, 150.f, 0.6f));
+	TestFalse(TEXT("already close enough: nothing to hold"), ReachesClipInTime(-10.f, 650.f, 0.6f));
+
+	const FVector Forward(1.0, 0.0, 0.0);
+	TestEqual(TEXT("on the top, target 50 cm straight ahead: arrived"), MoveCancelDistance(FVector(50.0, 0.0, 2.0), Forward), 0.f);
+	TestEqual(TEXT("still below the top: the real distance"), MoveCancelDistance(FVector(50.0, 0.0, 30.0), Forward), static_cast<float>(FVector(50.0, 0.0, 30.0).Size()), 0.01f);
+	TestEqual(TEXT("target off to the side: the real distance"), MoveCancelDistance(FVector(50.0, 20.0, 0.0), Forward), static_cast<float>(FVector(50.0, 20.0, 0.0).Size()), 0.01f);
+	TestEqual(TEXT("past the target: the real distance"), MoveCancelDistance(FVector(-20.0, 0.0, 0.0), Forward), 20.f, 0.01f);
 	return true;
 }
 
@@ -232,8 +272,8 @@ bool FARParkourStartMatchTest::RunTest(const FString& Parameters)
 	// The warp scales the root speed by needed / remaining: a clip that moves at 200 cm/s with 50 cm of approach left moves at 400 when 100 cm are needed.
 	float Cost = -1.f;
 	ChooseStart({{0.f, 50.f, 200.f}}, 100.f, 400.f, &Cost);
-	TestEqual(TEXT("the cost counts the distance error and the scaled speed"), Cost, 4.f, 0.001f);
-	// Backing away from the wall is worse than a clip that is slower than the character: 90 cm to the wall, the clip needs 120 of approach.
+	// Distance (50 / 25)^2 = 4, speed 0, the legs step at 200 while the body moves at 400: slip (200 / 100)^2 = 4.
+	TestEqual(TEXT("the cost counts the distance error, the scaled speed and the slip"), Cost, 8.f, 0.001f);	// Backing away from the wall is worse than a clip that is slower than the character: 90 cm to the wall, the clip needs 120 of approach.
 	float Backing = 0.f;
 	float Slow = 0.f;
 	ChooseStart({{0.f, 30.f, 400.f}}, -30.f, 500.f, &Backing);
@@ -253,6 +293,28 @@ bool FARParkourStartMatchTest::RunTest(const FString& Parameters)
 	const FVector4 Query(-25.0, 0.0, 25.0, 0.0);
 	TestEqual(TEXT("closer feet win"), ChooseStart({A, B}, 100.f, 100.f, nullptr, &Query), 1);
 	TestEqual(TEXT("no feet query: the first wins"), ChooseStart({A, B}, 100.f, 100.f), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourBufferedJumpTest, "ActionRoguelike.Parkour.BufferedJump", AR_TEST_FLAGS)
+bool FARParkourBufferedJumpTest::RunTest(const FString& Parameters)
+{
+	using ARParkour::BufferedJumpStep;
+	using ARParkour::EBufferedJump;
+	TestTrue(TEXT("pressed during a move: waits for its end"), BufferedJumpStep(true, true, 5.0, 1.0) == EBufferedJump::Extend);
+	TestTrue(TEXT("pressed before the move that just started: used up"), BufferedJumpStep(true, false, 0.5, 1.0) == EBufferedJump::Drop);
+	TestTrue(TEXT("after the move, inside the window: keeps trying"), BufferedJumpStep(false, true, 0.9, 1.0) == EBufferedJump::Keep);
+	TestTrue(TEXT("window over: dropped, no plain jump"), BufferedJumpStep(false, true, 1.1, 1.0) == EBufferedJump::Drop);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourRunThroughRateTest, "ActionRoguelike.Parkour.RunThroughRate", AR_TEST_FLAGS)
+bool FARParkourRunThroughRateTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("a sprint plays the 515 cm/s clip faster"), ARParkour::RunThroughPlayRate(650.f, 515.f), 650.f / 515.f, 0.001f);
+	TestEqual(TEXT("a jog plays it slower"), ARParkour::RunThroughPlayRate(450.f, 515.f), 450.f / 515.f, 0.001f);
+	TestEqual(TEXT("never faster than still looks right"), ARParkour::RunThroughPlayRate(1200.f, 515.f), 1.3f);
+	TestEqual(TEXT("a clip without root travel plays as made"), ARParkour::RunThroughPlayRate(650.f, 0.f), 1.f);
 	return true;
 }
 
