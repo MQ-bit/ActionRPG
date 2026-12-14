@@ -116,9 +116,10 @@ HOLD_MOVE = os.environ.get("MREG_HOLD_MOVE", "")
 JUMP_AFTER_TOP = os.environ.get("MREG_JUMP", "")
 # MREG_AIR=1: a standing case jumps first and starts the move at the top of the jump (GASP's mid-air catch clips).
 AIR = os.environ.get("MREG_AIR", "") == "1"
-# MREG_TRAVERSAL=1: the pawn uses GASP's traversal component (the game's path for a pawn with GASP locomotion), not the parkour ability.
-# The clip plays as made, so a mantle may end on the top or on the floor behind it: the end found is reported and checked for its height.
-GASP_TRAVERSAL = os.environ.get("MREG_TRAVERSAL", "") == "1"
+# The game's player is the GASP pawn: moves go through GASP's traversal component. The clip plays as made, so a mantle may end on the
+# top or on the floor behind it: the end found is reported and checked for its height. MREG_TRAVERSAL=0 activates the parkour ability
+# directly instead (no pawn in the game uses it since 2026-12-15).
+GASP_TRAVERSAL = os.environ.get("MREG_TRAVERSAL", "1") == "1"
 CASE_TIMEOUT = 90.0
 ENTRY_WINDOW = 0.3
 EXIT_WINDOW = 0.6
