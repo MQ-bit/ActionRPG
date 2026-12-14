@@ -17,6 +17,12 @@ namespace ARMovement
 		return bWalkHeld ? WalkSpeed : JogSpeed;
 	}
 
+	/** The crouch press slides from a sprint on the ground at MinSpeed (cm/s) or faster: the slide clip starts from a run. */
+	inline bool CanStartSlide(bool bSprinting, bool bOnGround, float GroundSpeed, float MinSpeed)
+	{
+		return bSprinting && bOnGround && GroundSpeed >= MinSpeed;
+	}
+
 	/** Below this ground speed (cm/s) the character counts as standing still for the crouch animations. */
 	constexpr float CrouchStillMaxSpeed = 10.f;
 

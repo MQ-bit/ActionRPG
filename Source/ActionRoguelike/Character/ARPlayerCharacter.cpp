@@ -79,7 +79,7 @@ void AARPlayerCharacter::SetWalking(bool bWalk)
 void AARPlayerCharacter::ARSprint(bool bSprint)
 {
 	bSprintHeld = bSprint;
-	if (bSprint && bIsCrouched)
+	if (bSprint && bIsCrouched && !IsSliding())
 	{
 		UnCrouch();
 	}
@@ -175,12 +175,76 @@ bool AARPlayerCharacter::IsBodyBusy() const
 	return AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
 		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
 		|| ThrowComponent->IsAiming()
+		|| IsSliding()
 		|| (HardLandingMontage && Anim && Anim->Montage_IsPlaying(HardLandingMontage));
+}
+
+bool AARPlayerCharacter::IsSliding() const
+{
+	// Active, not playing: the blend out already belongs to the crouch or the run that follows.
+	const UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	return bSlideGliding || (SlideMontage && Anim && Anim->Montage_IsActive(SlideMontage));
+}
+
+void AARPlayerCharacter::BeginSlideStance()
+{
+	bSlideStance = true;
+	bSlideGliding = true;
+	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlideDeceleration(SlideDeceleration);
+	RefreshSlideStance();
+}
+
+void AARPlayerCharacter::BeginSlideGetUp()
+{
+	bSlideGliding = false;
+	SlideGetUpEndTime = GetWorld()->GetTimeSeconds() + SlideGetUpSeconds;
+	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlideDeceleration(SlideStopDeceleration);
+	if (bSprintHeld)
+	{
+		// Now, not on the next movement update, so a held direction runs on at the sprint speed from this frame. A low ceiling keeps the crouch.
+		UnCrouch();
+		GetCharacterMovement()->UnCrouch(false);
+	}
+	RefreshSlideStance();
+}
+
+void AARPlayerCharacter::EndSlideStance()
+{
+	bSlideStance = false;
+	bSlideGliding = false;
+	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlideDeceleration(0.f);
+	SetStanceMode(bIsCrouched ? StanceTags::Crouching : StanceTags::Standing);
+}
+
+void AARPlayerCharacter::UpdateSlideStance()
+{
+	if (bSlideGliding)
+	{
+		if (GetVelocity().SizeSquared2D() <= FMath::Square(SlideGetUpSpeed))
+		{
+			BeginSlideGetUp();
+		}
+	}
+	else if (bSlideStance && GetWorld()->GetTimeSeconds() >= SlideGetUpEndTime)
+	{
+		EndSlideStance();
+	}
+}
+
+void AARPlayerCharacter::RefreshSlideStance()
+{
+	const FGameplayTag& GetUpStance = bIsCrouched ? TAG_Stance_SlidingToCrouch.GetTag() : TAG_Stance_SlidingToStand.GetTag();
+	SetStanceMode(bSlideGliding ? TAG_Stance_Sliding.GetTag() : GetUpStance);
 }
 
 void AARPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
 {
 	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	// The base class has just set the crouching stance.
+	if (bSlideStance)
+	{
+		RefreshSlideStance();
+	}
 	OffsetCameraForCrouch(-ScaledHalfHeightAdjust);
 	StopCrouchAnimations();
 	PlayCrouchTransition(true);
@@ -189,6 +253,13 @@ void AARPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfH
 void AARPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
 {
 	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	// The base class has just set the standing stance.
+	if (bSlideStance)
+	{
+		RefreshSlideStance();
+	}
+	// A held sprint counts again from here.
+	UpdateGroundSpeed();
 	OffsetCameraForCrouch(ScaledHalfHeightAdjust);
 	StopCrouchAnimations();
 	PlayCrouchTransition(false);
@@ -214,6 +285,7 @@ void AARPlayerCharacter::OffsetCameraForCrouch(float CapsuleDeltaZ)
 void AARPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateSlideStance();
 	UpdateFacing();
 	UpdateAimCamera(DeltaSeconds);
 	UpdateCameraHiddenBodies();
@@ -376,6 +448,13 @@ void AARPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (UARCharacterMovementComponent* Movement = Cast<UARCharacterMovementComponent>(GetCharacterMovement()); Movement && Movement->UsesGaspLocomotion())
+	{
+		// While the body gets up from a slide it moves by input again, at the speeds of the stance it gets up into.
+		Movement->CopyMovementSettings(StanceTags::Crouching, TAG_Stance_SlidingToCrouch);
+		Movement->CopyMovementSettings(StanceTags::Standing, TAG_Stance_SlidingToStand);
+	}
+
 	CameraBoomBaseZ = CameraBoom->GetRelativeLocation().Z;
 	FollowArmLength = CameraBoom->TargetArmLength;
 	FollowSocketOffset = CameraBoom->SocketOffset;
@@ -530,6 +609,7 @@ void AARPlayerCharacter::Move(const FInputActionValue& Value)
 	// Attack, parkour and hard-landing clips animate the whole body, so moving during them looks like sliding.
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
 		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
+		|| IsSliding()
 		|| (HardLandingMontage && GetMesh()->GetAnimInstance() && GetMesh()->GetAnimInstance()->Montage_IsPlaying(HardLandingMontage)))
 	{
 		return;
@@ -575,6 +655,10 @@ void AARPlayerCharacter::Look(const FInputActionValue& Value)
 
 void AARPlayerCharacter::ARCrouch()
 {
+	if (IsSliding())
+	{
+		return;
+	}
 	if (bIsCrouched)
 	{
 		UnCrouch();
@@ -586,12 +670,33 @@ void AARPlayerCharacter::ARCrouch()
 	{
 		// A jump pressed just before must not start a standing parkour move from the crouch.
 		ClearParkourBuffer();
+		const bool bSlide = ARMovement::CanStartSlide(IsSprinting(), GetCharacterMovement()->IsMovingOnGround(), GetVelocity().Size2D(), SlideMinSpeed);
 		Crouch();
+		if (bSlide && UsesGaspLocomotion())
+		{
+			BeginSlideStance();
+		}
+		else if (bSlide && SlideMontage && PlayAnimMontage(SlideMontage) > 0.f)
+		{
+			// The clip ends in a crouch; a sprint still held then gets up and runs on.
+			FOnMontageBlendingOutStarted OnBlendOut = FOnMontageBlendingOutStarted::CreateWeakLambda(this, [this](UAnimMontage*, bool)
+			{
+				if (bSprintHeld)
+				{
+					UnCrouch();
+				}
+			});
+			GetMesh()->GetAnimInstance()->Montage_SetBlendingOutDelegate(OnBlendOut, SlideMontage);
+		}
 	}
 }
 
 void AARPlayerCharacter::OnAttackInput()
 {
+	if (IsSliding())
+	{
+		return;
+	}
 	// The attack clip is a standing swing: stand up for it. shortcut: the swing starts while the capsule grows; add a crouched attack clip if it looks wrong.
 	if (bIsCrouched)
 	{
@@ -663,8 +768,8 @@ void AARPlayerCharacter::ARThrowAt(float X, float Y, float Z)
 
 void AARPlayerCharacter::OnJumpInput()
 {
-	// The attack montage animates the whole body; a jump would cut it.
-	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag()))
+	// An attack or a slide animates the whole body; a jump would cut it.
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag()) || IsSliding())
 	{
 		return;
 	}

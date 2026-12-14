@@ -29,6 +29,18 @@ bool FARMovementGroundSpeedTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementSlideTest, "ActionRoguelike.Movement.Slide", AR_TEST_FLAGS)
+bool FARMovementSlideTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	TestTrue(TEXT("sprinting on the ground: slide"), CanStartSlide(true, true, 650.f, 500.f));
+	TestTrue(TEXT("at the minimum speed: slide"), CanStartSlide(true, true, 500.f, 500.f));
+	TestFalse(TEXT("sprint held but still slow: crouch"), CanStartSlide(true, true, 499.f, 500.f));
+	TestFalse(TEXT("fast without the sprint (root motion, a push): crouch"), CanStartSlide(false, true, 650.f, 500.f));
+	TestFalse(TEXT("in the air: crouch"), CanStartSlide(true, false, 650.f, 500.f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementCrouchAnimTest, "ActionRoguelike.Movement.CrouchAnimations", AR_TEST_FLAGS)
 bool FARMovementCrouchAnimTest::RunTest(const FString& Parameters)
 {
