@@ -164,7 +164,7 @@ void AARPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, u
 	{
 		FallStartZ = GetActorLocation().Z;
 		// A slide keeps the body on the floor: off an edge it would lie in the air.
-		if (bSlideStance)
+		if (GetSlidePhase() != EARSlidePhase::None)
 		{
 			EndSlideStance();
 		}
@@ -200,22 +200,25 @@ bool AARPlayerCharacter::IsSliding() const
 {
 	// Active, not playing: the blend out already belongs to the crouch or the run that follows.
 	const UAnimInstance* Anim = GetMesh()->GetAnimInstance();
-	return bSlideGliding || (SlideMontage && Anim && Anim->Montage_IsActive(SlideMontage));
+	return GetSlidePhase() == EARSlidePhase::Glide || (SlideMontage && Anim && Anim->Montage_IsActive(SlideMontage));
+}
+
+EARSlidePhase AARPlayerCharacter::GetSlidePhase() const
+{
+	const UARCharacterMovementComponent* Movement = Cast<UARCharacterMovementComponent>(GetCharacterMovement());
+	return Movement ? Movement->GetSlidePhase() : EARSlidePhase::None;
 }
 
 void AARPlayerCharacter::BeginSlideStance()
 {
-	bSlideStance = true;
-	bSlideGliding = true;
-	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlideDeceleration(SlideDeceleration);
+	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlidePhase(EARSlidePhase::Glide, SlideDeceleration);
 	RefreshSlideStance();
 }
 
 void AARPlayerCharacter::BeginSlideGetUp()
 {
-	bSlideGliding = false;
 	SlideGetUpEndTime = GetWorld()->GetTimeSeconds() + SlideGetUpSeconds;
-	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlideDeceleration(SlideStopDeceleration);
+	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlidePhase(EARSlidePhase::GetUp, SlideStopDeceleration);
 	if (bSprintHeld)
 	{
 		// Now, not on the next movement update, so a held direction runs on at the sprint speed from this frame. A low ceiling keeps the crouch.
@@ -227,22 +230,21 @@ void AARPlayerCharacter::BeginSlideGetUp()
 
 void AARPlayerCharacter::EndSlideStance()
 {
-	bSlideStance = false;
-	bSlideGliding = false;
-	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlideDeceleration(0.f);
+	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlidePhase(EARSlidePhase::None);
 	SetStanceMode(bIsCrouched ? StanceTags::Crouching : StanceTags::Standing);
 }
 
 void AARPlayerCharacter::UpdateSlideStance()
 {
-	if (bSlideGliding)
+	const EARSlidePhase Phase = GetSlidePhase();
+	if (Phase == EARSlidePhase::Glide)
 	{
 		if (GetVelocity().SizeSquared2D() <= FMath::Square(SlideGetUpSpeed))
 		{
 			BeginSlideGetUp();
 		}
 	}
-	else if (bSlideStance && GetWorld()->GetTimeSeconds() >= SlideGetUpEndTime)
+	else if (Phase == EARSlidePhase::GetUp && GetWorld()->GetTimeSeconds() >= SlideGetUpEndTime)
 	{
 		EndSlideStance();
 	}
@@ -251,14 +253,14 @@ void AARPlayerCharacter::UpdateSlideStance()
 void AARPlayerCharacter::RefreshSlideStance()
 {
 	const FGameplayTag& GetUpStance = bIsCrouched ? TAG_Stance_SlidingToCrouch.GetTag() : TAG_Stance_SlidingToStand.GetTag();
-	SetStanceMode(bSlideGliding ? TAG_Stance_Sliding.GetTag() : GetUpStance);
+	SetStanceMode(GetSlidePhase() == EARSlidePhase::Glide ? TAG_Stance_Sliding.GetTag() : GetUpStance);
 }
 
 void AARPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
 {
 	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
 	// The base class has just set the crouching stance.
-	if (bSlideStance)
+	if (GetSlidePhase() != EARSlidePhase::None)
 	{
 		RefreshSlideStance();
 	}
@@ -271,7 +273,7 @@ void AARPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHei
 {
 	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
 	// The base class has just set the standing stance.
-	if (bSlideStance)
+	if (GetSlidePhase() != EARSlidePhase::None)
 	{
 		RefreshSlideStance();
 	}
