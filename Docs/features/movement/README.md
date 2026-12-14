@@ -110,7 +110,7 @@ GASP 폰:
 |---|---|
 | `Core/ARNoise.h` | 발소리·착지 소음 반경 규칙(`FootstepRadius`, `LandingRadius`). 듣는 쪽 규칙은 [../stealth/](../stealth/README.md) |
 | `Character/ARPlayerCharacter` | 입력 연결, 속도 갱신(`UpdateGroundSpeed`), 웅크리기·스프린트·점프 처리, 슬라이드 시작과 끝, 소음 보고, 큰 착지, 앉기·일어서기·휴식 동작 재생 |
-| `Character/ARCharacterMovementComponent` | 슬라이드 중의 감속(`SetSlideDeceleration`), 일어나는 자세의 속도 설정(`CopyMovementSettings`) |
+| `Character/ARCharacterMovementComponent` | 슬라이드 단계와 그 감속(`SetSlidePhase`), 일어나는 자세의 속도 설정(`CopyMovementSettings`) |
 | `Core/ARMovement.h` | 속도 선택, 슬라이드 시작 판정(`CanStartSlide`), 앉기·일어서기 재생 판정, 휴식 동작 고르기와 대기 시간(순수 함수) |
 | `GAS/ARGameplayTags` | 슬라이딩 자세 태그 |
 | `Animation/ARAnimAssetLibrary` | 데이터베이스·선택 표·몽타주를 Python에서 만들 때 쓰는 에디터 도구 |

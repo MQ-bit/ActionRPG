@@ -18,6 +18,7 @@ class UARLockOnComponent;
 class UARHealthBarWidget;
 class UARThrowComponent;
 class UARGA_Throw;
+enum class EARSlidePhase : uint8;
 struct FInputActionValue;
 struct FGameplayTag;
 
@@ -175,9 +176,6 @@ protected:
 
 	bool bWalking = false;
 	bool bSprintHeld = false;
-	/** A slide stance is set: through the glide and while the body gets up after it. */
-	bool bSlideStance = false;
-	bool bSlideGliding = false;
 	double SlideGetUpEndTime = 0.0;
 
 	void BeginSlideStance();
@@ -426,4 +424,7 @@ protected:
 	/** Player HUD health bar, shown for the local player. Optional. Set in the character's data-only Blueprint. */
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UARHealthBarWidget> HealthBarWidgetClass;
+
+private:
+	EARSlidePhase GetSlidePhase() const;
 };
