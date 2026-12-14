@@ -14,6 +14,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarHandPush(TEXT("ar.Parkour.HandPush"), 0, TEXT("1 keeps the hands out of the parkour obstacle (jitters, see the source), 0 leaves them to the animation."));
 	TAutoConsoleVariable<int32> CVarFootWall(TEXT("ar.Parkour.FootWall"), 1, TEXT("1 puts the feet against the wall face while the hands hold the ledge, 0 leaves them dangling."));
 	TAutoConsoleVariable<int32> CVarFootLift(TEXT("ar.Parkour.FootLift"), 1, TEXT("1 lifts the feet onto the ledge top of a parkour move, 0 leaves them to the animation."));
+	TAutoConsoleVariable<int32> CVarFootLookAhead(TEXT("ar.Parkour.FootLookAhead"), 1, TEXT("1 also lifts a foot whose animated step carries it into the ledge this frame, 0 leaves that to the lift's reach (a fast foot gets in for a frame)."));
 
 	// shortcut: mannequin bone names (the heights of the joints above the sole are properties, set per character in the Blueprint).
 	const FName FootBone[2] = {TEXT("foot_l"), TEXT("foot_r")};
@@ -132,6 +133,14 @@ void UARParkourIKAnimInstance::UpdateFoot(int32 Side, const UARParkourIKComponen
 		// The pose read here is last frame's, with last frame's lift in it: FootLift adds the lift on top of that.
 		const FVector Foot = Mesh->GetSocketLocation(FootBone[Side]);
 		const FVector Ball = Mesh->GetSocketLocation(BallBone[Side]);
+		// Steps are taken without last frame's lift and wall offset, so a correction does not feed its own change into the prediction.
+		const FVector LastOffset(Wall.X, Wall.Y, Applied);
+		const bool bHadLast = bHasLastFoot[Side];
+		const FVector FootAhead = (Foot - LastOffset) * 2.0 - LastFootPos[Side];
+		const FVector BallAhead = (Ball - LastOffset) * 2.0 - LastBallPos[Side];
+		LastFootPos[Side] = Foot - LastOffset;
+		LastBallPos[Side] = Ball - LastOffset;
+		bHasLastFoot[Side] = true;
 		// shortcut: the ledge counts as its world-aligned bounding box; a rotated or sloped top needs the real surface.
 		const FBox Box = Ledge->Bounds.GetBox();
 		// The box is widened so the lift starts before the foot crosses the edge, not on the frame it already is inside.
@@ -192,12 +201,23 @@ void UARParkourIKAnimInstance::UpdateFoot(int32 Side, const UARParkourIKComponen
 		}
 		Applied = FMath::FInterpTo(Applied, Wanted, DeltaSeconds, FootLiftSpeed);
 		Wall = FMath::VInterpConstantTo(Wall, WallWanted, DeltaSeconds, FootWallSpeed);
+		// The lift sees last frame's pose and reaches only MaxFootLiftCm down: a sprint vault's toe (~15 cm a frame) gets into the face in between (ADR-25).
+		const FVector BallNext = BallAhead + FVector(Wall.X, Wall.Y, 0.0);
+		if (bHadLast && CVarFootLookAhead.GetValueOnGameThread() != 0 && Box.IsInsideXY(BallNext) && BallAhead.Z < Box.Max.Z)
+		{
+			const float BelowAhead = Box.Max.Z - FMath::Min(FootAhead.Z - AnkleHeightCm, BallAhead.Z - BallHeightCm);
+			if (BelowAhead > 0.f && BelowAhead <= MaxFootLiftCm)
+			{
+				Applied = FMath::Max(Applied, BelowAhead);
+			}
+		}
 		// The rig adds this offset to this frame's animated foot in component space (it reads the variable without converting it from
 		// the world), so the foot keeps following the animation otherwise: the world offset is turned into the mesh's space here.
 		Target = FTransform(Mesh->GetComponentTransform().InverseTransformVectorNoScale(FVector(Wall.X, Wall.Y, Applied)));
 	}
 	else
 	{
+		bHasLastFoot[Side] = false;
 		Applied = FMath::FInterpTo(Applied, 0.f, DeltaSeconds, FootLiftSpeed);
 		Wall = FMath::VInterpConstantTo(Wall, FVector::ZeroVector, DeltaSeconds, FootWallSpeed);
 		Target = FTransform::Identity;
