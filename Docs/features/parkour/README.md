@@ -5,7 +5,9 @@
 | 폰 | 구현 | 한계 | 모션 회귀 (2026-12-14) |
 |---|---|---|---|
 | GASP `BP_PlayerCharacter_GASP` | 플러그인 Traversal (ADR-16)에 발·몸·손 보정 (ADR-20, 22), 높이가 다른 난간의 워프 보정 (ADR-23, 24) | 클립이 있는 동작만 한다. 클립보다 높은 난간은 몸을 빨리 올려 맞춘다 | 35/35 |
-| 원래 폰 `BP_PlayerCharacter` | GAS 어빌리티 `ARGA_Parkour` | 높이와 깊이를 클립에 맞춰야 한다 | 35/35 |
+| 원래 폰 `BP_PlayerCharacter` (2026-12-15 삭제) | GAS 어빌리티 `ARGA_Parkour` | 높이와 깊이를 클립에 맞춰야 한다 | 35/35 |
+
+2026-12-15부터 모든 맵의 플레이어는 GASP 폰이다(`BP_GameMode`의 기본 폰). 원래 폰 블루프린트는 지웠다. 어빌리티 `ARGA_Parkour`와 아래 "원래 폰" 절은 코드와 기록으로 남아 있지만 게임에서는 쓰지 않는다.
 
 ## GASP 폰
 - `AARPlayerCharacter::TryParkour`가 `UGASPTraversalComponent`의 `TryTraversalAction()`을 호출한다. 클립 뒤는 Motion Matching이 잇는다.
@@ -108,7 +110,7 @@
 
 ## 검증
 - 2026-12-14 자동 테스트 전체 108/108. `ActionRoguelike.Parkour.*`는 순수 규칙과 테스트 월드의 어빌리티를 검사한다. 애님 인스턴스가 필요한 끝 처리는 회귀에서 잰다.
-- 에디터를 닫고 `Tools/MotionRegression/run_parkour_motion_regression.ps1`을 실행한다. GASP 폰은 `MREG_TRAVERSAL=1`로 잰다. 폰 변경은 `MREG_GAMEMODE`에 게임 모드 클래스 경로를 준다.
+- 에디터를 닫고 `Tools/MotionRegression/run_parkour_motion_regression.ps1`을 실행한다. 기본은 GASP 폰의 Traversal 경로다. `MREG_TRAVERSAL=0`이면 어빌리티를 직접 켠다. 폰 변경은 `MREG_GAMEMODE`에 게임 모드 클래스 경로를 준다.
 - 높이·속도·시작 거리, 오른발 2건, 140~200 cm 달리기, 얕은 윗면과 중간 깊이 각 2건을 포함한 35건에서 관통·손 간격·끝 높이·끝 튐을 판정한다. 진입 속도 낙차·틱당 최대 속도 변화·디딘 발 미끄러짐·종료 후 이동은 보고만 한다.
 - `MREG_TRACE`에 케이스 이름 일부를 주면 틱별 위치와 몽타주를 남긴다. `-Cvars "이름 값"`으로 비교한다.
 - `add_movement_input`은 `IsMoveInputHeld`를 켜지 않는다. 방향키를 누른 이른 종료와 연속 장애물은 회귀에서 빠진다.

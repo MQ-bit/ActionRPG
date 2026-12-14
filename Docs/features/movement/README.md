@@ -57,7 +57,7 @@
 캡슐은 웅크린 높이(60 cm)가 되고, 미끄러지는 동안 이동·점프·공격·웅크리기·스프린트 입력을 받지 않는다. 떨어지기 시작하면 바로 끝난다.
 웅크린 상태라 발소리는 나지 않는다.
 
-폰에 따라 방식이 다르다(ADR-10).
+폰에 따라 방식이 다르다(ADR-10). 2026-12-15부터 게임의 플레이어는 GASP 폰뿐이고, 원래 폰 열은 기록으로 남긴다.
 
 | | GASP 폰 (`BP_PlayerCharacter_GASP`) | 원래 폰 (`BP_PlayerCharacter`) |
 |---|---|---|
@@ -94,7 +94,7 @@ GASP 폰:
 - 몽타주가 섞여 나가기 시작하면 슬라이드가 끝난 것으로 본다.
 
 클립은 GASP의 슬라이드 클립(Neutral, FootOut 자세)이고 공개 레포에서는 제외했다.
-에셋은 `Tools/Gasp/build_slide_databases.py`(GASP 폰)와 `build_slide_montage.py`(원래 폰)가 만든다.
+에셋은 `Tools/Gasp/build_slide_databases.py`(GASP 폰)가 만든다. 원래 폰의 `AM_Slide`를 만든 `build_slide_montage.py`는 원래 폰과 함께 2026-12-15에 지웠다.
 
 ## 애니메이션
 
@@ -119,7 +119,7 @@ GASP 폰:
 | `GAS/ARGA_Parkour` | 웅크림에서 시작한 파쿠르의 블렌드 시간(`CrouchBlendInSeconds`) |
 
 에셋: 입력 `IA_Walk`, `IA_Crouch`, `IA_Sprint`와 `IMC_Default`, 블렌드 스페이스 `BS_Idle_Walk_Run`, `BS_Crouch`, 몽타주 `AM_Land_Hard`.
-큰 착지 몽타주와 입력 지정은 `BP_PlayerCharacter`에서 하며, 지정이 없으면 큰 착지는 재생하지 않는다.
+큰 착지 몽타주와 입력 지정은 `BP_PlayerCharacter_GASP`에서 하며, 지정이 없으면 큰 착지는 재생하지 않는다.
 
 ## 검증
 
