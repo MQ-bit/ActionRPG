@@ -6,12 +6,14 @@
 #include "Core/ARParkour.h"
 #include "GAS/ARGameplayAbility.h"
 #include "GAS/ARParkourClip.h"
+#include "GAS/ARParkourProbe.h"
 #include "TimerManager.h"
 #include "ARGA_Parkour.generated.h"
 
+class UAbilitySystemComponent;
+class UAnimInstance;
 class UARParkourIKComponent;
 class UMotionWarpingComponent;
-class UPrimitiveComponent;
 class USpringArmComponent;
 
 /**
@@ -52,29 +54,9 @@ public:
 	bool ShouldBufferJump(float MaxWaitSeconds) const;
 
 protected:
-	/** What the probe decided: the move, where the capsule ends up, and which way to face. */
-	struct FProbeResult
-	{
-		ARParkour::EMove Move = ARParkour::EMove::None;
-		FVector Target = FVector::ZeroVector;
-		/** Height the capsule centre rises to before crossing; clears the obstacle top. */
-		float ApexZ = 0.f;
-		FRotator Facing = FRotator::ZeroRotator;
-		/** Height of the obstacle top above the feet, used to pick the clip. */
-		float Height = 0.f;
-		float HalfHeight = 0.f;
-		/** Distance from the capsule centre to the wall surface, along the move direction. */
-		float WallDistance = 0.f;
-		/** Mantle: how deep the top is behind the front edge, measured as far as the capsule needs (cm); 0 for a vault. */
-		float TopDepth = 0.f;
-		TWeakObjectPtr<AActor> Obstacle;
-		/** The obstacle's front top edge at the point the probe hit, the direction into it, and the component that has the top. */
-		FVector FrontEdgePoint = FVector::ZeroVector;
-		FVector Inward = FVector::ForwardVector;
-		TWeakObjectPtr<UPrimitiveComponent> ObstacleComponent;
-	};
+	using FProbeResult = FARParkourProbeResult;
 
-	/** Traces in front of the avatar and classifies what it finds. False when there is no move. */
+	/** Probes up to DetectDistance plus DetectLookAheadSeconds of the avatar's travel (ARParkourProbe::Probe). False when there is no move. */
 	bool Probe(const FGameplayAbilityActorInfo* ActorInfo, FProbeResult& Out) const;
 
 	/** The clip the move would play, or INDEX_NONE. */
@@ -113,6 +95,28 @@ protected:
 	/** Plays clip Index with its warp targets set for this wall. False (and nothing changed) when the montage cannot play. */
 	bool PlayClip(const FProbeResult& Result, int32 Index);
 
+	/** One clip as it would play for this probe: where it starts, and where its root motion puts the capsule relative to the front edge. */
+	struct FClipPlay;
+	void ResolveStart(FClipPlay& Play) const;
+	void AddLedgeWarps(const FClipPlay& Play, UMotionWarpingComponent& Warp) const;
+	/**
+	 * Whether the clip plays on as made after the ledge (a rigid end, OutCenter its last capsule spot), also as a run-through, coast or
+	 * run off the top (sets RunThroughEnd and the flags). OutStandIndex: play that standing clip instead.
+	 */
+	bool PlanRigidEnd(const FClipPlay& Play, FVector& OutCenter, int32& OutStandIndex);
+	void PlanShortTop(const FClipPlay& Play, const FVector& CancelCenter, bool bCancelOnTop, float PastCancel, float PastEnd,
+		FVector& InOutCenter, int32& OutStandIndex);
+	/** When the clip has the capsule clear of the top's far edge, over free floor behind it. */
+	bool FindRunOffTop(const FClipPlay& Play, float FarEdge, float Radius, float& OutTime, FVector& OutCenter) const;
+	/**
+	 * Where the capsule ends up: the probed target, moved along the move direction by the clip's offset when that spot is free (the
+	 * arrival check and the snap use the same spot, so the offset never causes a pop).
+	 */
+	FVector ShiftedLanding(const FClipPlay& Play) const;
+	/** Plays the montage and takes the character over for the move; false (warp targets removed) when it cannot play. */
+	bool StartClipMontage(const FClipPlay& Play, const FVector& Landing, UMotionWarpingComponent& Warp,
+		UAbilitySystemComponent& ASC, UAnimInstance& AnimInstance);
+	void ExtendCrouchBlendIn(UAnimMontage& Montage) const;
 
 	void StartInterpolatedMove(const FProbeResult& Result);
 
@@ -138,8 +142,6 @@ protected:
 	void OnExitMontageEnded(UAnimMontage* Montage, bool bInterrupted, int32 PlaybackId);
 	/** A direction or a jump press during the exit gives the character back at once. */
 	void CheckExitCancel();
-	/** No wall within DistanceCm ahead of Start and floor under the way, so the exit's root motion (or a coast) neither pushes into a wall nor goes off an edge. */
-	bool ExitPathClear(const ACharacter* Character, const FVector& Start, const FVector& Forward, float DistanceCm) const;
 	/** The move's noise, once: when the exit starts or, without one, when the ability ends. */
 	void ReportMoveNoise();
 	bool bExitActive = false;
