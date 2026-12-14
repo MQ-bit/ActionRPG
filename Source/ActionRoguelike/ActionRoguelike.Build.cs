@@ -18,7 +18,7 @@ public class ActionRoguelike : ModuleRules
 		// ARAnimAssetLibrary edits animation assets from editor Python.
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "AnimGraph", "BlueprintGraph" });
+			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "AnimGraph", "BlueprintGraph", "Chooser", "PoseSearch" });
 		}
 		
 		// Uncomment if you are using online features
