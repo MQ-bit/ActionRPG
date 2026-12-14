@@ -95,7 +95,8 @@
 | 파일 | 역할 |
 |---|---|
 | `Core/ARParkour.h` | 판정, 클립과 시작점 선택, 손 가중치, 발 들어올림 |
-| `GAS/ARGA_Parkour` | 탐지, 재생, 워프 타깃 등록, 종료 정리 |
+| `GAS/ARGA_Parkour` | 클립 재생, 워프 타깃 등록, 종료 정리 |
+| `GAS/ARParkourProbe` | 탐지: 앞의 벽, 윗면, 두께, 착지·올라설 자리를 트레이스로 찾는다 |
 | `GAS/ARParkourClip.h` | `FARParkourClip`에 몽타주, 높이, 변형, 워프·손 IK 구간 저장 |
 | `GAS/ARAbilityTask_ParkourMove` | 몽타주가 없을 때 보간 이동 |
 | `Character/ARGaspTraversalComponent` | GASP 폰: 동작 상태 태그, 난간 높이 워프, 손 IK 시작, 점프로 일찍 끝내기 |
