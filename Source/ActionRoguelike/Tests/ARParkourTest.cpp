@@ -318,4 +318,18 @@ bool FARParkourRunThroughRateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourBrakingDistanceTest, "ActionRoguelike.Parkour.BrakingDistance", AR_TEST_FLAGS)
+bool FARParkourBrakingDistanceTest::RunTest(const FString& Parameters)
+{
+	using ARParkour::BrakingDistance;
+	TestEqual(TEXT("deceleration only: v^2 / 2a"), BrakingDistance(400.f, 0.f, 2000.f), 40.f, 0.01f);
+	TestEqual(TEXT("friction only: v / f"), BrakingDistance(400.f, 8.f, 0.f), 50.f, 0.01f);
+	// 600 / 8 - 2048 / 64 * ln(1 + 8 * 600 / 2048) = 75 - 32 * 1.2071
+	TestEqual(TEXT("the engine defaults (friction 8, deceleration 2048) from 600 cm/s"), BrakingDistance(600.f, 8.f, 2048.f), 36.37f, 0.05f);
+	TestTrue(TEXT("friction shortens the slide"), BrakingDistance(600.f, 8.f, 2048.f) < BrakingDistance(600.f, 0.f, 2048.f));
+	TestEqual(TEXT("standing still"), BrakingDistance(0.f, 8.f, 2048.f), 0.f);
+	TestEqual(TEXT("nothing brakes: it never stops"), BrakingDistance(400.f, 0.f, 0.f), MAX_flt);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

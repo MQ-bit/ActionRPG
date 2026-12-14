@@ -157,7 +157,7 @@ void UARParkourIKAnimInstance::UpdateFoot(int32 Side, const UARParkourIKComponen
 		// The feet go against the wall face instead of dangling in front of it (while a hand holds the ledge) and are never inside it (always:
 		// the leg swings up into the wall before a hand has reached the ledge).
 		const FVector Inward = IK->GetInward();
-		const bool bHandsHold = FMath::Max(WeightL, WeightR) > FootWallHandWeight;
+		const bool bHandsHold = IK->PullsFeetToWall() && FMath::Max(WeightL, WeightR) > FootWallHandWeight;
 		if (CVarFootWall.GetValueOnGameThread() != 0 && !Inward.IsNearlyZero())
 		{
 			// The front face of the box: perpendicular to the dominant axis of the move direction.
