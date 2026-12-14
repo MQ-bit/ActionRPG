@@ -354,6 +354,18 @@ namespace ARParkour
 		return Now > End ? EBufferedJump::Drop : EBufferedJump::Keep;
 	}
 
+	/** A running press whose wait ended without a move jumps only this soon after the press (s): later it would be a jump the player no longer expects (ADR-29). */
+	constexpr double LostPressJumpSeconds = 0.15;
+
+	/**
+	 * Whether a buffered press that stopped waiting (the floor, the wall or the clip changed) is still a plain jump. Not for a press made
+	 * during a move (ADR-14), nor off the ground, crouched or sliding.
+	 */
+	inline bool JumpsAfterLostBuffer(bool bPressedDuringParkour, double PressAgeSeconds, bool bStandingOnGround)
+	{
+		return !bPressedDuringParkour && PressAgeSeconds <= LostPressJumpSeconds && bStandingOnGround;
+	}
+
 	/**
 	 * Play rate of a run-through (a run clip played as made over a top too short for its end): the clip plays at the speed the character came
 	 * in with, so the run takes over with no jump in speed. Clamped to what still looks like the same motion.
