@@ -147,6 +147,52 @@ bool FARParkourAbilityClipFallbackTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourAbilityBufferGapTest, "ActionRoguelike.Parkour.Ability.NoJumpBufferOverGap", AR_TEST_FLAGS)
+bool FARParkourAbilityBufferGapTest::RunTest(const FString& Parameters)
+{
+	// Found in PIE: a press on a ledge facing a wall across a gap waited for a run-up that ran off the ledge, and never jumped.
+	FARParkourClip Clip;
+	Clip.Move = EARParkourMoveKind::Mantle;
+	Clip.MinHeight = 100.f;
+	Clip.MaxHeight = 200.f;
+	Clip.Variant = EARParkourVariant::Run;
+
+	struct FCase { const TCHAR* Name; float FloorEndX; float FloorAgainX; bool bWaits; };
+	const FCase Cases[] = {
+		{TEXT("open floor: the press waits for the run-up"), 5000.f, 0.f, true},
+		// The capsule at the run-up's end (x 190) is clear of this edge.
+		{TEXT("floor ends at x 120: no wait"), 120.f, 0.f, false},
+		// Between the samples a midpoint-and-end check would take (x 95 and 190), wider than the capsule.
+		{TEXT("100 cm gap from x 100 to 200: no wait"), 100.f, 200.f, false},
+		// A seam the capsule rests across is floor.
+		{TEXT("10 cm seam at x 120: the press waits"), 120.f, 130.f, true},
+	};
+	for (const FCase& Case : Cases)
+	{
+		FARParkourFixture F;
+		if (!F.Init(*this, 0.f, 0.f, Case.FloorEndX)) { return false; }
+		if (Case.FloorAgainX > 0.f)
+		{
+			F.AddBox(FVector((Case.FloorAgainX + 5000.f) * 0.5f, 0.f, -50.f), FVector((5000.f - Case.FloorAgainX) * 0.5f, 5000.f, 50.f));
+		}
+		// A 120 cm block whose face is 350 cm ahead: the run-up to the clip's start ends about 190 cm ahead.
+		F.AddBox(FVector(500.f, 0.f, 60.f), FVector(150.f, 300.f, 60.f));
+		UCharacterMovementComponent* Movement = F.Actor->GetCharacterMovement();
+		Movement->Velocity = FVector(400.f, 0.f, 0.f);
+		Movement->UpdateComponentVelocity();
+		UARGA_Parkour* Parkour = nullptr;
+		for (const FGameplayAbilitySpec& Spec : F.ASC->GetActivatableAbilities())
+		{
+			Parkour = Parkour ? Parkour : Cast<UARGA_Parkour>(Spec.GetPrimaryInstance());
+		}
+		if (!TestNotNull(TEXT("parkour ability instance"), Parkour)) { return false; }
+		// Set on the instance: it does not pick up a clip table changed on the class defaults after it was created.
+		Parkour->Clips = {Clip};
+		TestEqual(Case.Name, Parkour->ShouldBufferJump(0.6f), Case.bWaits);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourAbilityVaultTest, "ActionRoguelike.Parkour.Ability.VaultAndMantle", AR_TEST_FLAGS)
 bool FARParkourAbilityVaultTest::RunTest(const FString& Parameters)
 {

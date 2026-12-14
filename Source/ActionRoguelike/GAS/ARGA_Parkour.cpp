@@ -165,7 +165,30 @@ bool UARGA_Parkour::ShouldBufferJump(float MaxWaitSeconds) const
 		return false;
 	}
 	const int32 Index = PickClipIndex(Result, Character);
-	return Index != INDEX_NONE && ARParkour::ReachesClipInTime(Result.WallDistance - StartReferenceCm(Clips[Index], Speed) - GlideMaxCm, Speed, MaxWaitSeconds);
+	const float RunUpCm = Index != INDEX_NONE ? Result.WallDistance - StartReferenceCm(Clips[Index], Speed) - GlideMaxCm : 0.f;
+	if (Index == INDEX_NONE || !ARParkour::ReachesClipInTime(RunUpCm, Speed, MaxWaitSeconds))
+	{
+		return false;
+	}
+	// Waiting over a gap would run the character off its ledge before the move could start: the press jumps now instead.
+	// A sphere as wide as the capsule, swept down every half radius: a gap the capsule rests across still counts as floor.
+	const FVector Forward = Character->GetActorForwardVector().GetSafeNormal2D();
+	const float Radius = Character->GetCapsuleComponent()->GetScaledCapsuleRadius();
+	const float Step = Radius * 0.5f;
+	const double FeetZ = Character->GetActorLocation().Z - Result.HalfHeight;
+	const float Drop = Character->GetCharacterMovement()->MaxStepHeight;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARParkourBufferFloor), false, Character);
+	for (float Along = Step; Along < RunUpCm + Step; Along += Step)
+	{
+		const FVector Point = Character->GetActorLocation() + Forward * FMath::Min(Along, RunUpCm);
+		FHitResult Support;
+		if (!GetWorld()->SweepSingleByChannel(Support, FVector(Point.X, Point.Y, FeetZ + Radius + 5.0), FVector(Point.X, Point.Y, FeetZ + Radius - Drop),
+			FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Radius), Params))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 void UARGA_Parkour::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
