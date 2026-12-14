@@ -1,0 +1,69 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Animation/ARTraversalClip.h"
+#include "Components/ActorComponent.h"
+#include "UObject/ObjectKey.h"
+#include "ARGaspTraversalComponent.generated.h"
+
+class AARPlayerCharacter;
+class UAnimInstance;
+class UAnimMontage;
+class UMotionWarpingComponent;
+class UARParkourIKComponent;
+
+/** Adapts moves selected and played by UGASPTraversalComponent to the player's tags, noise, IK and warp targets (ADR-22–24). */
+UCLASS(ClassGroup = (Parkour))
+class ACTIONROGUELIKE_API UARGaspTraversalComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UARGaspTraversalComponent();
+
+	/** Call when the movement mode changes: the plugin sets its traversal flag before it changes the mode at a move's start and end. */
+	void SyncState();
+
+	/** Height of the front ledge of the running (or last) move, read at its start before any warp target is moved. */
+	double GetLedgeZ() const { return LedgeZ; }
+
+	/** Stops the traversal only inside a MontageBlendOut notify window (ADR-21). */
+	bool LeaveEarly();
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	/** Read once per montage: the pose is sampled through the whole clip. */
+	const FARTraversalClip& GetClip(UAnimMontage* Montage);
+	void BeginIK(UAnimMontage* Montage, const FARTraversalClip& Clip);
+	/** Lands a climb made for a higher ledge on this one when the floor stops its FrontLedge warp from lowering the body (ADR-23). */
+	void WarpRiseOntoLedge(UAnimMontage* Montage, const FARTraversalClip& Clip);
+	/** Lifts the body before the hands reach a ledge much higher than the clip's, so they land on top of it instead of in its face (ADR-24). */
+	void WarpReachOntoLedge(UAnimMontage* Montage, const FARTraversalClip& Clip);
+	/** The reach warp waits for the clip's own FrontLedge warp: added after it, it overrides it where they overlap. */
+	UFUNCTION()
+	void AddPendingReachWarp(UMotionWarpingComponent* WarpingComponent);
+
+	double FloorZ() const;
+	UAnimInstance* GetAnimInstance() const;
+
+	AARPlayerCharacter* GetPlayer() const;
+
+	UPROPERTY()
+	TObjectPtr<UMotionWarpingComponent> Warping;
+	UPROPERTY()
+	TObjectPtr<UARParkourIKComponent> ParkourIK;
+
+	TMap<TObjectKey<UAnimMontage>, FARTraversalClip> Clips;
+	TWeakObjectPtr<UAnimMontage> PendingReachMontage;
+	float PendingReachEnd = 0.f;
+	FName PendingReachBone;
+	bool bTagged = false;
+	uint64 StartFrame = 0;
+	float StartZ = 0.f;
+	double LedgeZ = TNumericLimits<double>::Max();
+};
