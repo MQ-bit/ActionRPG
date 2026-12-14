@@ -9,9 +9,10 @@
 class UAnimMontage;
 
 /**
- * Throws one bottle from the avatar's UARThrowComponent at its pending target. Holds State.Throwing (attack and parkour wait for it);
- * a crouched thrower stays crouched. The bottle leaves ReleaseDelaySeconds after the start, at the montage's release frame when there
- * is a montage; without one the ability ends right after the release (tests, missing animation).
+ * Launches the prop the avatar's UARThrowComponent holds at its pending target, for EnergyCost. Holds State.Throwing (attack and parkour
+ * wait for it); a crouched thrower stays crouched. The prop leaves ReleaseDelaySeconds after the start, at the montage's release frame
+ * when there is a montage; without one the ability ends right after the release (tests, missing animation). The energy is taken at the
+ * release: an ability cut before it costs nothing and the prop goes back to where it lay.
  */
 UCLASS()
 class ACTIONROGUELIKE_API UARGA_Throw : public UARGameplayAbility
@@ -28,6 +29,9 @@ public:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
+
 protected:
 	UFUNCTION()
 	void OnRelease();
@@ -38,7 +42,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw")
 	TObjectPtr<UAnimMontage> ThrowMontage;
 
-	/** Seconds from the start of the throw to the bottle leaving the hand: the montage's release frame. */
+	/** Seconds from the start of the throw to the prop leaving the hand: the montage's release frame. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
 	float ReleaseDelaySeconds = 0.2f;
 

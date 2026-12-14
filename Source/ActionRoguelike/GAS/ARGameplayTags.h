@@ -16,3 +16,8 @@ UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_State_LockedOn);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_InputTag_Attack);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Event_Attack_Hit);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Data_Damage);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Data_Energy);
+/** Stances of AGASPCharacter beyond the plugin's Standing and Crouching; the player's database chooser has rows for them. */
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Stance_Sliding);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Stance_SlidingToCrouch);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Stance_SlidingToStand);

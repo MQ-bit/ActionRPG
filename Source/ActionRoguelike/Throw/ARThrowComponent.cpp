@@ -6,8 +6,9 @@
 #include "Core/ARThrow.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
-#include "Throw/ARThrownBottle.h"
+#include "Throw/ARThrowable.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -22,7 +23,6 @@ UARThrowComponent::UARThrowComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 
-	BottleClass = AARThrownBottle::StaticClass();
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	if (Sphere.Succeeded())
 	{
@@ -52,36 +52,82 @@ void UARThrowComponent::BeginPlay()
 	Preview->SetWorldTransform(FTransform::Identity);
 }
 
-bool UARThrowComponent::AddThrowable()
+bool UARThrowComponent::GrabNearest()
 {
-	if (Count >= MaxCount)
+	if (Held)
+	{
+		return true;
+	}
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!Pawn || !World)
 	{
 		return false;
 	}
-	++Count;
+
+	const FVector Eye = Pawn->GetPawnViewLocation();
+	AARThrowable* Best = nullptr;
+	double BestDistSq = FMath::Square(static_cast<double>(PullRange));
+	for (TActorIterator<AARThrowable> It(World); It; ++It)
+	{
+		const double DistSq = FVector::DistSquared(It->GetActorLocation(), Pawn->GetActorLocation());
+		if (!It->IsResting() || DistSq > BestDistSq)
+		{
+			continue;
+		}
+		// Nothing is pulled through a wall.
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(ARThrowPull), false, Pawn);
+		Params.AddIgnoredActor(*It);
+		if (!World->LineTraceTestByChannel(Eye, It->GetActorLocation(), ECC_Visibility, Params))
+		{
+			Best = *It;
+			BestDistSq = DistSq;
+		}
+	}
+	if (!Best || !Best->Grab(Pawn))
+	{
+		return false;
+	}
+	Held = Best;
+	UpdateTickEnabled();
 	return true;
+}
+
+void UARThrowComponent::DropHeld()
+{
+	if (Held)
+	{
+		Held->Drop();
+		Held = nullptr;
+		UpdateTickEnabled();
+	}
 }
 
 void UARThrowComponent::StartAim()
 {
 	bAiming = true;
-	SetComponentTickEnabled(true);
+	UpdateTickEnabled();
 }
 
 void UARThrowComponent::StopAim()
 {
 	bAiming = false;
-	SetComponentTickEnabled(false);
+	UpdateTickEnabled();
 	if (Preview)
 	{
 		Preview->ClearInstances();
 	}
 }
 
+void UARThrowComponent::UpdateTickEnabled()
+{
+	SetComponentTickEnabled(bAiming || Held);
+}
+
 FVector UARThrowComponent::GetReleaseLocation() const
 {
 	const AActor* Owner = GetOwner();
-	return Owner ? Owner->GetActorLocation() + FVector(0.f, 0.f, ReleaseHeight) : FVector::ZeroVector;
+	return Owner ? Owner->GetActorTransform().TransformPosition(ReleaseOffset) : FVector::ZeroVector;
 }
 
 FVector UARThrowComponent::GetLaunchVelocity(const FVector& Target) const
@@ -110,31 +156,28 @@ FVector UARThrowComponent::GetAimTarget() const
 	return World->LineTraceSingleByChannel(Hit, ViewLocation, End, ECC_Visibility, Params) ? Hit.ImpactPoint : End;
 }
 
-AARThrownBottle* UARThrowComponent::Throw(const FVector& Target)
+AARThrowable* UARThrowComponent::Throw(const FVector& Target)
 {
-	UWorld* World = GetWorld();
-	if (Count <= 0 || !World || !BottleClass)
+	AARThrowable* Thrown = Held;
+	if (!Thrown)
 	{
 		return nullptr;
 	}
-
-	FActorSpawnParameters Params;
-	Params.Owner = GetOwner();
-	Params.Instigator = Cast<APawn>(GetOwner());
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AARThrownBottle* Bottle = World->SpawnActor<AARThrownBottle>(BottleClass, GetReleaseLocation(), FRotator::ZeroRotator, Params);
-	if (!Bottle)
-	{
-		return nullptr;
-	}
-	Bottle->Launch(GetLaunchVelocity(Target));
-	--Count;
-	return Bottle;
+	Held = nullptr;
+	UpdateTickEnabled();
+	// The previewed arc starts at the release point, wherever the pull has brought the prop by now.
+	Thrown->SetActorLocation(GetReleaseLocation());
+	Thrown->Launch(GetLaunchVelocity(Target));
+	return Thrown;
 }
 
 void UARThrowComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (Held)
+	{
+		Held->SetActorLocation(FMath::VInterpTo(Held->GetActorLocation(), GetReleaseLocation(), DeltaTime, PullInterpSpeed));
+	}
 	if (bAiming)
 	{
 		UpdatePreview();
@@ -153,12 +196,12 @@ void UARThrowComponent::UpdatePreview()
 	const FVector Velocity = GetLaunchVelocity(GetAimTarget());
 	const int32 Steps = FMath::CeilToInt(PreviewSeconds / PreviewStepSeconds);
 
-	// The bottle's flight sweeps its sphere against WorldDynamic-blocking geometry (BlockAllDynamic); the preview sweeps the same.
-	const AARThrownBottle* Bottle = BottleClass ? BottleClass->GetDefaultObject<AARThrownBottle>() : nullptr;
-	const FCollisionShape Shape = FCollisionShape::MakeSphere(Bottle ? Bottle->GetCollisionRadius() : 5.f);
+	// The prop's flight sweeps its sphere against WorldDynamic-blocking geometry (BlockAllDynamic); the preview sweeps the same.
+	const FCollisionShape Shape = FCollisionShape::MakeSphere(Held ? Held->GetCollisionRadius() : 5.f);
 
 	Preview->ClearInstances();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ARThrowPreview), false, GetOwner());
+	Params.AddIgnoredActor(Held);
 	FVector Prev = Start;
 	for (int32 Index = 1; Index <= Steps; ++Index)
 	{

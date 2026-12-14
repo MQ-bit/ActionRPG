@@ -11,12 +11,14 @@ class USpringArmComponent;
 class UInputAction;
 class UInputMappingContext;
 class UAnimInstance;
+class UAnimMontage;
+class UARGaspTraversalComponent;
 class UARParkourIKComponent;
 class UARLockOnComponent;
-class UMotionWarpingComponent;
 class UARHealthBarWidget;
 class UARThrowComponent;
 class UARGA_Throw;
+enum class EARSlidePhase : uint8;
 struct FInputActionValue;
 struct FGameplayTag;
 
@@ -29,26 +31,50 @@ class ACTIONROGUELIKE_API AARPlayerCharacter : public AARCharacterBase
 public:
 	AARPlayerCharacter();
 
-	/** Remembers a movement input (the key or stick state) with its time; Move calls it even when the input is not applied. Also an exec command for tests. */
+	/**
+	 * Remembers a movement input (the key or stick state) with its time; Move calls it even when the input is not applied. A real input
+	 * also cuts a crouch transition or idle break. Also an exec command for tests.
+	 */
 	UFUNCTION(Exec)
 	void ARMoveInput(float X, float Y);
+
+	/** Console command `ARMove`: same path as the move input (X right, Y forward), for testing without a keyboard. */
+	UFUNCTION(Exec)
+	void ARMove(float X, float Y);
 
 	/** A movement input was given in the last 0.15 s: the player wants to go somewhere (also while the input is ignored for a parkour move). */
 	bool IsMoveInputHeld() const;
 
-	/** Walk (WalkSpeed) while true, the movement component's own speed (the jog) otherwise. Held with WalkAction. */
+	/** Jump was pressed during a parkour move and waits for its end. */
+	bool IsParkourJumpBuffered() const { return bJumpPressedDuringParkour; }
+
+	/** Walk (WalkSpeed) while true, jog (JogSpeed) otherwise. Held with WalkAction. */
 	void SetWalking(bool bWalk);
 	bool IsWalking() const { return bWalking; }
 
-	/** Crouches, or stands up if crouched (and there is room). Bound to CrouchAction; also an exec command for tests. */
+	/** Sprint (SprintSpeed) while held and allowed; a press while crouched stands up. Held with SprintAction; also an exec command for tests. */
+	UFUNCTION(Exec)
+	void ARSprint(bool bSprint);
+
+	/** Sprint is held and allowed: not locked on (strafing), attacking, aiming a throw or crouched. */
+	bool IsSprinting() const;
+
+	/** Crouches, or stands up if crouched (and there is room); from a sprint it slides into the crouch. Bound to CrouchAction; also an exec command for tests. */
 	UFUNCTION(Exec)
 	void ARCrouch();
+
+	/**
+	 * Sliding: move input is ignored and jump, attack and crouch presses are dropped; a sprint press is only remembered. With GASP
+	 * locomotion the body glides on the speed it had, in a slide stance that motion matching animates, and this is true until it
+	 * starts to get up; without GASP locomotion the slide clip moves the body by root motion.
+	 */
+	bool IsSliding() const;
 
 	/** Console command `ARJump`: same path as the jump input, for testing without a keyboard. */
 	UFUNCTION(Exec)
 	void ARJump();
 
-	/** Throws a held bottle at a world point through the throw ability (same path as releasing the aim). Also an exec command for tests. */
+	/** Launches the held prop (or else the nearest one in reach) at a world point through the throw ability, the path releasing the aim takes. Also an exec command for tests. */
 	UFUNCTION(Exec)
 	void ARThrowAt(float X, float Y, float Z);
 
@@ -63,8 +89,60 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void OnDeath() override;
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 	virtual void Landed(const FHitResult& Hit) override;
+	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+
+	/** Plays the sit-down (bEnter) or stand-up clip when the character stands still and nothing else animates the body. */
+	void PlayCrouchTransition(bool bEnter);
+
+	/** Stops a crouch transition or idle break (blending out), e.g. when the player moves. */
+	void StopCrouchAnimations();
+
+	/** Plays an idle break after a random CrouchIdleBreakMinSeconds..MaxSeconds of crouched stillness. */
+	void CrouchIdleTick();
+	FTimerHandle CrouchIdleTimer;
+	double CrouchStillSince = 0.0;
+	float NextIdleBreakDelay = 0.f;
+	int32 LastIdleBreak = INDEX_NONE;
+
+	/** True while a jump or attack stands the character up: their own clips follow at once, so no stand-up clip. */
+	bool bSuppressCrouchTransition = false;
+
+	/** Attacking, vaulting, aiming a throw or landing hard: those animate the body themselves. */
+	bool IsBodyBusy() const;
+
+	/**
+	 * Crouching moves the capsule (and the camera boom on it) by the height change in one frame. The boom takes the opposite
+	 * offset and eases it back to zero. It moves the boom's relative location: the parkour ability saves and restores TargetOffset.
+	 */
+	void OffsetCameraForCrouch(float CapsuleDeltaZ);
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	/**
+	 * Hides the player's or an enemy's mesh while the camera is inside or right next to it: the boom pulls the camera to the
+	 * player's back against a wall, and enemies do not block the camera, so it can pass through them.
+	 */
+	void UpdateCameraHiddenBodies();
+	bool bSelfHiddenForCamera = false;
+	TArray<TWeakObjectPtr<ACharacter>> CameraHiddenBodies;
+	void UpdateCrouchCamera();
+	float CrouchCameraOffsetZ = 0.f;
+	float CrouchCameraSpeed = 0.f;
+	float CameraBoomBaseZ = 0.f;
+	FTimerHandle CrouchCameraTimer;
+
+	/** Moves the camera between the follow view and the over-the-shoulder aim view. */
+	void UpdateAimCamera(float DeltaSeconds);
+	float FollowArmLength = 0.f;
+	FVector FollowSocketOffset = FVector::ZeroVector;
+
+	/** The body faces the camera while locked on or aiming, and the move direction otherwise. */
+	void UpdateFacing();
 
 	/** Reports a footstep every FootstepIntervalSeconds while moving on the ground. */
 	void FootstepTick();
@@ -80,36 +158,58 @@ protected:
 	/** Forwards the attack input to the ASC by tag; the ability itself lives in UARGA_BasicAttack. */
 	void OnAttackInput();
 
-	/** Press: parkour if an obstacle is in reach, else a jump. Release stops the jump. Ignored while attacking or vaulting. */
+	/** Press: parkour if an obstacle is in reach, else a jump. Release stops the jump. Ignored while attacking or sliding; during a parkour move it is buffered. */
 	void OnJumpInput();
 
-	/** Toggles the lock-on. */
 	void OnLockOnInput();
 
-	/** Aim press shows the throw arc; the release throws at the point under the camera. */
+	/** Aim press pulls the nearest prop to the hand and shows the arc; the release launches it at the point under the camera. */
 	void OnAimStarted();
 	void OnAimReleased();
 	void OnAimCanceled();
 
-	/** Tries the parkour ability. */
+	/** Tries a parkour move: GASP's traversal component on a pawn with GASP locomotion, the parkour ability otherwise. */
 	bool TryParkour();
 
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	double LastMoveInputTime = -1000.0;
 
-	/** The speed the movement component had when play began (the jog), restored when the walk input is released. */
-	float RunSpeed = 0.f;
 	bool bWalking = false;
+	bool bSprintHeld = false;
+	double SlideGetUpEndTime = 0.0;
+
+	void BeginSlideStance();
+	void BeginSlideGetUp();
+	void EndSlideStance();
+	void UpdateSlideStance();
+
+	/** One stance for the glide and one per way of getting up, so motion matching searches only the clips of that phase. */
+	void RefreshSlideStance();
+
+	/** Sets the movement component's ground speed from the walk and sprint inputs (ARMovement::GroundSpeed). */
+	void UpdateGroundSpeed();
+
+	/** True when the movement component runs the GASP gait and rotation rules (set per Blueprint). */
+	bool UsesGaspLocomotion() const;
+	void OnSprintStarted() { ARSprint(true); }
+	void OnSprintCompleted() { ARSprint(false); }
 
 	/** A running character pressed jump with a wall ahead that is still too far for the parkour clip. */
 	bool ShouldBufferParkour() const;
 
 	/** Retries the parkour ability every frame while the buffered press is valid. */
+	void StartParkourBuffer();
 	void ParkourBufferTick();
 	void ClearParkourBuffer();
 
 	FTimerHandle ParkourBufferTimer;
 	double ParkourBufferEnd = 0.0;
+	bool bJumpPressedDuringParkour = false;
+	double ParkourJumpPressTime = 0.0;
+	/** The press came with the body already on top of the obstacle of the running GASP traversal. */
+	bool bJumpPressedOnTop = false;
+	/** A jump pressed on top, or this close (s) to the point where a GASP traversal can be left, becomes a plain jump when no next obstacle is in reach. */
+	static constexpr float JumpAfterParkourSeconds = 0.3f;
 
 	/** Console command `ARCancelAbilities`: cancels every running ability, for testing cancel paths (parkour) without a death. */
 	UFUNCTION(Exec)
@@ -129,10 +229,6 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> FollowCamera;
-
-	/** Lets parkour montages with root motion land exactly on the obstacle (target set by UARGA_Parkour). */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parkour")
-	TObjectPtr<UMotionWarpingComponent> MotionWarping;
 
 	/**
 	 * Bones hidden on the mesh when the game starts (the bone and everything below it). For a mesh with parts built in that the game does
@@ -155,7 +251,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LockOn")
 	TObjectPtr<UARLockOnComponent> LockOn;
 
-	/** Carried decoy bottles, aiming and the arc preview. */
+	/** Pulls a nearby prop to the hand; aiming and the arc preview. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Throw")
 	TObjectPtr<UARThrowComponent> ThrowComponent;
 
@@ -166,6 +262,10 @@ protected:
 	/** Hand targets for the mantle hand IK, read by the post-process anim instance. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parkour")
 	TObjectPtr<UARParkourIKComponent> ParkourIK;
+
+	/** Adapts the plugin's traversal to player gameplay and animation (ADR-16, ADR-22–24). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parkour")
+	TObjectPtr<UARGaspTraversalComponent> GaspTraversal;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;
@@ -185,7 +285,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> LockOnAction;
 
-	/** Toggles crouching. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> CrouchAction;
 
@@ -197,11 +296,23 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> WalkAction;
 
+	/** Held to sprint. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> SprintAction;
+
 	/** Speed while walking (cm/s): the walk row of the movement blend space is made for 300. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float WalkSpeed = 300.f;
 
-	/** How long (s) a jump press made too far from a vaultable wall is kept: the character runs up to it, then the parkour starts. */
+	/** Default speed (cm/s). Equal to the enemies' hunting speed, so only a (loud) sprint outruns them. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
+	float JogSpeed = 450.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
+	float SprintSpeed = 650.f;
+
+	/** How long (s) a jump press made too far from a vaultable wall is kept: the character runs up to it, then the parkour starts.
+	 *  A press made during a move is kept until the move ends, then this long, so obstacles in a row chain. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0"))
 	float ParkourBufferSeconds = 0.6f;
 
@@ -212,6 +323,10 @@ protected:
 	/** Footstep noise radius (cm) at jog speed; between walk and jog it is interpolated by speed. */
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
 	float JogNoiseRadius = 1200.f;
+
+	/** Footstep noise radius (cm) at sprint speed; between jog and sprint it is interpolated by speed. */
+	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
+	float SprintNoiseRadius = 1800.f;
 
 	/** Time between footstep noises while moving (s). */
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0.05"))
@@ -230,6 +345,74 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
 	float LandingMaxNoiseRadius = 1500.f;
 
+	/** Played on landing from at least HardLandingMinHeight (cm); movement input is ignored while it plays. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	TObjectPtr<UAnimMontage> HardLandingMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
+	float HardLandingMinHeight = 200.f;
+
+	/** Without GASP locomotion: root-motion clip (run-in, slide, stop in a crouch) played when the crouch key is pressed in a sprint. Optional: without it the press only crouches. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide")
+	TObjectPtr<UAnimMontage> SlideMontage;
+
+	/** Ground speed (cm/s) from which a sprint slides; between the jog and the sprint speed. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "0"))
+	float SlideMinSpeed = 500.f;
+
+	/** With GASP locomotion: how fast the glide loses speed (cm/s2). */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "1"))
+	float SlideDeceleration = 350.f;
+
+	/** With GASP locomotion: below this ground speed (cm/s) the glide is over and the body gets up; input counts again. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "0"))
+	float SlideGetUpSpeed = 330.f;
+
+	/** With GASP locomotion: how long (s) the slide stance stays while the body gets up, so the get-up clips are not cut. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "0"))
+	float SlideGetUpSeconds = 0.9f;
+
+	/** With GASP locomotion: braking (cm/s2) while getting up without a move input; the stop clips stop this fast. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "1"))
+	float SlideStopDeceleration = 1000.f;
+
+	/** Sit-down and stand-up clips, played when crouching or standing up in place. A movement input cuts them. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch")
+	TObjectPtr<UAnimMontage> CrouchEnterMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch")
+	TObjectPtr<UAnimMontage> CrouchExitMontage;
+
+	/** Played now and then while crouched and still, never the same one twice in a row. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch")
+	TArray<TObjectPtr<UAnimMontage>> CrouchIdleBreakMontages;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchIdleBreakMinSeconds = 8.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchIdleBreakMaxSeconds = 15.f;
+
+	/** Blend out (s) when a movement input or another action cuts a crouch clip. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchAnimCutBlendSeconds = 0.2f;
+
+	/** Camera distance (cm) while aiming. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
+	float AimArmLength = 220.f;
+
+	/** Camera offset (cm) while aiming: Y moves it over the right shoulder. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim")
+	FVector AimSocketOffset = FVector(0.f, 60.f, 15.f);
+
+	/** How fast the camera moves between the follow view and the aim view; 0 switches at once. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
+	float AimCameraInterpSpeed = 10.f;
+
+	/** Time (s) the camera takes to follow the capsule's height change when crouching or standing up. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
+	float CrouchCameraBlendSeconds = 0.35f;
+
 	/** Noise radius (cm) when a vault ends. */
 	UPROPERTY(EditDefaultsOnly, Category = "Noise", meta = (ClampMin = "0"))
 	float VaultNoiseRadius = 400.f;
@@ -241,4 +424,7 @@ protected:
 	/** Player HUD health bar, shown for the local player. Optional. Set in the character's data-only Blueprint. */
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UARHealthBarWidget> HealthBarWidgetClass;
+
+private:
+	EARSlidePhase GetSlidePhase() const;
 };

@@ -116,6 +116,29 @@ struct FARParkourClip
 	float MoveCancelFrom = 0.f;
 
 	/**
+	 * Where the run cycle (walk/run blend space, 0-1) is at MoveCancelFrom, so a move ended early runs on with the foot the clip is on.
+	 * Without it the cycle restarts at 0 and the feet float for about 0.3 s. Negative = start the cycle at 0.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parkour")
+	float ExitLocomotionPhase = -1.f;
+
+	/**
+	 * Exit, played when the move ends on its target with no direction held. The montage cuts the clip in mid-stride so a held direction
+	 * can run on; without one that pose would be blended into the idle while the capsule stands (stepping on the spot). The tail is the
+	 * next part of the same source clip, played from its start. Empty: straight to the stop clip, or no exit when both are empty.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parkour|Exit")
+	TSoftObjectPtr<UAnimMontage> ExitTailMontage;
+
+	/** A stop clip (root motion), played after the tail from ExitStopStart. Empty: the tail alone ends the move (a clip that slows to a stand). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parkour|Exit")
+	TSoftObjectPtr<UAnimMontage> ExitStopMontage;
+
+	/** Time (s) in ExitStopMontage whose pose and root speed are closest to the end of the tail (or of the clip without a tail). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parkour|Exit", meta = (ClampMin = "0"))
+	float ExitStopStart = 0.f;
+
+	/**
 	 * Picks the start time when the move starts instead of using StartPosition: the moment of the approach (from the montage start to
 	 * ApproachEnd) whose remaining root travel fits the distance to the wall and whose root speed fits the character's speed now. Needs
 	 * ApproachEnd. ReferenceDistanceCm stays the distance for StartPosition; the one for the picked time is worked out from it.

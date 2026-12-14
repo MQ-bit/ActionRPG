@@ -5,6 +5,7 @@
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Character/AREnemyCharacter.h"
+#include "Core/ARGameMode.h"
 #include "GenericTeamAgentInterface.h"
 #include "ActionRoguelike.h"
 #include "NavigationSystem.h"
@@ -17,6 +18,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 static TAutoConsoleVariable<int32> CVarAlertDebug(TEXT("ar.Alert.Debug"), 0, TEXT("1: show each enemy's alert state and gauge above its head."));
 
@@ -139,6 +141,7 @@ void AAREnemyAIController::AlertTimerTick()
 
 void AAREnemyAIController::UpdateAlert(float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(AREnemyAI_UpdateAlert);
 	const APawn* ControlledPawn = GetPawn();
 	UBlackboardComponent* BlackboardComp = GetBlackboardComponent();
 	if (!ControlledPawn || !BlackboardComp)
@@ -191,10 +194,28 @@ void AAREnemyAIController::UpdateAlert(float Dt)
 	if (NewState != AlertState)
 	{
 		UE_LOG(LogAR, Verbose, TEXT("[Alert] %s: %s -> %s (gauge %.2f)"), *GetNameSafe(ControlledPawn), ARAlert::StateName(AlertState), ARAlert::StateName(NewState), AlertGauge);
+		if (NewState == ARAlert::EState::Alerted)
+		{
+			if (AARGameMode* GameMode = GetWorld()->GetAuthGameMode<AARGameMode>())
+			{
+				GameMode->NotifySpotted();
+			}
+		}
 		AlertState = NewState;
 		if (const ACharacter* EnemyCharacter = Cast<ACharacter>(ControlledPawn))
 		{
 			EnemyCharacter->GetCharacterMovement()->MaxWalkSpeed = AlertState == ARAlert::EState::Alerted ? AlertedSpeed : CalmSpeed;
+		}
+	}
+
+	// Pushed only on change (gauge in 1% steps) so the widget is not rebuilt every tick.
+	if (AlertState != ShownState || FMath::Abs(AlertGauge - ShownGauge) >= 0.01f)
+	{
+		ShownState = AlertState;
+		ShownGauge = AlertGauge;
+		if (AAREnemyCharacter* Enemy = Cast<AAREnemyCharacter>(GetPawn()))
+		{
+			Enemy->SetAlertDisplay(AlertState, AlertGauge);
 		}
 	}
 
