@@ -365,4 +365,23 @@ namespace ARParkour
 	{
 		return ClipSpeed > 1.f ? FMath::Clamp(EntrySpeed / ClipSpeed, 0.8f, 1.3f) : 1.f;
 	}
+
+	/** How far (cm) a walking capsule slides from Speed with no input: dv/dt = -(Friction * v + Deceleration), Friction with the braking friction factor applied. */
+	inline float BrakingDistance(float Speed, float Friction, float Deceleration)
+	{
+		if (Speed <= 0.f)
+		{
+			return 0.f;
+		}
+		if (Friction <= UE_KINDA_SMALL_NUMBER)
+		{
+			// Nothing brakes: it never stops, so no top is long enough.
+			return Deceleration <= UE_KINDA_SMALL_NUMBER ? MAX_flt : Speed * Speed / (2.f * Deceleration);
+		}
+		if (Deceleration <= UE_KINDA_SMALL_NUMBER)
+		{
+			return Speed / Friction;
+		}
+		return Speed / Friction - Deceleration / (Friction * Friction) * FMath::Loge(1.f + Friction * Speed / Deceleration);
+	}
 }
