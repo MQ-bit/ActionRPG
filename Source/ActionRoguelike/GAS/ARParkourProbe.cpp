@@ -1,0 +1,323 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "GAS/ARParkourProbe.h"
+
+#include "ActionRoguelike.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+
+namespace
+{
+	/** Trace height for the wall in front; anything lower is a step the capsule walks over. */
+	constexpr float KneeHeight = 40.f;
+	/** The top surface is looked for from this height above the feet; taller things are not climbable anyway. */
+	constexpr float TopProbeHeight = ARParkour::MantleMaxHeight + 100.f;
+	constexpr float ClearanceProbeLength = 400.f;
+	/** The top depth is measured this far beyond what the capsule needs at the usual spot, so a clip can move its landing inward (cm). */
+	constexpr float MantleDepthScanExtraCm = 40.f;
+	/** Obstacles deeper than this count as "very thick"; only the vault thickness limit matters. */
+	constexpr float MaxThicknessProbe = 400.f;
+
+	struct FProbeContext
+	{
+		UWorld& World;
+		FCollisionQueryParams Params;
+		float Radius;
+		float HalfHeight;
+		FVector Origin;
+		FVector Forward;
+		float FeetZ;
+
+		FProbeContext(const ACharacter& InCharacter, UWorld& InWorld)
+			: World(InWorld)
+			, Params(SCENE_QUERY_STAT(ARParkourProbe), false, &InCharacter)
+			, Radius(InCharacter.GetCapsuleComponent()->GetScaledCapsuleRadius())
+			, HalfHeight(InCharacter.GetCapsuleComponent()->GetScaledCapsuleHalfHeight())
+			, Origin(InCharacter.GetActorLocation())
+			, Forward(InCharacter.GetActorForwardVector().GetSafeNormal2D())
+			, FeetZ(Origin.Z - HalfHeight)
+		{
+		}
+
+		bool Trace(FHitResult& Hit, const FVector& From, const FVector& To) const
+		{
+			return World.LineTraceSingleByChannel(Hit, From, To, ECC_Visibility, Params);
+		}
+
+		bool TraceDown(FHitResult& Hit, const FVector& At) const
+		{
+			return Trace(Hit, FVector(At.X, At.Y, FeetZ + TopProbeHeight), FVector(At.X, At.Y, FeetZ - 10.f));
+		}
+
+		bool Fits(const FVector& Center) const
+		{
+			return !World.OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight), Params);
+		}
+
+		/** Capsule centre height for standing on a surface point: on a slope the rounded bottom sits higher than on flat ground. */
+		double CenterZOn(const FHitResult& Support) const
+		{
+			return Support.ImpactPoint.Z + HalfHeight - Radius + Radius / FMath::Max(Support.ImpactNormal.Z, 0.7f) + 2.f;
+		}
+	};
+
+	/** A near-vertical surface in front (floors and ramps are not obstacles), and its top, found from above a little inside it. */
+	bool FindWallAndTop(const FProbeContext& Probe, float ReachCm, FHitResult& OutWall, FHitResult& OutTop)
+	{
+		const FVector WallStart(Probe.Origin.X, Probe.Origin.Y, Probe.FeetZ + KneeHeight);
+		if (!Probe.Trace(OutWall, WallStart, WallStart + Probe.Forward * ReachCm) || FMath::Abs(OutWall.ImpactNormal.Z) > 0.5f)
+		{
+			return false;
+		}
+		// Starting inside geometry means it is far too tall; a slab or ceiling above can be hit first, so the top must belong to the wall.
+		const FVector Inside = OutWall.ImpactPoint + Probe.Forward * 5.f;
+		return Probe.TraceDown(OutTop, Inside) && !OutTop.bStartPenetrating && OutTop.GetComponent() == OutWall.GetComponent();
+	}
+
+	/**
+	 * How deep the obstacle is: traced from beyond the far side back to the wall, the first hit is the back face. Anything the trace
+	 * does not resolve to this obstacle counts as very thick, so it is never vaulted. Also finds the vault landing behind it and the
+	 * highest top the capsule has to clear (the near edge, or the back edge when the top rises).
+	 */
+	void MeasureDepth(const FProbeContext& Probe, const FHitResult& Wall, float TopZ, ARParkour::FObstacle& Obstacle, FVector& OutLanding, float& OutClearTopZ)
+	{
+		const FVector& Forward = Probe.Forward;
+		const FVector Inside = Wall.ImpactPoint + Forward * 5.f;
+		const float ProbeZ = TopZ - 5.f;
+		Obstacle.Thickness = MaxThicknessProbe;
+		OutLanding = FVector::ZeroVector;
+		OutClearTopZ = TopZ;
+
+		// Start just past this obstacle's own bounds, so another obstacle close behind it is not taken for part of it.
+		const FBox Bounds = Wall.GetComponent()->Bounds.GetBox();
+		float FarDistance = 0.f;
+		for (int32 Corner = 0; Corner < 8; ++Corner)
+		{
+			const FVector P((Corner & 1) ? Bounds.Max.X : Bounds.Min.X, (Corner & 2) ? Bounds.Max.Y : Bounds.Min.Y, (Corner & 4) ? Bounds.Max.Z : Bounds.Min.Z);
+			FarDistance = FMath::Max(FarDistance, FVector::DotProduct(P - Inside, Forward));
+		}
+		FarDistance += 5.f;
+
+		const FVector Far = Inside + Forward * FarDistance;
+		FHitResult Back;
+		const bool bBackFace = FarDistance <= MaxThicknessProbe
+			&& Probe.Trace(Back, FVector(Far.X, Far.Y, ProbeZ), FVector(Inside.X, Inside.Y, ProbeZ))
+			&& !Back.bStartPenetrating && Back.GetComponent() == Wall.GetComponent()
+			// A sloped top can intercept the trace before it reaches the back face.
+			&& FMath::Abs(Back.ImpactNormal.Z) <= 0.5f && FVector::DotProduct(Back.ImpactNormal, Forward) > 0.f;
+		if (!bBackFace)
+		{
+			return;
+		}
+		Obstacle.Thickness = FVector::DotProduct(Back.ImpactPoint - Wall.ImpactPoint, Forward);
+
+		FHitResult EdgeTop;
+		if (Probe.TraceDown(EdgeTop, Back.ImpactPoint - Forward * 5.f) && EdgeTop.GetComponent() == Wall.GetComponent())
+		{
+			OutClearTopZ = FMath::Max(TopZ, EdgeTop.ImpactPoint.Z);
+		}
+
+		// The vault landing: walkable floor where the capsule actually ends up, one radius behind the back face.
+		const FVector Spot = Back.ImpactPoint + Forward * (Probe.Radius + 5.f);
+		const auto TraceFloor = [&Probe, TopZ](FHitResult& Hit, const FVector& At)
+		{
+			return Probe.Trace(Hit, FVector(At.X, At.Y, TopZ + 20.f), FVector(At.X, At.Y, Probe.FeetZ - 100.f));
+		};
+		FHitResult Support;
+		Obstacle.bLandingBehind = TraceFloor(Support, Spot) && Support.ImpactNormal.Z >= 0.7f;
+		if (Obstacle.bLandingBehind)
+		{
+			// The capsule is wider than the point checked: floor a little to both sides and ahead, at about the same height, or it ends on an edge.
+			const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward);
+			const FVector Around[] = {Side * Probe.Radius * 0.7f, -Side * Probe.Radius * 0.7f, Forward * Probe.Radius * 0.7f};
+			for (const FVector& Offset : Around)
+			{
+				FHitResult Foot;
+				if (!TraceFloor(Foot, Spot + Offset) || Foot.ImpactNormal.Z < 0.7f
+					|| FMath::Abs(Foot.ImpactPoint.Z - Support.ImpactPoint.Z) > 20.f)
+				{
+					Obstacle.bLandingBehind = false;
+					break;
+				}
+			}
+		}
+		if (Obstacle.bLandingBehind)
+		{
+			OutLanding = FVector(Spot.X, Spot.Y, Probe.CenterZOn(Support));
+		}
+	}
+
+	/** Where a mantle puts the capsule on the top; false when the top is too shallow, too narrow or has no support there. */
+	bool FindMantleTarget(const FProbeContext& Probe, const FHitResult& Wall, float TopZ, FVector& OutTarget, float& OutTopDepth)
+	{
+		const FVector& Forward = Probe.Forward;
+		const float Radius = Probe.Radius;
+		// How deep the top is, walked in 2.5 cm steps from the front edge until it ends (another component, a wall, or a step of more than 6 cm). Only as far
+		// as the capsule needs: the centre goes Radius + 10 cm in, and the far edge should still be a radius away from it.
+		const float FullInset = Radius + 10.f;
+		float TopDepth = 0.f;
+		float LastZ = TopZ;
+		for (float Step = 2.5f; Step <= FullInset + Radius + MantleDepthScanExtraCm; Step += 2.5f)
+		{
+			FHitResult Sample;
+			if (!Probe.TraceDown(Sample, Wall.ImpactPoint + Forward * Step) || Sample.GetComponent() != Wall.GetComponent()
+				|| Sample.ImpactNormal.Z < 0.7f || FMath::Abs(Sample.ImpactPoint.Z - LastZ) > 6.f)
+			{
+				break;
+			}
+			LastZ = Sample.ImpactPoint.Z;
+			// The edge lies somewhere between this sample and the next: count half a step.
+			TopDepth = Step + 1.25f;
+		}
+		// A top the capsule does not fit on hangs over the far edge (a foot in the air): stand in the middle of it, or do not climb at all.
+		if (TopDepth < ARParkour::MantleMinTopDepthRadii * Radius)
+		{
+			return false;
+		}
+		const float Inset = TopDepth >= FullInset + Radius ? FullInset : TopDepth * 0.5f;
+
+		// The capsule centre must stand on this obstacle: a narrow pillar or the far side of a slope has no support here.
+		const FVector Spot = Wall.ImpactPoint + Forward * Inset;
+		FHitResult Support;
+		if (!Probe.TraceDown(Support, Spot) || Support.GetComponent() != Wall.GetComponent() || Support.ImpactNormal.Z < 0.7f
+			|| Support.ImpactPoint.Z - Probe.FeetZ > ARParkour::MantleMaxHeight + 50.f)
+		{
+			return false;
+		}
+		// And as wide as the capsule needs: top to both sides of the spot (a narrow beam or a corner has the capsule hanging over its side).
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward);
+		for (const float Sign : {-1.f, 1.f})
+		{
+			FHitResult Beside;
+			if (!Probe.TraceDown(Beside, Spot + Side * (Sign * Radius * ARParkour::MantleSideSupportRadii)) || Beside.GetComponent() != Wall.GetComponent()
+				|| Beside.ImpactNormal.Z < 0.7f || FMath::Abs(Beside.ImpactPoint.Z - Support.ImpactPoint.Z) > 6.f)
+			{
+				return false;
+			}
+		}
+		OutTarget = FVector(Spot.X, Spot.Y, Probe.CenterZOn(Support));
+		OutTopDepth = TopDepth;
+		return true;
+	}
+}
+
+bool ARParkourProbe::Probe(const ACharacter& Character, float BaseReachCm, float LookAheadSeconds, FARParkourProbeResult& Out)
+{
+	const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
+	UWorld* World = Character.GetWorld();
+	if (!Movement || !World || !Movement->IsMovingOnGround())
+	{
+		return false;
+	}
+	const FProbeContext Ctx(Character, *World);
+	FHitResult Wall;
+	FHitResult Top;
+	const float ReachCm = BaseReachCm + Character.GetVelocity().Size2D() * LookAheadSeconds;
+	if (!FindWallAndTop(Ctx, ReachCm, Wall, Top))
+	{
+		return false;
+	}
+	const float TopZ = Top.ImpactPoint.Z;
+
+	ARParkour::FObstacle Obstacle;
+	Obstacle.Height = TopZ - Ctx.FeetZ;
+	Obstacle.SurfaceSlopeDegrees = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Top.ImpactNormal.Z, -1.f, 1.f)));
+	FHitResult Ceiling;
+	const FVector TopPoint = Top.ImpactPoint + FVector(0.f, 0.f, 2.f);
+	Obstacle.ClearanceAbove = Ctx.Trace(Ceiling, TopPoint, TopPoint + FVector(0.f, 0.f, ClearanceProbeLength)) ? Ceiling.Distance : ClearanceProbeLength;
+	FVector Landing;
+	float ClearTopZ;
+	MeasureDepth(Ctx, Wall, TopZ, Obstacle, Landing, ClearTopZ);
+
+	const ARParkour::EMove Move = ARParkour::Classify(Obstacle);
+	UE_LOG(LogAR, Verbose, TEXT("[Parkour] %s: height %.0f thickness %.0f clearance %.0f slope %.0f landing %d -> %d"),
+		*GetNameSafe(&Character), Obstacle.Height, Obstacle.Thickness, Obstacle.ClearanceAbove, Obstacle.SurfaceSlopeDegrees,
+		Obstacle.bLandingBehind ? 1 : 0, (int32)Move);
+
+	FVector Target;
+	float ApexZ;
+	float TopDepth = 0.f;
+	if (Move == ARParkour::EMove::Vault)
+	{
+		Target = Landing;
+		ApexZ = ClearTopZ + Ctx.HalfHeight + 5.f;
+	}
+	else if (Move == ARParkour::EMove::Mantle && FindMantleTarget(Ctx, Wall, TopZ, Target, TopDepth))
+	{
+		// A top that falls away from the player is crossed at the near edge's height, not the destination's.
+		ApexZ = FMath::Max(Target.Z, TopZ + Ctx.HalfHeight + 5.f);
+	}
+	else
+	{
+		return false;
+	}
+	if (!Ctx.Fits(Target))
+	{
+		return false;
+	}
+
+	Out.Move = Move;
+	Out.Target = Target;
+	Out.ApexZ = ApexZ;
+	Out.Height = Obstacle.Height;
+	Out.HalfHeight = Ctx.HalfHeight;
+	Out.Obstacle = Wall.GetActor();
+	Out.FrontEdgePoint = FVector(Wall.ImpactPoint.X, Wall.ImpactPoint.Y, TopZ);
+	Out.Inward = Ctx.Forward;
+	Out.ObstacleComponent = Wall.GetComponent();
+	Out.Facing = FRotator(0.f, (-Wall.ImpactNormal).Rotation().Yaw, 0.f);
+	Out.WallDistance = static_cast<float>(FVector::DotProduct(Wall.ImpactPoint - Ctx.Origin, Ctx.Forward));
+	Out.TopDepth = TopDepth;
+	return true;
+}
+
+bool ARParkourProbe::CapsuleBlockedAt(const ACharacter& Character, const FVector& Location, float Inset)
+{
+	UWorld* World = Character.GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	const UCapsuleComponent* Capsule = Character.GetCapsuleComponent();
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARParkourSafe), false, &Character);
+	return World->OverlapBlockingTestByChannel(Location, FQuat::Identity, ECC_Pawn,
+		FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius() - Inset, Capsule->GetScaledCapsuleHalfHeight() - Inset), Params);
+}
+
+bool ARParkourProbe::ExitPathClear(const ACharacter& Character, const FVector& Start, const FVector& Forward, float DistanceCm)
+{
+	const UCapsuleComponent* Capsule = Character.GetCapsuleComponent();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const float StepHeight = Character.GetCharacterMovement()->MaxStepHeight;
+	const FVector Way = Forward.GetSafeNormal2D() * (DistanceCm + Radius);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARParkourExit), false, &Character);
+	// The bottom of the swept capsule is a step above the feet: the floor and what the capsule walks over are not walls.
+	const FVector Lift(0.f, 0.f, StepHeight * 0.5f);
+	if (Character.GetWorld()->SweepTestByChannel(Start + Lift, Start + Way + Lift, FQuat::Identity, ECC_Pawn,
+		FCollisionShape::MakeCapsule(Radius, HalfHeight - StepHeight * 0.5f), Params))
+	{
+		return false;
+	}
+	for (const float Fraction : { 0.5f, 1.f })
+	{
+		const FVector Point = Start + Way * Fraction;
+		FHitResult Floor;
+		if (!Character.GetWorld()->LineTraceSingleByChannel(Floor, Point, Point - FVector(0.f, 0.f, HalfHeight + StepHeight), ECC_Visibility, Params))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool ARParkourProbe::FloorUnder(const ACharacter& Character, float HalfHeight, const FVector& Center, FHitResult& OutSupport)
+{
+	const FVector Up(0.f, 0.f, HalfHeight);
+	return Character.GetWorld()->LineTraceSingleByChannel(OutSupport, Center + Up, Center - Up - FVector(0.f, 0.f, 20.f), ECC_Visibility,
+			FCollisionQueryParams(SCENE_QUERY_STAT(ARParkourFloorUnder), false, &Character))
+		&& OutSupport.ImpactNormal.Z >= 0.7f && FMath::Abs(OutSupport.ImpactPoint.Z + HalfHeight - Center.Z) <= 12.f;
+}

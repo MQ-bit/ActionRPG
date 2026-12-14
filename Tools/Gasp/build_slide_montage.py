@@ -75,6 +75,8 @@ try:
         m = at.create_asset("AM_Slide", D, u.AnimMontage, fac)
     # Python cannot set where a segment starts in the montage: the pieces are laid out in C++.
     made = u.ARAnimAssetLibrary.set_montage_segments(m, [into, out], [INTO_START, to], [ti, OUT_END])
+    if not made:
+        raise RuntimeError("set_montage_segments failed: AM_Slide not saved")
     length = (ti - INTO_START) + (OUT_END - to)
     if ref:
         tracks = m.get_editor_property("slot_anim_tracks")

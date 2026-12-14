@@ -1,0 +1,230 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Character/ARGaspTraversalComponent.h"
+
+#include "AbilitySystemComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Character/ARParkourIKComponent.h"
+#include "Character/ARPlayerCharacter.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "GAS/ARGameplayTags.h"
+#include "MotionWarpingComponent.h"
+#include "RootMotionModifier.h"
+#include "RootMotionModifier_SkewWarp.h"
+
+namespace
+{
+	using ARTraversalClip::FrontLedgeName;
+
+	// A FrontLedge warp that would have to take the root this far (cm) below the floor is stopped by it.
+	constexpr float FloorBlockedMinCm = 2.f;
+	// A ledge this much (cm) higher than the clip's own gets the body lifted before the hands reach it.
+	constexpr float ReachHigherMinCm = 20.f;
+	// The hand IK blends in and out over this long around each hand's time on the ledge (s).
+	constexpr float HandContactRampSeconds = 0.1f;
+	// A move that ends this much (cm) above its start counts as a mantle for the noise radius.
+	constexpr float MantleMinRiseCm = 30.f;
+}
+
+UARGaspTraversalComponent::UARGaspTraversalComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+AARPlayerCharacter* UARGaspTraversalComponent::GetPlayer() const
+{
+	return CastChecked<AARPlayerCharacter>(GetOwner());
+}
+
+UAnimInstance* UARGaspTraversalComponent::GetAnimInstance() const
+{
+	return GetPlayer()->GetMesh()->GetAnimInstance();
+}
+
+double UARGaspTraversalComponent::FloorZ() const
+{
+	const AARPlayerCharacter* Player = GetPlayer();
+	return Player->GetActorLocation().Z - Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+}
+
+void UARGaspTraversalComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	Warping = GetOwner()->FindComponentByClass<UMotionWarpingComponent>();
+	ParkourIK = GetOwner()->FindComponentByClass<UARParkourIKComponent>();
+	if (Warping)
+	{
+		Warping->OnPreUpdate.AddDynamic(this, &UARGaspTraversalComponent::AddPendingReachWarp);
+	}
+}
+
+void UARGaspTraversalComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (Warping)
+	{
+		Warping->OnPreUpdate.RemoveDynamic(this, &UARGaspTraversalComponent::AddPendingReachWarp);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void UARGaspTraversalComponent::SyncState()
+{
+	AARPlayerCharacter* Player = GetPlayer();
+	UAbilitySystemComponent* ASC = Player->GetAbilitySystemComponent();
+	const bool bTraversing = Player->IsDoingTraversal();
+	// Before BeginPlay nothing traverses, so the early return covers the references found there.
+	if (bTraversing == bTagged || !Warping || !ParkourIK || !ASC)
+	{
+		return;
+	}
+	// GASP replays the montage on the start frame, interrupting the first play without ending traversal (ADR-23).
+	if (!bTraversing && GFrameCounter == StartFrame)
+	{
+		return;
+	}
+	bTagged = bTraversing;
+	if (bTraversing)
+	{
+		StartFrame = GFrameCounter;
+		StartZ = Player->GetActorLocation().Z;
+		const FMotionWarpingTarget* FrontLedge = Warping->FindWarpTarget(FrontLedgeName);
+		LedgeZ = FrontLedge ? FrontLedge->GetLocation().Z : TNumericLimits<double>::Max();
+		ASC->AddLooseGameplayTag(TAG_State_Parkouring.GetTag());
+		if (UAnimMontage* Montage = Player->GetCurrentMontage())
+		{
+			const FARTraversalClip& Clip = GetClip(Montage);
+			// IK and both warps need the original ledge before the missing-bone offset moves the target.
+			BeginIK(Montage, Clip);
+			WarpReachOntoLedge(Montage, Clip);
+			WarpRiseOntoLedge(Montage, Clip);
+			ARTraversalClip::OffsetWarpTargetsForMissingBones(*Player, *Warping, *Montage);
+		}
+		return;
+	}
+	ParkourIK->End();
+	ASC->RemoveLooseGameplayTag(TAG_State_Parkouring.GetTag());
+	Player->ReportParkourNoise(Player->GetActorLocation().Z > StartZ + MantleMinRiseCm);
+}
+
+const FARTraversalClip& UARGaspTraversalComponent::GetClip(UAnimMontage* Montage)
+{
+	if (const FARTraversalClip* Found = Clips.Find(Montage))
+	{
+		return *Found;
+	}
+	return Clips.Add(Montage, ARTraversalClip::Read(*GetPlayer(), *Montage));
+}
+
+void UARGaspTraversalComponent::WarpRiseOntoLedge(UAnimMontage* Montage, const FARTraversalClip& Clip)
+{
+	const FMotionWarpingTarget* FrontLedge = Warping->FindWarpTarget(FrontLedgeName);
+	if (!FrontLedge || Clip.RiseEnd <= Clip.WarpEnd)
+	{
+		return;
+	}
+	const double RootAtWarpEnd = FrontLedge->GetLocation().Z - Clip.LedgeAboveRootAtWarpEnd;
+	if (RootAtWarpEnd > FloorZ() - FloorBlockedMinCm)
+	{
+		return;
+	}
+	// The attach bone stays on the ledge point all through these clips, so the same target is right at the end of the rise too.
+	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(Warping, Montage, Clip.WarpEnd, Clip.RiseEnd, FrontLedgeName,
+		EWarpPointAnimProvider::Bone, FTransform::Identity, Clip.WarpBone, true, false, false);
+}
+
+void UARGaspTraversalComponent::WarpReachOntoLedge(UAnimMontage* Montage, const FARTraversalClip& Clip)
+{
+	PendingReachMontage = nullptr;
+	const FMotionWarpingTarget* FrontLedge = Warping->FindWarpTarget(FrontLedgeName);
+	const UAnimInstance* Anim = GetAnimInstance();
+	if (!FrontLedge || !Anim || Clip.LedgeAboveRoot.IsEmpty())
+	{
+		return;
+	}
+	const float Now = Anim->Montage_GetPosition(Montage);
+	const int32 Frame = FMath::Clamp(FMath::RoundToInt32(Now / ARTraversalClip::SampleSeconds), 0, Clip.LedgeAboveRoot.Num() - 1);
+	const double Higher = FrontLedge->GetLocation().Z - FloorZ() - Clip.LedgeAboveRoot[Frame];
+	if (Clip.ReachTime <= Now || Higher < ReachHigherMinCm)
+	{
+		return;
+	}
+	PendingReachMontage = Montage;
+	PendingReachEnd = Clip.ReachTime;
+	PendingReachBone = Clip.WarpBone;
+}
+
+void UARGaspTraversalComponent::AddPendingReachWarp(UMotionWarpingComponent* WarpingComponent)
+{
+	UAnimMontage* Montage = PendingReachMontage.Get();
+	if (!Montage)
+	{
+		return;
+	}
+	const UAnimInstance* Anim = GetAnimInstance();
+	const float Now = Anim ? Anim->Montage_GetPosition(Montage) : PendingReachEnd;
+	if (!Anim || !Anim->Montage_IsPlaying(Montage) || Now >= PendingReachEnd)
+	{
+		PendingReachMontage = nullptr;
+		return;
+	}
+	const bool bLedgeWarp = WarpingComponent->GetModifiers().ContainsByPredicate([Montage](const URootMotionModifier* Modifier)
+	{
+		const URootMotionModifier_Warp* Warp = Cast<URootMotionModifier_Warp>(Modifier);
+		return Warp && Warp->Animation == Montage && Warp->WarpTargetName == FrontLedgeName;
+	});
+	if (!bLedgeWarp)
+	{
+		return;
+	}
+	PendingReachMontage = nullptr;
+	// The attach bone stays on the ledge point all through these clips, so reaching the target at the hand's contact puts the body where the clip has it then.
+	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(WarpingComponent, Montage, Now, PendingReachEnd, FrontLedgeName,
+		EWarpPointAnimProvider::Bone, FTransform::Identity, PendingReachBone, true, false, false);
+}
+
+void UARGaspTraversalComponent::BeginIK(UAnimMontage* Montage, const FARTraversalClip& Clip)
+{
+	const FMotionWarpingTarget* FrontLedge = Warping->FindWarpTarget(FrontLedgeName);
+	if (!FrontLedge)
+	{
+		return;
+	}
+	// The traversal component keeps the obstacle it found to itself: it is traced again, just inside the front edge.
+	const FTransform LedgeTarget = FrontLedge->GetTargetTrasform();
+	const FVector Inward = LedgeTarget.GetUnitAxis(EAxis::X);
+	const FVector OnTop = LedgeTarget.GetLocation() + Inward * 5.f;
+	FHitResult Hit;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(TraversalLedge), false, GetOwner());
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, OnTop + FVector(0.f, 0.f, 30.f), OnTop - FVector(0.f, 0.f, 30.f), ECC_Visibility, Params))
+	{
+		return;
+	}
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		if (Clip.HasHandContact(Side))
+		{
+			ParkourIK->SetHand(Side, LedgeTarget.TransformPosition(Clip.HandOffset[Side]), Clip.HandStart[Side], Clip.HandEnd[Side]);
+		}
+	}
+	ParkourIK->SetLedge(Hit.GetComponent(), Inward);
+	// GASP clips already plant the feet on the wall, so extra pull drives the thighs into it (ADR-22).
+	ParkourIK->SetPullFeetToWall(false);
+	ParkourIK->Begin(Montage, HandContactRampSeconds);
+}
+
+bool UARGaspTraversalComponent::LeaveEarly()
+{
+	AARPlayerCharacter* Player = GetPlayer();
+	UAnimInstance* Anim = GetAnimInstance();
+	UAnimMontage* Montage = Player->GetCurrentMontage();
+	if (!Player->IsDoingTraversal() || !Anim || !Montage || !ARTraversalClip::InBlendOutWindow(*Montage, Anim->Montage_GetPosition(Montage)))
+	{
+		return false;
+	}
+	// An interrupted montage is what makes the traversal component hand the character back.
+	Anim->Montage_StopWithBlendSettings(FMontageBlendSettings(0.2f), Montage);
+	return true;
+}

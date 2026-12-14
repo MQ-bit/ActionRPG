@@ -129,12 +129,15 @@ bool UARAnimAssetLibrary::AddOutputInertialization(UAnimBlueprint* AnimBlueprint
 	}
 	Graph->Modify();
 	UAnimGraphNode_Inertialization* Node = PlaceNode<UAnimGraphNode_Inertialization>(Graph, OutputPin->GetOwningNode(), -250, 0);
-	OutputPin->BreakLinkTo(Source);
 	UEdGraphPin* Input = Node->FindPin(TEXT("Source"), EGPD_Input);
-	if (!Input || !Link(Node, TEXT("Pose"), OutputPin->GetOwningNode(), TEXT("Result")))
+	UEdGraphPin* Output = Node->FindPin(TEXT("Pose"), EGPD_Output);
+	if (!Input || !Output)
 	{
+		Graph->RemoveNode(Node);
 		return false;
 	}
+	OutputPin->BreakLinkTo(Source);
+	Output->MakeLinkTo(OutputPin);
 	Source->MakeLinkTo(Input);
 	return Compile(AnimBlueprint);
 #else
@@ -190,16 +193,21 @@ bool UARAnimAssetLibrary::AddLayeredSlot(UAnimBlueprint* AnimBlueprint, const UA
 	UAnimGraphNode_LayeredBoneBlend* Blend = PlaceNode<UAnimGraphNode_LayeredBoneBlend>(Graph, Near, -300, 0,
 		[ReferenceBlend](UAnimGraphNode_LayeredBoneBlend& New) { New.Node = ReferenceBlend->Node; });
 
-	Target->BreakLinkTo(Source);
 	UEdGraphPin* SaveInput = Save->FindPin(TEXT("Pose"), EGPD_Input);
-	if (!SaveInput
+	UEdGraphPin* BlendOutput = Blend->FindPin(TEXT("Pose"), EGPD_Output);
+	if (!SaveInput || !BlendOutput
 		|| !Link(Base, TEXT("Pose"), Blend, TEXT("BasePose"))
 		|| !Link(Layer, TEXT("Pose"), Slot, TEXT("Source"))
-		|| !Link(Slot, TEXT("Pose"), Blend, TEXT("BlendPoses_0"))
-		|| !Link(Blend, TEXT("Pose"), Near, *Target->PinName.ToString()))
+		|| !Link(Slot, TEXT("Pose"), Blend, TEXT("BlendPoses_0")))
 	{
+		for (UEdGraphNode* Node : TArray<UEdGraphNode*>{Save, Base, Layer, Slot, Blend})
+		{
+			Graph->RemoveNode(Node);
+		}
 		return false;
 	}
+	Target->BreakLinkTo(Source);
+	BlendOutput->MakeLinkTo(Target);
 	Source->MakeLinkTo(SaveInput);
 	return Compile(AnimBlueprint);
 #else
@@ -303,15 +311,18 @@ bool UARAnimAssetLibrary::SetMontageSegments(UAnimMontage* Montage, const TArray
 	{
 		return false;
 	}
-	Montage->Modify();
-	FAnimTrack& Track = Montage->SlotAnimTracks[0].AnimTrack;
-	Track.AnimSegments.Reset();
 	for (int32 Index = 0; Index < Animations.Num(); ++Index)
 	{
 		if (!Animations[Index] || EndTimes[Index] <= StartTimes[Index])
 		{
 			return false;
 		}
+	}
+	Montage->Modify();
+	FAnimTrack& Track = Montage->SlotAnimTracks[0].AnimTrack;
+	Track.AnimSegments.Reset();
+	for (int32 Index = 0; Index < Animations.Num(); ++Index)
+	{
 		FAnimSegment Segment;
 		Segment.SetAnimReference(Animations[Index]);
 		Segment.StartPos = Track.GetLength();

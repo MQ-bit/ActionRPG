@@ -1,5 +1,5 @@
 # Makes the player's own copy of GASP's traversal chooser table and turns the bigger "V2" hurdles off in it: walls up to 60 cm deep
-# get the plain hurdles that the plugin keeps for walls up to 25 cm (Docs/features/parkour/decisions.md, ADR-16). Standing hurdles
+# get the plain hurdles that the plugin keeps for walls up to 25 cm (Docs/features/parkour/decisions.md, ADR-18). Standing hurdles
 # stay: they exist as V2 only. It also lets a run take the climb montage from 148 cm instead of 150 (ADR-20). Safe to run again.
 # Needs ARAnimAssetLibrary (build first); run headless with the editor closed.
 import unreal as u
