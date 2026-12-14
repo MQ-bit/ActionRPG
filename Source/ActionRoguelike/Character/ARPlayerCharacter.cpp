@@ -860,7 +860,10 @@ void AARPlayerCharacter::OnJumpInput()
 	// A running character that pressed early keeps running: the press waits until it is at the distance the clip needs.
 	if (ParkourBufferSeconds > 0.f && ShouldBufferParkour())
 	{
-		ParkourBufferEnd = GetWorld()->GetTimeSeconds() + ParkourBufferSeconds;
+		// This press replaces one left over from a move, so it is judged as a running press.
+		bJumpPressedDuringParkour = false;
+		ParkourJumpPressTime = GetWorld()->GetTimeSeconds();
+		ParkourBufferEnd = ParkourJumpPressTime + ParkourBufferSeconds;
 		StartParkourBuffer();
 		return;
 	}
@@ -927,8 +930,11 @@ void AARPlayerCharacter::ParkourBufferTick()
 	}
 	else if (!ShouldBufferParkour())
 	{
+		// Read before ClearParkourBuffer resets bJumpPressedDuringParkour.
+		const bool bLostPressJumps = ARParkour::JumpsAfterLostBuffer(bJumpPressedDuringParkour, Now - ParkourJumpPressTime,
+			GetCharacterMovement()->IsMovingOnGround() && !bIsCrouched && !IsSliding());
 		ClearParkourBuffer();
-		if (bJumpWanted)
+		if (bJumpWanted || bLostPressJumps)
 		{
 			Jump();
 		}
