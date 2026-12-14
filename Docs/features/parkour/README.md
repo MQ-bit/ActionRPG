@@ -12,7 +12,7 @@
 - 동작 중에는 `State.Parkouring`을 붙이고 끝날 때 소음을 낸다. 어빌리티의 접근 대기와 끝 처리는 쓰지 않는다.
 - `SK_Survival_Character`와 스켈레톤의 `attach` 본이 워프 기준이다(ADR-17).
 - 동작 중에는 원래 폰의 보정(`UARParkourIKComponent`, `ABP_ParkourIK`)이 발과 몸을 장애물 밖에 둔다(ADR-20). 발을 벽에 붙이는 보정은 끈다(ADR-22).
-- 손은 클립에서 손이 난간에 닿아 있는 구간과 자리를 몽타주마다 한 번 읽어(`ReadTraversalClip`) 그 구간에 난간 위로 옮긴다. 0.05초보다 짧게 스치는 손은 두지 않는다(ADR-22).
+- 손은 클립에서 손이 난간에 닿아 있는 구간과 자리를 몽타주마다 한 번 읽어(`ARTraversalClip::Read`) 그 구간에 난간 위로 옮긴다. 0.05초보다 짧게 스치는 손은 두지 않는다(ADR-22).
 - 클립보다 낮은 난간에서 바닥 때문에 몸이 내려가지 못한 워프는 오르는 구간에서 마저 맞춘다(ADR-23). 클립보다 20 cm 이상 높은 난간은 손이 닿기 전에 몸을 올린다(ADR-24).
 - 플레이어용 표 `CHT_Traversal_Player`는 걷기·달리기에 기본 넘기를 쓴다. 서서 넘기는 `V2`다(ADR-18). 달리기는 148 cm부터 높은 오르기 클립을 쓴다(ADR-20).
 - 방향키 없이 달려 오르면 윗면을 약 115 cm 쓴다. 깊이 70 cm면 반대편으로 내려선다.
@@ -91,14 +91,17 @@
 
 반대편은 앞 바닥보다 48 cm 아래까지 캡슐이 들어갈 빈 바닥이 필요하다. 내려설 수 없고 제동할 자리도 없으면 달리기는 착지점 워핑과 정지 클립, 걷기는 가능하면 서서 오르기를 쓴다.
 
-### 구조
+## 구조
 | 파일 | 역할 |
 |---|---|
 | `Core/ARParkour.h` | 판정, 클립과 시작점 선택, 손 가중치, 발 들어올림 |
-| `GAS/ARGA_Parkour` | 탐지, 재생, 워프 타깃 등록, 종료 정리 |
+| `GAS/ARGA_Parkour` | 클립 재생, 워프 타깃 등록, 종료 정리 |
+| `GAS/ARParkourProbe` | 탐지: 앞의 벽, 윗면, 두께, 착지·올라설 자리를 트레이스로 찾는다 |
 | `GAS/ARParkourClip.h` | `FARParkourClip`에 몽타주, 높이, 변형, 워프·손 IK 구간 저장 |
 | `GAS/ARAbilityTask_ParkourMove` | 몽타주가 없을 때 보간 이동 |
-| `Character/ARParkourIKComponent` | 손·발 IK 타깃과 가중치 |
+| `Character/ARGaspTraversalComponent` | GASP 폰: 동작 상태 태그, 난간 높이 워프, 손 IK 시작, 점프로 일찍 끝내기 |
+| `Animation/ARTraversalClip` | GASP 몽타주의 손 접촉 구간과 난간 높이 분석, 누락된 본의 워프 목표 보정, 조기 종료 구간 판정 |
+| `Character/ARParkourIKComponent` | 두 폰의 손·발·몸 IK 보정에 필요한 목표와 가중치 관리 |
 | `Animation/ARParkourIKAnimInstance` | 후처리 애님 블루프린트에서 Control Rig로 값 전달 |
 
 공개 레포에는 `AM_Parkour_*`(Inertialization), `ABP_ParkourIK`, `CR_Parkour_HandIK`, `L_Parkour`가 없다.

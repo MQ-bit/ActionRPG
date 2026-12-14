@@ -12,12 +12,13 @@ class UInputAction;
 class UInputMappingContext;
 class UAnimInstance;
 class UAnimMontage;
-class UMotionWarpingComponent;
+class UARGaspTraversalComponent;
 class UARParkourIKComponent;
 class UARLockOnComponent;
 class UARHealthBarWidget;
 class UARThrowComponent;
 class UARGA_Throw;
+enum class EARSlidePhase : uint8;
 struct FInputActionValue;
 struct FGameplayTag;
 
@@ -63,9 +64,9 @@ public:
 	void ARCrouch();
 
 	/**
-	 * Sliding: move, jump, attack, crouch and sprint presses wait for its end. With GASP locomotion the body glides on the speed it
-	 * had, in a slide stance that motion matching animates, and this is true until it starts to get up; without GASP locomotion the
-	 * slide clip moves the body by root motion.
+	 * Sliding: move input is ignored and jump, attack and crouch presses are dropped; a sprint press is only remembered. With GASP
+	 * locomotion the body glides on the speed it had, in a slide stance that motion matching animates, and this is true until it
+	 * starts to get up; without GASP locomotion the slide clip moves the body by root motion.
 	 */
 	bool IsSliding() const;
 
@@ -88,6 +89,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnDeath() override;
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 	virtual void Landed(const FHitResult& Hit) override;
@@ -100,7 +102,7 @@ protected:
 	/** Stops a crouch transition or idle break (blending out), e.g. when the player moves. */
 	void StopCrouchAnimations();
 
-	/** Plays an idle break after a random 8-15 s of crouched stillness. */
+	/** Plays an idle break after a random CrouchIdleBreakMinSeconds..MaxSeconds of crouched stillness. */
 	void CrouchIdleTick();
 	FTimerHandle CrouchIdleTimer;
 	double CrouchStillSince = 0.0;
@@ -156,10 +158,9 @@ protected:
 	/** Forwards the attack input to the ASC by tag; the ability itself lives in UARGA_BasicAttack. */
 	void OnAttackInput();
 
-	/** Press: parkour if an obstacle is in reach, else a jump. Release stops the jump. Ignored while attacking or vaulting. */
+	/** Press: parkour if an obstacle is in reach, else a jump. Release stops the jump. Ignored while attacking or sliding; during a parkour move it is buffered. */
 	void OnJumpInput();
 
-	/** Toggles the lock-on. */
 	void OnLockOnInput();
 
 	/** Aim press pulls the nearest prop to the hand and shows the arc; the release launches it at the point under the camera. */
@@ -170,59 +171,11 @@ protected:
 	/** Tries a parkour move: GASP's traversal component on a pawn with GASP locomotion, the parkour ability otherwise. */
 	bool TryParkour();
 
-	/** Keeps State.Parkouring on the ability system while the traversal component runs a move, and reports the move's noise at its end. */
-	void SyncTraversalState();
-public:
-	/** What a GASP traversal montage does relative to its FrontLedge warp point (montage times; End <= Start: never). */
-	struct FTraversalClip
-	{
-		/** When each hand is on the ledge, and where relative to the warp point. */
-		float HandStart[2] = {0.f, 0.f};
-		float HandEnd[2] = {0.f, 0.f};
-		FVector HandOffset[2] = {FVector::ZeroVector, FVector::ZeroVector};
-		/** The FrontLedge warp window's end, its warp point bone, and how high the ledge is above the root there (cm). */
-		float WarpEnd = 0.f;
-		FName WarpBone;
-		float LedgeAboveRootAtWarpEnd = 0.f;
-		/** When the root has finished rising onto the ledge. */
-		float RiseEnd = 0.f;
-		/** When the first hand reaches the ledge (0: never), and how high the ledge is above the root through the clip (cm, one per ClipSampleSeconds). */
-		float ReachTime = 0.f;
-		TArray<float> LedgeAboveRoot;
-	};
-
-protected:
-	/** Read once per montage: the pose is sampled through the whole clip. */
-	const FTraversalClip& GetTraversalClip(UAnimMontage* Montage);
-	TMap<TObjectKey<UAnimMontage>, FTraversalClip> TraversalClips;
-	/** Gives the obstacle of the traversal move to the parkour IK (feet and body stay out of it) and the hands' places on the ledge. */
-	void BeginTraversalIK(UAnimMontage* Montage, const FTraversalClip& Clip);
-	/** Lands a climb made for a higher ledge on this one when the floor stops its FrontLedge warp from lowering the body (ADR-23). */
-	void WarpRiseOntoLedge(UAnimMontage* Montage, const FTraversalClip& Clip);
-	/** Lifts the body before the hands reach a ledge much higher than the clip's, so they land on top of it instead of in its face (ADR-24). */
-	void WarpReachOntoLedge(UAnimMontage* Montage, const FTraversalClip& Clip);
-	/** The reach warp waits for the clip's own FrontLedge warp: added after it, it overrides it where they overlap. */
-	UFUNCTION()
-	void AddPendingReachWarp(UMotionWarpingComponent* Warping);
-	TWeakObjectPtr<UAnimMontage> PendingReachMontage;
-	float PendingReachEnd = 0.f;
-	FName PendingReachBone;
-	/** The hand IK blends in and out over this long around each hand's time on the ledge (s). */
-	static constexpr float HandContactRampSeconds = 0.1f;
-	bool bTraversalTagged = false;
-	uint64 TraversalStartFrame = 0;
-	float TraversalStartZ = 0.f;
-	/** A traversal that ends this much (cm) above its start counts as a mantle for the noise radius. */
-	static constexpr float TraversalMantleMinRiseCm = 30.f;
-
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	double LastMoveInputTime = -1000.0;
 
 	bool bWalking = false;
 	bool bSprintHeld = false;
-	/** A slide stance is set: through the glide and while the body gets up after it. */
-	bool bSlideStance = false;
-	bool bSlideGliding = false;
 	double SlideGetUpEndTime = 0.0;
 
 	void BeginSlideStance();
@@ -249,17 +202,12 @@ protected:
 	void ParkourBufferTick();
 	void ClearParkourBuffer();
 
-	/** Stops a GASP traversal montage that is past the point where it may be left early; false when it is not there yet. */
-	bool LeaveTraversalEarly();
-
 	FTimerHandle ParkourBufferTimer;
 	double ParkourBufferEnd = 0.0;
 	bool bJumpPressedDuringParkour = false;
 	double ParkourJumpPressTime = 0.0;
 	/** The press came with the body already on top of the obstacle of the running GASP traversal. */
 	bool bJumpPressedOnTop = false;
-	/** Height of the front ledge of the running GASP traversal, read before the warp target is moved for a missing bone. */
-	double TraversalLedgeZ = TNumericLimits<double>::Max();
 	/** A jump pressed on top, or this close (s) to the point where a GASP traversal can be left, becomes a plain jump when no next obstacle is in reach. */
 	static constexpr float JumpAfterParkourSeconds = 0.3f;
 
@@ -315,6 +263,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parkour")
 	TObjectPtr<UARParkourIKComponent> ParkourIK;
 
+	/** Adapts the plugin's traversal to player gameplay and animation (ADR-16, ADR-22–24). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parkour")
+	TObjectPtr<UARGaspTraversalComponent> GaspTraversal;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;
 
@@ -333,7 +285,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> LockOnAction;
 
-	/** Toggles crouching. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> CrouchAction;
 
@@ -353,7 +304,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float WalkSpeed = 300.f;
 
-	/** Default speed (cm/s). Equal to the enemies' hunting speed, so only a (loud) sprint outruns them (Docs/plans/sprint-design.md). */
+	/** Default speed (cm/s). Equal to the enemies' hunting speed, so only a (loud) sprint outruns them. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float JogSpeed = 450.f;
 
@@ -473,4 +424,7 @@ protected:
 	/** Player HUD health bar, shown for the local player. Optional. Set in the character's data-only Blueprint. */
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UARHealthBarWidget> HealthBarWidgetClass;
+
+private:
+	EARSlidePhase GetSlidePhase() const;
 };

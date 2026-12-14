@@ -15,9 +15,8 @@ OURS = "/Game/Blueprints/Character"
 P = "M_Neutral_Slide_FootOut_"
 GROUND = "GASP.Movement.Mode.OnGrounded"
 SLIDE, TO_CROUCH, TO_STAND = "GASP.Stance.Sliding", "GASP.Stance.SlidingToCrouch", "GASP.Stance.SlidingToStand"
-# database: (clip, searched from, to) in seconds; 0, 0 is the whole clip. The entry clips run for 0.6 s first: the sprint the player
-# is in already is that run, and with it searched the body went down 0.6 s late. They are down by 1.0 s. The stop clips are still
-# from 0.75 s and only hold the end pose after that.
+# database: (clip, searched from, to) in seconds; 0, 0 is the whole clip. The entry clips skip their first run (the player already
+# sprints); the stop clips only hold the end pose after 0.75 s.
 DATABASES = {
     "PSD_Slide": [("Into_Lfoot", 0.55, 2.0), ("Into_Rfoot", 0.55, 2.0), ("Loop", 0.0, 0.0)],
     "PSD_Slide_ToCrouch": [("Out_Idle_Crouch", 0.0, 1.5), ("Out_Moving_Crouch", 0.0, 1.5)],
@@ -69,6 +68,8 @@ try:
     for name, rows in DATABASES.items():
         db, made = copy_of(source_db, name)
         built = lib.set_pose_search_animations(db, [clips[c] for c, _, _ in rows], [a for _, a, _ in rows], [b for _, _, b in rows])
+        if not built:
+            raise RuntimeError("set_pose_search_animations failed for %s: nothing saved" % name)
         saved = eal.save_loaded_asset(db, False)
         dbs[name] = db
         log("%s: copy made %s, %d animations (%s), index built %s, schema %s, normalization set %s, saved %s" % (

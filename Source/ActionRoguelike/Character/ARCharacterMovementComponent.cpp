@@ -20,7 +20,8 @@ UARCharacterMovementComponent::UARCharacterMovementComponent()
 	PerchRadiusThreshold = Engine->PerchRadiusThreshold;
 	bUseFlatBaseForFloorChecks = Engine->bUseFlatBaseForFloorChecks;
 	bUseSeparateBrakingFriction = Engine->bUseSeparateBrakingFriction;
-	bCanWalkOffLedgesWhenCrouching = Engine->bCanWalkOffLedgesWhenCrouching;
+	// Not the engine default: a crouched character stopped at a ledge, perched with half its body over the drop.
+	bCanWalkOffLedgesWhenCrouching = true;
 	NavAgentProps.bCanCrouch = Engine->GetNavAgentPropertiesRef().bCanCrouch;
 	NavMovementProperties.bUseAccelerationForPaths = Engine->UseAccelerationForPathFollowing();
 	SetCrouchedHalfHeight(Engine->GetCrouchedHalfHeight());
@@ -32,23 +33,24 @@ float UARCharacterMovementComponent::GetMaxSpeed() const
 	return (WalkSpeedCap > 0.f && IsMovingOnGround()) ? FMath::Min(Speed, WalkSpeedCap) : Speed;
 }
 
-void UARCharacterMovementComponent::SetSlideDeceleration(float CmPerSecondSquared)
+void UARCharacterMovementComponent::SetSlidePhase(EARSlidePhase Phase, float DecelerationCmPerSecondSquared)
 {
-	const bool bWasSliding = SlideDeceleration > 0.f;
-	SlideDeceleration = FMath::Max(0.f, CmPerSecondSquared);
-	const bool bSliding = SlideDeceleration > 0.f;
-	if (bSliding == bWasSliding)
+	const bool bHadSlideBraking = SlideDeceleration > 0.f;
+	SlidePhase = Phase;
+	SlideDeceleration = Phase == EARSlidePhase::None ? 0.f : FMath::Max(0.f, DecelerationCmPerSecondSquared);
+	const bool bUseSlideBraking = SlideDeceleration > 0.f;
+	if (bUseSlideBraking == bHadSlideBraking)
 	{
 		return;
 	}
-	if (bSliding)
+	if (bUseSlideBraking)
 	{
 		bSeparateBrakingFrictionBeforeSlide = bUseSeparateBrakingFriction;
 		BrakingFrictionBeforeSlide = BrakingFriction;
 	}
 	// Ground friction brakes in proportion to the speed and would stop the glide within a few steps.
-	bUseSeparateBrakingFriction = bSliding || bSeparateBrakingFrictionBeforeSlide;
-	BrakingFriction = bSliding ? 0.f : BrakingFrictionBeforeSlide;
+	bUseSeparateBrakingFriction = bUseSlideBraking || bSeparateBrakingFrictionBeforeSlide;
+	BrakingFriction = bUseSlideBraking ? 0.f : BrakingFrictionBeforeSlide;
 }
 
 void UARCharacterMovementComponent::CopyMovementSettings(const FGameplayTag& FromStance, const FGameplayTag& ToStance)

@@ -1,0 +1,206 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Animation/ARTraversalClip.h"
+
+#include "Animation/AnimMontage.h"
+#include "Animation/Notifies/AnimNotifyState_MontageBlendOut.h"
+#include "Animation/Skeleton.h"
+#include "AnimNotifyState_MotionWarping.h"
+#include "BonePose.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/Character.h"
+#include "MotionWarpingComponent.h"
+#include "RootMotionModifier.h"
+
+namespace
+{
+	// A hand counts as on the ledge in the clip while its wrist is this close to the ledge point: in height, and along the move.
+	constexpr float HandContactHeightCm = 10.f;
+	constexpr float HandContactDepthCm = 20.f;
+	// A hand that only brushes the ledge is left alone: a few frames of IK drag the forearm through the edge.
+	constexpr float HandContactMinSeconds = 0.05f;
+	// The root has finished rising once it is this close (cm) to its height at the end of the clip.
+	constexpr float RiseDoneCm = 1.f;
+
+	const URootMotionModifier_Warp* BoneWarp(const FMotionWarpingWindowData& Window)
+	{
+		const URootMotionModifier_Warp* Warp = Window.AnimNotify ? Cast<URootMotionModifier_Warp>(Window.AnimNotify->RootMotionModifier) : nullptr;
+		return Warp && Warp->WarpPointAnimProvider == EWarpPointAnimProvider::Bone ? Warp : nullptr;
+	}
+}
+
+bool FARTraversalClip::HasHandContact(int32 Side) const
+{
+	return HandEnd[Side] - HandStart[Side] >= HandContactMinSeconds;
+}
+
+void ARTraversalClip::OffsetWarpTargetsForMissingBones(const ACharacter& Character, UMotionWarpingComponent& Warping, const UAnimMontage& Montage)
+{
+	USkeleton* Skeleton = Montage.GetSkeleton();
+	const USkeletalMeshComponent* Mesh = Character.GetMesh();
+	if (!Skeleton || !Mesh)
+	{
+		return;
+	}
+	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+	const FTransform MeshRotationInverse(Character.GetBaseRotationOffset().Inverse());
+
+	TArray<FMotionWarpingWindowData> Windows;
+	UMotionWarpingUtilities::GetMotionWarpingWindowsFromAnimation(&Montage, Windows);
+	TArray<FName, TInlineAllocator<4>> Done;
+	for (const FMotionWarpingWindowData& Window : Windows)
+	{
+		const URootMotionModifier_Warp* Warp = BoneWarp(Window);
+		if (!Warp || Done.Contains(Warp->WarpTargetName))
+		{
+			continue;
+		}
+		const int32 BoneIndex = RefSkeleton.FindBoneIndex(Warp->WarpPointAnimBoneName);
+		const FMotionWarpingTarget* Target = Warping.FindWarpTarget(Warp->WarpTargetName);
+		if (!Target || BoneIndex == INDEX_NONE || Mesh->GetBoneIndex(Warp->WarpPointAnimBoneName) != INDEX_NONE)
+		{
+			continue;
+		}
+
+		TArray<FBoneIndexType> RequiredBones = { 0, static_cast<FBoneIndexType>(BoneIndex) };
+		RefSkeleton.EnsureParentsExistAndSort(RequiredBones);
+		const FBoneContainer Bones(RequiredBones, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skeleton);
+		FMemMark Mark(FMemStack::Get());
+		FCSPose<FCompactPose> Pose;
+		UMotionWarpingUtilities::ExtractComponentSpacePose(&Montage, Bones, Window.EndTime, false, Pose);
+		const FTransform Root = MeshRotationInverse * Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(0));
+		const FTransform WarpPoint = MeshRotationInverse * Pose.GetComponentSpaceTransform(Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIndex)));
+		Warping.AddOrUpdateWarpTargetFromTransform(Warp->WarpTargetName, Root.GetRelativeTransform(WarpPoint) * Target->GetTargetTrasform());
+		Done.Add(Warp->WarpTargetName);
+	}
+}
+
+namespace
+{
+	void ResolveWarpTimes(FARTraversalClip& Clip)
+	{
+		using ARTraversalClip::SampleSeconds;
+		const TArray<float>& LedgeAboveRoot = Clip.LedgeAboveRoot;
+		for (int32 Frame = FMath::CeilToInt32(Clip.WarpEnd / SampleSeconds); Frame < LedgeAboveRoot.Num(); ++Frame)
+		{
+			if (LedgeAboveRoot[Frame] <= LedgeAboveRoot.Last() + RiseDoneCm)
+			{
+				Clip.RiseEnd = Frame * SampleSeconds;
+				break;
+			}
+		}
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			if (Clip.HasHandContact(Side) && (Clip.ReachTime <= 0.f || Clip.HandStart[Side] < Clip.ReachTime))
+			{
+				Clip.ReachTime = Clip.HandStart[Side];
+			}
+		}
+	}
+}
+
+// Warping and retargeting displace the hands, so IK and warp timing use the original clip (ADR-22, ADR-23, ADR-24).
+FARTraversalClip ARTraversalClip::Read(const ACharacter& Character, const UAnimMontage& Montage)
+{
+	FARTraversalClip Clip;
+	USkeleton* Skeleton = Montage.GetSkeleton();
+	if (!Skeleton)
+	{
+		return Clip;
+	}
+	TArray<FMotionWarpingWindowData> Windows;
+	UMotionWarpingUtilities::GetMotionWarpingWindowsFromAnimation(&Montage, Windows);
+	const FMotionWarpingWindowData* LedgeWindow = Windows.FindByPredicate([](const FMotionWarpingWindowData& Window)
+	{
+		const URootMotionModifier_Warp* Warp = BoneWarp(Window);
+		return Warp && Warp->WarpTargetName == FrontLedgeName;
+	});
+	if (!LedgeWindow)
+	{
+		return Clip;
+	}
+
+	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+	enum { HandL, HandR, WarpPoint, Root, BoneCount };
+	const FName BoneNames[] = {TEXT("hand_l"), TEXT("hand_r"), BoneWarp(*LedgeWindow)->WarpPointAnimBoneName};
+	int32 BoneIndices[BoneCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, 0};
+	TArray<FBoneIndexType> RequiredBones = {0};
+	for (int32 Bone = HandL; Bone <= WarpPoint; ++Bone)
+	{
+		BoneIndices[Bone] = RefSkeleton.FindBoneIndex(BoneNames[Bone]);
+		if (BoneIndices[Bone] == INDEX_NONE)
+		{
+			return Clip;
+		}
+		RequiredBones.AddUnique(static_cast<FBoneIndexType>(BoneIndices[Bone]));
+	}
+	RefSkeleton.EnsureParentsExistAndSort(RequiredBones);
+	const FBoneContainer Bones(RequiredBones, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skeleton);
+	// The mesh rotation must be undone to compare the pose with the warp target.
+	const FTransform MeshRotationInverse(Character.GetBaseRotationOffset().Inverse());
+	auto Sample = [&](float Time, FTransform (&Out)[BoneCount])
+	{
+		FMemMark Mark(FMemStack::Get());
+		FCSPose<FCompactPose> Pose;
+		UMotionWarpingUtilities::ExtractComponentSpacePose(&Montage, Bones, Time, false, Pose);
+		for (int32 Bone = 0; Bone < BoneCount; ++Bone)
+		{
+			Out[Bone] = MeshRotationInverse * Pose.GetComponentSpaceTransform(Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIndices[Bone])));
+		}
+	};
+
+	FTransform AtLedge[BoneCount];
+	Sample(LedgeWindow->EndTime, AtLedge);
+	const FVector Forward = (AtLedge[WarpPoint].GetTranslation() - AtLedge[Root].GetTranslation()).GetSafeNormal2D();
+	Clip.WarpEnd = LedgeWindow->EndTime;
+	Clip.WarpBone = BoneNames[WarpPoint];
+	Clip.LedgeAboveRootAtWarpEnd = AtLedge[WarpPoint].GetLocation().Z - AtLedge[Root].GetLocation().Z;
+
+	int32 RunFrames[2] = {0, 0};
+	FVector RunSum[2] = {FVector::ZeroVector, FVector::ZeroVector};
+	int32 BestFrames[2] = {0, 0};
+	const int32 Frames = FMath::FloorToInt32(Montage.GetPlayLength() / SampleSeconds);
+	// One extra frame closes any contact that lasts through the final sample.
+	for (int32 Frame = 0; Frame <= Frames + 1; ++Frame)
+	{
+		FTransform Now[BoneCount];
+		const bool bInClip = Frame <= Frames;
+		if (bInClip)
+		{
+			Sample(Frame * SampleSeconds, Now);
+			Clip.LedgeAboveRoot.Add(Now[WarpPoint].GetLocation().Z - Now[Root].GetLocation().Z);
+		}
+		for (int32 Side = HandL; Side <= HandR; ++Side)
+		{
+			// The extracted root stays still, so the wrist needs the warp point from the same frame (ADR-22).
+			const FVector Offset = bInClip ? Now[Side].GetTranslation() - Now[WarpPoint].GetTranslation() : FVector(BIG_NUMBER);
+			const bool bOnLedge = FMath::Abs(Offset.Z) <= HandContactHeightCm && FMath::Abs(FVector::DotProduct(Offset, Forward)) <= HandContactDepthCm;
+			if (bOnLedge)
+			{
+				++RunFrames[Side];
+				RunSum[Side] += Now[Side].GetRelativeTransform(Now[WarpPoint]).GetTranslation();
+				continue;
+			}
+			if (RunFrames[Side] > BestFrames[Side])
+			{
+				BestFrames[Side] = RunFrames[Side];
+				Clip.HandStart[Side] = (Frame - RunFrames[Side]) * SampleSeconds;
+				Clip.HandEnd[Side] = (Frame - 1) * SampleSeconds;
+				Clip.HandOffset[Side] = RunSum[Side] / RunFrames[Side];
+			}
+			RunFrames[Side] = 0;
+			RunSum[Side] = FVector::ZeroVector;
+		}
+	}
+	ResolveWarpTimes(Clip);
+	return Clip;
+}
+
+bool ARTraversalClip::InBlendOutWindow(const UAnimMontage& Montage, float Position)
+{
+	return Montage.Notifies.ContainsByPredicate([Position](const FAnimNotifyEvent& Event)
+	{
+		return Event.NotifyStateClass && Event.NotifyStateClass->IsA<UAnimNotifyState_MontageBlendOut>()
+			&& Position >= Event.GetTriggerTime() && Position <= Event.GetEndTriggerTime();
+	});
+}

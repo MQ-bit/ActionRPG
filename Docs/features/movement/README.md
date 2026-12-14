@@ -42,6 +42,7 @@
 - 웅크린 채 공격하면 일어서며 공격한다. 공격 클립이 서서 휘두르는 동작이기 때문이다.
 - 웅크린 채 스프린트를 누르면 일어서서 달린다.
 - 웅크린 채 점프를 누르면 그 자리에서 캡슐을 세우고, 앞에 장애물이 있으면 파쿠르를 한다. 없으면 일어서기만 한다.
+- 웅크린 채로도 난간 밖으로 걸어 내려간다(`bCanWalkOffLedgesWhenCrouching` true, 2026-12-14). 엔진 기본값(false)일 때는 난간 끝에서 멈췄다. 캡슐 가장자리만 걸친 채 서 있어서 몸 절반이 허공에 떠 보였다.
 - 멈춘 채(10 cm/s 미만) 웅크리거나 일어서면 앉기·일어서기 클립(`CrouchEnterMontage`, `CrouchExitMontage`)을 재생한다. 움직이는 중이거나 공격·파쿠르·투척 조준·큰 착지 중이면 재생하지 않고 블렌드만 한다. 점프나 공격으로 일어설 때도 재생하지 않는다(그 동작의 클립이 바로 이어진다).
 - 웅크린 채 8~15초(무작위) 가만히 있으면 휴식 동작 5개 중 하나를 재생한다. 같은 동작이 연달아 나오지 않는다.
 - 웅크리거나 일어서면 캡슐 중심이 한 프레임에 36 cm 움직인다. 카메라 붐은 그 반대 만큼 위치를 옮겼다가 0.35초(`CrouchCameraBlendSeconds`)에 걸쳐 따라간다. 파쿠르가 붐의 `TargetOffset`을 저장·복원하므로 이 보정은 붐의 상대 위치로 한다.
@@ -110,7 +111,7 @@ GASP 폰:
 |---|---|
 | `Core/ARNoise.h` | 발소리·착지 소음 반경 규칙(`FootstepRadius`, `LandingRadius`). 듣는 쪽 규칙은 [../stealth/](../stealth/README.md) |
 | `Character/ARPlayerCharacter` | 입력 연결, 속도 갱신(`UpdateGroundSpeed`), 웅크리기·스프린트·점프 처리, 슬라이드 시작과 끝, 소음 보고, 큰 착지, 앉기·일어서기·휴식 동작 재생 |
-| `Character/ARCharacterMovementComponent` | 슬라이드 중의 감속(`SetSlideDeceleration`), 일어나는 자세의 속도 설정(`CopyMovementSettings`) |
+| `Character/ARCharacterMovementComponent` | 슬라이드 단계와 그 감속(`SetSlidePhase`), 일어나는 자세의 속도 설정(`CopyMovementSettings`) |
 | `Core/ARMovement.h` | 속도 선택, 슬라이드 시작 판정(`CanStartSlide`), 앉기·일어서기 재생 판정, 휴식 동작 고르기와 대기 시간(순수 함수) |
 | `GAS/ARGameplayTags` | 슬라이딩 자세 태그 |
 | `Animation/ARAnimAssetLibrary` | 데이터베이스·선택 표·몽타주를 Python에서 만들 때 쓰는 에디터 도구 |
