@@ -45,7 +45,7 @@ namespace
 	constexpr float BufferMinSpeed = 120.f;
 	/**
 	 * The approach warp absorbs up to this much (cm) more distance to the wall than the clip's reference distance. A wall farther
-	 * than that is run up to first (moving) or not parkoured at all (standing).
+	 * than that is run up to first (moving) or not parkoured at all (standing). A move without a clip starts at most this far from touching the wall.
 	 */
 	constexpr float GlideMaxCm = 60.f;
 	/** Step of the search for a mantle top's far edge beyond the probed depth (cm). */
@@ -125,10 +125,15 @@ int32 UARGA_Parkour::PickClipIndex(const FProbeResult& Result, ARParkour::EVaria
 bool UARGA_Parkour::IsTooFar(const FProbeResult& Result, const FGameplayAbilityActorInfo* ActorInfo) const
 {
 	const ACharacter* Character = ActorInfo ? Cast<ACharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
-	const int32 Index = Character ? PickClipIndex(Result, Character) : INDEX_NONE;
-	if (Index == INDEX_NONE)
+	if (!Character)
 	{
 		return false;
+	}
+	const int32 Index = PickClipIndex(Result, Character);
+	if (Index == INDEX_NONE)
+	{
+		// The interpolated move has no run-up or flight pose: from farther away it glides the capsule across the gap in the running pose.
+		return Result.WallDistance - Character->GetCapsuleComponent()->GetScaledCapsuleRadius() > GlideMaxCm;
 	}
 	const float Excess = Result.WallDistance - StartReferenceCm(Clips[Index], Character->GetVelocity().Size2D());
 	return Excess > GlideMaxCm;

@@ -184,6 +184,13 @@ bool FARParkourAbilityRejectTest::RunTest(const FString& Parameters)
 		if (!F.Init(*this, 90.f, 400.f)) { return false; }
 		TestTrue(TEXT("a thick low block is climbed onto instead of vaulted"), F.TryParkour());
 	}
+	// Found in PIE: with no clip for the move, a low step 350 cm away was glided to by the interpolated move in the running pose.
+	{
+		FARParkourFixture F;
+		if (!F.Init(*this, 0.f, 0.f)) { return false; }
+		F.AddBox(FVector(400.f, 0.f, 29.f), FVector(150.f, 300.f, 29.f));
+		TestFalse(TEXT("a low step 250 cm away without a clip is a plain jump"), F.TryParkour());
+	}
 	return true;
 }
 

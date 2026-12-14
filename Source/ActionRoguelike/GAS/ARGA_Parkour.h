@@ -73,7 +73,7 @@ protected:
 	/** Whether a clip entered at this speed starts at its takeoff (ARParkour::StartsAtTakeoff). */
 	bool SkipsApproach(const FARParkourClip& Clip, float Speed) const;
 
-	/** The wall is more than the approach warp can absorb beyond the clip's reference distance. */
+	/** The wall is more than the approach warp can absorb beyond the clip's reference distance; without a clip, more than GlideMaxCm from the capsule. */
 	bool IsTooFar(const FProbeResult& Result, const FGameplayAbilityActorInfo* ActorInfo) const;
 
 	/**
