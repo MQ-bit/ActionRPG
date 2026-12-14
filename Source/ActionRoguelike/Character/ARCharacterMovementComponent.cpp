@@ -20,7 +20,8 @@ UARCharacterMovementComponent::UARCharacterMovementComponent()
 	PerchRadiusThreshold = Engine->PerchRadiusThreshold;
 	bUseFlatBaseForFloorChecks = Engine->bUseFlatBaseForFloorChecks;
 	bUseSeparateBrakingFriction = Engine->bUseSeparateBrakingFriction;
-	bCanWalkOffLedgesWhenCrouching = Engine->bCanWalkOffLedgesWhenCrouching;
+	// Not the engine default: a crouched character stopped at a ledge, perched with half its body over the drop.
+	bCanWalkOffLedgesWhenCrouching = true;
 	NavAgentProps.bCanCrouch = Engine->GetNavAgentPropertiesRef().bCanCrouch;
 	NavMovementProperties.bUseAccelerationForPaths = Engine->UseAccelerationForPathFollowing();
 	SetCrouchedHalfHeight(Engine->GetCrouchedHalfHeight());
