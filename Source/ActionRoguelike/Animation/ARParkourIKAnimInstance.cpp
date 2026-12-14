@@ -14,7 +14,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarHandPush(TEXT("ar.Parkour.HandPush"), 0, TEXT("1 keeps the hands out of the parkour obstacle (jitters, see the source), 0 leaves them to the animation."));
 	TAutoConsoleVariable<int32> CVarFootWall(TEXT("ar.Parkour.FootWall"), 1, TEXT("1 puts the feet against the wall face while the hands hold the ledge, 0 leaves them dangling."));
 	TAutoConsoleVariable<int32> CVarFootLift(TEXT("ar.Parkour.FootLift"), 1, TEXT("1 lifts the feet onto the ledge top of a parkour move, 0 leaves them to the animation."));
-	TAutoConsoleVariable<int32> CVarFootLookAhead(TEXT("ar.Parkour.FootLookAhead"), 1, TEXT("1 also lifts a foot whose animated step carries it into the ledge this frame, 0 leaves that to the lift's reach (a fast foot gets in for a frame)."));
+	TAutoConsoleVariable<int32> CVarFootLookAhead(TEXT("ar.Parkour.FootLookAhead"), 0, TEXT("Off by default: the one-frame lift bends the ankle past its range (ADR-26). 1 also lifts a foot whose animated step carries it into the ledge this frame, 0 leaves that to the lift's reach (a fast foot gets in for a frame)."));
 
 	// shortcut: mannequin bone names (the heights of the joints above the sole are properties, set per character in the Blueprint).
 	const FName FootBone[2] = {TEXT("foot_l"), TEXT("foot_r")};

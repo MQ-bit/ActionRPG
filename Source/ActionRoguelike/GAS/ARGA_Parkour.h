@@ -100,6 +100,11 @@ protected:
 	void ResolveStart(FClipPlay& Play) const;
 	void AddLedgeWarps(const FClipPlay& Play, UMotionWarpingComponent& Warp) const;
 	/**
+	 * A vault started at its takeoff over an obstacle lower than the clip's keeps the clip's height through the back-ledge window and is lowered
+	 * in the landing window: lowered from the takeoff, the swinging foot meets the front top corner (ADR-26).
+	 */
+	bool HoldsBackLedgeLowering(const FClipPlay& Play) const;
+	/**
 	 * Whether the clip plays on as made after the ledge (a rigid end, OutCenter its last capsule spot), also as a run-through, coast or
 	 * run off the top (sets RunThroughEnd and the flags). OutStandIndex: play that standing clip instead.
 	 */
