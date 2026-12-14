@@ -63,9 +63,9 @@ public:
 	void ARCrouch();
 
 	/**
-	 * Sliding: move, jump, attack, crouch and sprint presses wait for its end. With GASP locomotion the body glides on the speed it
-	 * had, in a slide stance that motion matching animates, and this is true until it starts to get up; without GASP locomotion the
-	 * slide clip moves the body by root motion.
+	 * Sliding: move input is ignored and jump, attack and crouch presses are dropped; a sprint press is only remembered. With GASP
+	 * locomotion the body glides on the speed it had, in a slide stance that motion matching animates, and this is true until it
+	 * starts to get up; without GASP locomotion the slide clip moves the body by root motion.
 	 */
 	bool IsSliding() const;
 
@@ -88,6 +88,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnDeath() override;
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 	virtual void Landed(const FHitResult& Hit) override;
@@ -100,7 +101,7 @@ protected:
 	/** Stops a crouch transition or idle break (blending out), e.g. when the player moves. */
 	void StopCrouchAnimations();
 
-	/** Plays an idle break after a random 8-15 s of crouched stillness. */
+	/** Plays an idle break after a random CrouchIdleBreakMinSeconds..MaxSeconds of crouched stillness. */
 	void CrouchIdleTick();
 	FTimerHandle CrouchIdleTimer;
 	double CrouchStillSince = 0.0;
@@ -156,10 +157,9 @@ protected:
 	/** Forwards the attack input to the ASC by tag; the ability itself lives in UARGA_BasicAttack. */
 	void OnAttackInput();
 
-	/** Press: parkour if an obstacle is in reach, else a jump. Release stops the jump. Ignored while attacking or vaulting. */
+	/** Press: parkour if an obstacle is in reach, else a jump. Release stops the jump. Ignored while attacking or sliding; during a parkour move it is buffered. */
 	void OnJumpInput();
 
-	/** Toggles the lock-on. */
 	void OnLockOnInput();
 
 	/** Aim press pulls the nearest prop to the hand and shows the arc; the release launches it at the point under the camera. */
@@ -333,7 +333,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> LockOnAction;
 
-	/** Toggles crouching. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> CrouchAction;
 
@@ -353,7 +352,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float WalkSpeed = 300.f;
 
-	/** Default speed (cm/s). Equal to the enemies' hunting speed, so only a (loud) sprint outruns them (Docs/plans/sprint-design.md). */
+	/** Default speed (cm/s). Equal to the enemies' hunting speed, so only a (loud) sprint outruns them. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float JogSpeed = 450.f;
 

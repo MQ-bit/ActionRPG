@@ -47,7 +47,7 @@ static TAutoConsoleVariable<int32> CVarNoiseDebug(TEXT("ar.Noise.Debug"), 0, TEX
 
 namespace
 {
-	// Motion warping pulls the root itself to the target when the mesh lacks the montage's warp point bone (GASP's "attach"): ADR-16.
+	// Motion warping pulls the root itself to the target when the mesh lacks the montage's warp point bone (ADR-17).
 	void OffsetWarpTargetsForMissingBones(const ACharacter& Character, UMotionWarpingComponent& Warping, const UAnimMontage& Montage)
 	{
 		USkeleton* Skeleton = Montage.GetSkeleton();
@@ -94,7 +94,7 @@ namespace
 	constexpr float HandContactHeightCm = 10.f;
 	constexpr float HandContactDepthCm = 20.f;
 	constexpr float ClipSampleSeconds = 1.f / 30.f;
-	// A hand that only brushes the ledge is left alone: pulling it there for a few frames dragged the forearm through the edge.
+	// A hand that only brushes the ledge is left alone: a few frames of IK drag the forearm through the edge.
 	constexpr float HandContactMinSeconds = 0.05f;
 	// The root has finished rising once it is this close (cm) to its height at the end of the clip.
 	constexpr float RiseDoneCm = 1.f;
@@ -685,7 +685,7 @@ void AARPlayerCharacter::BeginPlay()
 		GetWorldTimerManager().SetTimer(CrouchIdleTimer, this, &AARPlayerCharacter::CrouchIdleTick, 0.25f, true);
 	}
 
-	// JogSpeed is the source of truth; a speed set on the Blueprint's movement component would otherwise win.
+	// Overrides a speed set on the Blueprint's movement component (the GASP pawn takes its gait settings instead).
 	UpdateGroundSpeed();
 	GetWorldTimerManager().SetTimer(FootstepTimer, this, &AARPlayerCharacter::FootstepTick, FootstepIntervalSeconds, true);
 
@@ -741,6 +741,30 @@ void AARPlayerCharacter::BeginPlay()
 			}
 		}
 	}
+}
+
+void AARPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	GetWorldTimerManager().ClearAllTimersForObject(this);
+	if (MotionWarpingComponent)
+	{
+		MotionWarpingComponent->OnPreUpdate.RemoveDynamic(this, &AARPlayerCharacter::AddPendingReachWarp);
+	}
+	if (AbilitySystemComponent)
+	{
+		AbilitySystemComponent->RegisterGameplayTagEvent(TAG_State_Parkouring.GetTag(), EGameplayTagEventType::NewOrRemoved).RemoveAll(this);
+		AbilitySystemComponent->RegisterGameplayTagEvent(TAG_State_Attacking.GetTag(), EGameplayTagEventType::NewOrRemoved).RemoveAll(this);
+	}
+	// Other characters hidden for the camera would otherwise stay invisible.
+	for (const TWeakObjectPtr<ACharacter>& Body : CameraHiddenBodies)
+	{
+		if (Body.IsValid())
+		{
+			Body->GetMesh()->SetVisibility(true, true);
+		}
+	}
+	CameraHiddenBodies.Reset();
+	Super::EndPlay(EndPlayReason);
 }
 
 void AARPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -989,7 +1013,7 @@ void AARPlayerCharacter::OnJumpInput()
 	{
 		return;
 	}
-	// A move is not interrupted: the press waits for its end and goes to the next obstacle, or is dropped if there is none.
+	// The press waits for the move's end and goes to the next obstacle (ParkourBufferTick); a GASP move may become a jump off its top.
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
 	{
 		bJumpPressedDuringParkour = true;
@@ -1015,7 +1039,6 @@ void AARPlayerCharacter::OnJumpInput()
 		}
 	}
 
-	// An obstacle in reach means parkour; otherwise it is a plain jump.
 	if (TryParkour())
 	{
 		// Parkour turns the body itself, so the lock-on steps aside (the component also lets go when it sees the parkour tag).
@@ -1058,7 +1081,7 @@ void AARPlayerCharacter::SyncTraversalState()
 		return;
 	}
 	// The traversal component performs a move from its server call and again from its multicast, replaying the montage in the frame it
-	// starts it: the interrupted first play ends the move for a moment. That is not the move's end (it doubled the noise and the warps).
+	// starts it: the interrupted first play is not the move's end.
 	if (!bTraversing && GFrameCounter == TraversalStartFrame)
 	{
 		return;

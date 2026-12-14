@@ -49,7 +49,7 @@ CASES = [
     ("mantle h240 walk150", 240.0, 300.0, 150.0, 120.0),
     ("mantle h240 run400", 240.0, 300.0, 400.0, 90.0),
     ("vault h80 sprint650", 80.0, 40.0, 650.0, 120.0),
-    # Standard heights of Docs/plans/parkour-metrics.md (vault 90, cover 120, high mantle 250).
+    # Standard heights of the level spec (ADR-10): vault 90, cover 120, high mantle 250.
     ("vault h90 stand", 90.0, 40.0, 0.0, 90.0),
     ("vault h90 walk150", 90.0, 40.0, 150.0, 120.0),
     ("mantle h120 stand", 120.0, 300.0, 0.0, 90.0),
@@ -64,7 +64,7 @@ CASES = [
     # The right-foot run clips: picked only from these foot phases (the run-up starts further back / the move starts closer).
     ("vault h80 sprint650 far rfoot", 80.0, 40.0, 650.0, 300.0, 180.0),
     ("mantle h110 sprint650 rfoot", 110.0, 300.0, 650.0, 133.0),
-    # 140-235 cm used to have only the standing clip: a run stopped dead at the wall.
+    # Run and sprint mantles in the 140-235 cm band.
     ("mantle h150 run400", 150.0, 300.0, 400.0, 120.0),
     ("mantle h150 sprint650", 150.0, 300.0, 650.0, 120.0),
     ("mantle h140 sprint650", 140.0, 300.0, 650.0, 120.0),
@@ -87,7 +87,7 @@ TOP_OR_FAR_SIDE = ("mantle h115 sprint650 mid top",)
 EXPECT_MONTAGE = {"mantle h100 walk150 mid top": "AM_Parkour_MantleLow_Stand"}
 # These are not squeezed onto the top: the clip plays on as made and the character lands on the floor behind (GASP's way, ADR-7 2026-12-13).
 OFF_FAR_SIDE = ("mantle h115 run400 narrow top", "mantle h115 run400 short top")
-# The run-up caps the movement component at this speed (the jog before 2026-12-08) or at the case speed when faster, and scales the
+# The run-up caps the movement component at this speed or at the case speed when faster, and scales the
 # input to reach the case speed, so the cases above keep the run-up they were measured with.
 RUNUP_MAX_SPEED = 600.0
 LANE_Y = -700.0

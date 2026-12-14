@@ -34,7 +34,7 @@ namespace
 	constexpr float MoveCancelBlendSeconds = 0.25f;
 	TAutoConsoleVariable<int32> CVarStopExit(TEXT("ar.Parkour.StopExit"), 1, TEXT("1 (default) ends a parkour move that stops (no direction held) with the clip's exit: the rest of the clip and a pose-matched stop clip. 0 blends the clip's last pose into the idle."));
 	TAutoConsoleVariable<int32> CVarCloseWall(TEXT("ar.Parkour.CloseWall"), 2, TEXT("A tall mantle (150 cm and up) closer than 80 cm to the wall: 1 skips the move (a plain jump), 0 plays the clip from a late start (the body goes 10-20 cm into the wall), 2 (default) walks a step backwards first when standing or slow (else skips the move)."));
-	/** Experiment (CloseWall 2): the wall distance the step back aims for (cm), the longest step (cm), the walking speed backwards (cm/s) and the speed above which there is no step back (cm/s). */
+	/** CloseWall 2: the wall distance the step back aims for (cm), the longest step (cm), the walking speed backwards (cm/s) and the speed above which there is no step back (cm/s). */
 	constexpr float StepBackTargetWallCm = 85.f;
 	constexpr float StepBackMaxCm = 40.f;
 	constexpr float StepBackWalkSpeed = 170.f;
@@ -47,7 +47,7 @@ namespace
 		}
 	}
 	TAutoConsoleVariable<int32> CVarMatchFeet(TEXT("ar.Parkour.MatchFeet"), 1, TEXT("1 compares the feet with the clip's feet when picking the start of a matched parkour move, 0 leaves them out."));
-	/** Obstacles deeper than this count as "very thick"; only the vault limit (75) matters. */
+	/** Obstacles deeper than this count as "very thick"; only the vault thickness limit matters. */
 	constexpr float MaxThicknessProbe = 400.f;
 	/** Moving at least this fast (cm/s), a press that is too far from the wall waits until the character has run closer. */
 	constexpr float BufferMinSpeed = 120.f;
@@ -346,8 +346,7 @@ int32 UARGA_Parkour::BestMatchedClip(const FProbeResult& Result, const ACharacte
 	int32 Best = Index;
 	float BestCost = MAX_flt;
 	const float Speed = Character->GetVelocity().Size2D();
-	// Run clips start far out, so close to the wall a crouched walk clip matched better even in a sprint: over a low obstacle a slower clip is
-	// only the fallback. A tall wall is a climb at any speed, and its run clip warped close in pushes the arms into the wall.
+	// Over a low obstacle a clip of the character's own pace wins and a slower one is only the fallback; a tall wall is a climb at any pace (ADR-9).
 	const bool bKeepPace = Result.Height < ARParkour::TallMantleMinHeight;
 	bool bBestOwnPace = false;
 	for (int32 Other = 0; Other < Clips.Num(); ++Other)
@@ -431,9 +430,8 @@ bool UARGA_Parkour::PlayClip(const FProbeResult& Result, int32 Index)
 		}
 	}
 
-	// A sprint skips the run vault's approach: the clip's run-up is slower than the sprint and braked it to a near stop in a quarter second.
-	// A running character already past where a vault takes off (a late press) would stand still until the approach ends, so it starts
-	// there too. Either way the back-ledge window stretches or shortens the jump. A jogging mantle keeps its approach: its hands must reach the edge (MantleTooClose).
+	// A sprint or a late press starts the run vault at its takeoff (the clip's run-up is slower than a sprint, ADR-11); the back-ledge window
+	// stretches or shortens the jump. A jogging mantle keeps its approach: its hands must reach the edge (MantleTooClose).
 	const float Speed = Character->GetVelocity().Size2D();
 	if (Clip.ApproachEnd > StartPosition)
 	{
@@ -517,9 +515,8 @@ bool UARGA_Parkour::PlayClip(const FProbeResult& Result, int32 Index)
 			// otherwise the capsule drops to the floor in one frame when the montage ends.
 			RigidCenter.Z = Support.ImpactPoint.Z + Result.HalfHeight + 2.f; // the same clearance as the probe's targets
 		}
-		// A run clip's end lies past a short top (its run-out is 3 m). Warped back to a landing on the top, the capsule creeps at a fifth of
-		// the clip's speed while the pose keeps running, and the feet slide when the run takes over. With a direction held the move ends at
-		// MoveCancelFrom anyway, so the clip only has to fit the top up to there: it plays as made and CheckMoveCancel ends it.
+		// A run clip overshoots a short top; with a direction held the move ends at MoveCancelFrom, so the clip only has to fit the top
+		// up to there and plays as made (ADR-7).
 		const AARPlayerCharacter* Player = Cast<AARPlayerCharacter>(Character);
 		if (!bRigid && Result.Move == ARParkour::EMove::Mantle && Clip.MoveCancelFrom > StartPosition && Player)
 		{
@@ -683,7 +680,7 @@ bool UARGA_Parkour::PlayClip(const FProbeResult& Result, int32 Index)
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	Movement->StopMovementImmediately();
 	Movement->SetMovementMode(MOVE_Flying);
-	// Flying has no braking: when the root motion ends the capsule would keep the last velocity (a slide of 40 cm and more).
+	// Flying has no braking: when the root motion ends the capsule would keep the last velocity.
 	SavedBrakingDecelerationFlying = Movement->BrakingDecelerationFlying;
 	Movement->BrakingDecelerationFlying = 8000.f;
 	if (AActor* Obstacle = IgnoredObstacle.Get())
@@ -940,7 +937,7 @@ void UARGA_Parkour::CheckMoveCancel()
 		PlayerAnim->SetLocomotionStartPosition(ARParkour::ExitLocomotionPhase(ActiveExitLocomotionPhase, AnimInstance->Montage_GetPosition(Montage),
 			ActiveMoveCancelFrom, ExitRunCycleSeconds));
 	}
-	// The capsule is on the target: blend the rest of the clip out and give the character back (the cleanup in EndAbility stands it on the target).
+	// The capsule is on the target: blend the rest of the clip out and give the character back.
 	// The blend-out keeps only the pose: its root motion (the clip slowing to a stop) would override the run speed the cleanup carries on.
 	if (FAnimMontageInstance* Instance = AnimInstance->GetActiveInstanceForMontage(Montage))
 	{
@@ -1174,7 +1171,7 @@ void UARGA_Parkour::CleanUpMontageMove(bool bArrived)
 	EndHandIK();
 
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
-	// The entry speed is carried over: restarted from the clip's last speed (0-130 cm/s) the legs patter in place (ADR-7). Unclamped where the player does not steer.
+	// The entry speed is carried over: restarted from the clip's last speed the legs patter in place (ADR-7). Unclamped where the player does not steer.
 	const AARPlayerCharacter* Player = Cast<AARPlayerCharacter>(Character);
 	const bool bOffTop = bArrived && bRunsOffTop;
 	const bool bHeld = Player && Player->IsMoveInputHeld();

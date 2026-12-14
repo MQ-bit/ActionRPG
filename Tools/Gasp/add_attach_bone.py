@@ -1,5 +1,5 @@
 # Adds the "attach" bone (a child of the root, at the root) to the player's mesh and skeleton. GASP's traversal montages warp to it
-# and its pose search schema samples it (Docs/features/parkour/decisions.md, ADR-16). Safe to run again: it does nothing when the
+# and its pose search schema samples it (Docs/features/parkour/decisions.md, ADR-17). Safe to run again: it does nothing when the
 # bone is there. Back up both assets first: their folder is not in git.
 import unreal as u
 

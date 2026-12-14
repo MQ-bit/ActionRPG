@@ -44,7 +44,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Parkour|Montage")
 	TArray<FARParkourClip> Clips;
 
-public:
 	/**
 	 * For the jump input buffer: a running character pressed jump with a wall ahead that is still too far for the clip. The caller
 	 * keeps the input and tries to activate every frame until the character has run up to the clip's distance. Only when it gets there within
@@ -102,7 +101,10 @@ protected:
 	bool MatchStart(const FARParkourClip& Clip, UAnimMontage* Montage, const FProbeResult& Result, const ACharacter* Character,
 		float& OutStart, float& OutReference, float& OutCost, float& OutFootError) const;
 
-	/** The clip of the same move and obstacle height (any speed variant) with a matched start whose match is cheapest; Index when none is better. */
+	/**
+	 * The clip of the same move and obstacle height with the cheapest matched start, among the variants allowed at this speed; below a tall
+	 * mantle a clip of the character's own pace wins over a cheaper slower one. Index when none is better.
+	 */
 	int32 BestMatchedClip(const FProbeResult& Result, const ACharacter* Character, int32 Index) const;
 
 	/** Plays the matching montage with a warp target; false (and nothing changed) when there is none or it cannot play. */
@@ -212,8 +214,8 @@ protected:
 	float MantleDuration = 0.7f;
 
 	/**
-	 * How far in front of the capsule an obstacle is looked for when standing (cm): past the longest clip reference (the run vault starts
-	 * 310 cm out) plus the glide. Moving adds DetectLookAheadSeconds of travel, so a faster character finds the wall earlier.
+	 * How far in front of the capsule an obstacle is looked for when standing (cm): past the longest clip reference distance plus the
+	 * glide. Moving adds DetectLookAheadSeconds of travel, so a faster character finds the wall earlier.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour")
 	float DetectDistance = 380.f;
