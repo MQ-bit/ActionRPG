@@ -1,15 +1,13 @@
 """Sets the translation retargeting of the player skeleton so UEFN-skeleton clips do not distort the mesh (headless editor).
 
 SKEL_Survival_Character came with almost every bone on AnimationScaled. That keeps bone lengths, but it takes the direction of each
-bone's offset from the clip, and the GASP clips are made on the UEFN mannequin, whose bones point differently: measured on
-BP_PlayerCharacter_GASP, 66 of 150 bones sat more than 0.5 cm from where the mesh is skinned for them (hand 7.3 cm, forearm 6.6 cm).
-Skeleton mode uses the mesh's own offsets instead.
+bone's offset from the clip, and the GASP clips are made on the UEFN mannequin, whose bones point differently (measurements:
+Docs/features/parkour/decisions.md, ADR-17). Skeleton mode uses the mesh's own offsets instead.
 
 Only the bones the UEFN skeleton also has are changed. The other bones (correctives such as clavicle_pec and thigh_bck) get no track
 from a UEFN clip, and the Manny clips of BP_PlayerCharacter move them by up to 2 cm, which Skeleton mode would throw away.
 The pelvis stays AnimationScaled so its height follows the clip, scaled to this body. The weapon bones stay because clips place them.
-The leg bones stay too: with them on Skeleton the blend from GASP running into a parkour montage put the foot 0.7 cm deeper into
-the obstacle and the motion regression failed (mantle h115 run400, feet over the 8.0 limit). That leaves the calf 2.6 cm off.
+The leg bones stay too: on Skeleton they fail the motion regression (ADR-17).
 Root and IK bones are on Animation and are not touched.
 
 Content/Survival_Character is not in the repository, so run this again after the asset pack is imported anew. Bones already set are

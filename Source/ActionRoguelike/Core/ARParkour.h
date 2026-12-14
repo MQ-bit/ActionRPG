@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-/** Parkour move rules as plain numbers (cm, degrees), so they can be unit tested without a world. Values are first guesses to tune in PIE. */
+/** Parkour move rules as plain numbers (cm, degrees), so they can be unit tested without a world. */
 namespace ARParkour
 {
 	enum class EMove : uint8
@@ -32,7 +32,7 @@ namespace ARParkour
 
 	/**
 	 * Whether the start match may pick a clip of this variant at this speed. A faster variant's approach can be warped down to a slow
-	 * speed and match well, but the climb after it still plays at that variant's pace (a crouched walk got the run mantle).
+	 * speed and match well, but the climb after it still plays at that variant's pace (ADR-9).
 	 */
 	inline bool VariantAllowedForSpeed(EVariant ClipVariant, float Speed)
 	{
@@ -40,10 +40,9 @@ namespace ARParkour
 	}
 
 	/**
-	 * Whether a clip entered at this speed skips its approach and starts at the takeoff. No clip is made for sprint speed: its run-up
-	 * brakes a sprint to the clip's run pace in a fraction of a second. From MinSpeed the sprint loop runs up to the wall instead, and
-	 * only a run vault starts there: a stand or walk clip's approach is a step in from rest, and a mantle started at the takeoff
-	 * rises before its hands reach the edge (feet and shins through the obstacle, 24-29 cm in the motion regression).
+	 * Whether a clip entered at this speed skips its approach and starts at the takeoff (ADR-11). No clip is made for sprint speed, so
+	 * from MinSpeed the sprint loop runs up to the wall instead. Only a run vault starts there: a stand or walk clip's approach is a step
+	 * in from rest, and a mantle started at the takeoff rises before its hands reach the edge.
 	 */
 	inline bool StartsAtTakeoff(EMove Move, EVariant ClipVariant, float Speed, float MinSpeed)
 	{
@@ -93,16 +92,15 @@ namespace ARParkour
 	};
 
 	constexpr float VaultMinHeight = 50.f;
-	/** The vault clip (Hurdle_1_0) is made for 100 cm; stretched higher the legs go through the top (measured: 19 cm deep at 120, 7 at 90). */
+	/** The vault clip (Hurdle_1_0) is made for 100 cm; stretched higher the legs go through the top (ADR-10). */
 	constexpr float VaultMaxHeight = 95.f;
-	/** The vault clip (Hurdle_1_0) crosses about this much; a thicker obstacle is climbed onto instead (measured: 90 cm fails). */
+	/** The vault clip (Hurdle_1_0) crosses about this much; a thicker obstacle is climbed onto instead. */
 	constexpr float VaultMaxThickness = 59.f;
 	/**
-	 * The tallest mantle. The step-up clip (Mantle_1_0, hands on a ledge of about 1.1 m) is used up to a 2 m block, the climbing clip
-	 * (Climb_Start_2_5, hands on a ledge of about 2.6 m, it jumps to the ledge) from 215 cm, authored for 261 cm; a taller wall is a plain jump.
+	 * The tallest mantle; a taller wall is a plain jump. The clips' height ranges are set per clip (FARParkourClip::MinHeight/MaxHeight).
 	 */
 	constexpr float MantleMaxHeight = 275.f;
-	/** A mantle of at least this height needs the wall this far away, closer the body ends up inside it (measured: 14-23 cm deep at a wall distance of 56 cm, 5-7 cm from 85 cm). */
+	/** A mantle of at least this height needs the wall this far away, closer the body ends up inside it (ADR-6). */
 	constexpr float TallMantleMinHeight = 150.f;
 	constexpr float TallMantleMinWallDistance = 80.f;
 	/** A mantle needs a top at least this many capsule radii deep, or the capsule would hang over the far edge. */
@@ -123,7 +121,6 @@ namespace ARParkour
 
 		if (Obstacle.Height >= VaultMinHeight && Obstacle.Height <= VaultMaxHeight)
 		{
-			// Too thick to cross, or nothing to land on behind it: climb onto the top instead.
 			return (Obstacle.Thickness <= VaultMaxThickness && Obstacle.bLandingBehind) ? EMove::Vault : EMove::Mantle;
 		}
 
@@ -135,7 +132,7 @@ namespace ARParkour
 		return EMove::None;
 	}
 
-	/** True when a tall mantle starts closer to the wall than the clips' approach: the clip starts late (see PlayClip) instead of the whole approach being squeezed. */
+	/** True when a tall mantle starts closer to the wall than the clips' approach; ar.Parkour.CloseWall decides what then (late start, step back or no move). */
 	inline bool MantleTooClose(EMove Move, float Height, float WallDistance)
 	{
 		return Move == EMove::Mantle && Height >= TallMantleMinHeight && WallDistance < TallMantleMinWallDistance;
