@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Animation/Skeleton.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "ARAnimAssetLibrary.generated.h"
 
@@ -38,4 +39,50 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
 	static bool AddLayeredSlot(UAnimBlueprint* AnimBlueprint, const UAnimBlueprint* Reference, FName SlotName);
+
+	/**
+	 * The translation retargeting mode of every bone of the skeleton, in bone order, as "bone=Mode" (the bone tree of the Skeleton
+	 * editor, which Python cannot read). The first entry tells whether the skeleton takes the modes of a compatible skeleton.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static TArray<FString> GetTranslationRetargeting(const USkeleton* Skeleton);
+
+	/** Sets the translation retargeting mode of a bone, and of all bones below it if asked. The caller saves the asset. */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static bool SetTranslationRetargeting(USkeleton* Skeleton, FName BoneName, TEnumAsByte<EBoneTranslationRetargetingMode::Type> Mode,
+		bool bChildrenToo);
+
+	/**
+	 * Sets one cell of a float range column of a chooser table: the row passes when the input is within Min..Max. NestedTable names
+	 * a table nested in ChooserTable (None: the table itself). Python cannot reach the cells. The caller saves the asset.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static bool SetChooserFloatRange(UObject* ChooserTable, FName NestedTable, int32 Column, int32 Row, float Min, float Max);
+
+	/** The cells of a float range column, one "Min..Max" per row ("-inf"/"inf" for an open end): empty when it is not such a column. */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static TArray<FString> GetChooserFloatRanges(UObject* ChooserTable, FName NestedTable, int32 Column);
+
+	/**
+	 * Replaces the montage's first slot track with the given pieces played one after another: piece i is Animations[i] from
+	 * StartTimes[i] to EndTimes[i] (s). Python cannot set where a segment starts. The caller saves the asset.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static bool SetMontageSegments(UAnimMontage* Montage, const TArray<UAnimSequenceBase*>& Animations, const TArray<float>& StartTimes, const TArray<float>& EndTimes);
+
+	/**
+	 * Replaces the animations of a Pose Search database: clip i is searched from StartTimes[i] to EndTimes[i] (s; 0 and 0: the whole
+	 * clip). Then builds the search index and returns whether it built, so a clip the schema cannot use fails here. Python cannot
+	 * make the entries. The caller saves the asset.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static bool SetPoseSearchAnimations(UObject* Database, const TArray<UAnimSequenceBase*>& Animations, const TArray<float>& StartTimes, const TArray<float>& EndTimes);
+
+	/**
+	 * Gives a chooser table a row that returns Asset, or updates the row that already returns it. TagsPerColumn has one entry per
+	 * column: for a gameplay tag column the tags the row asks for, separated by commas (empty: any); for other columns the entry is
+	 * ignored and a new cell keeps the column's default. The caller saves the asset.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static bool SetChooserAssetRow(UObject* ChooserTable, const TArray<FString>& TagsPerColumn, UObject* Asset);
 };
