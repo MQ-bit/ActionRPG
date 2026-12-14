@@ -32,6 +32,38 @@ float UARCharacterMovementComponent::GetMaxSpeed() const
 	return (WalkSpeedCap > 0.f && IsMovingOnGround()) ? FMath::Min(Speed, WalkSpeedCap) : Speed;
 }
 
+void UARCharacterMovementComponent::SetSlideDeceleration(float CmPerSecondSquared)
+{
+	const bool bWasSliding = SlideDeceleration > 0.f;
+	SlideDeceleration = FMath::Max(0.f, CmPerSecondSquared);
+	const bool bSliding = SlideDeceleration > 0.f;
+	if (bSliding == bWasSliding)
+	{
+		return;
+	}
+	if (bSliding)
+	{
+		bSeparateBrakingFrictionBeforeSlide = bUseSeparateBrakingFriction;
+		BrakingFrictionBeforeSlide = BrakingFriction;
+	}
+	// Ground friction brakes in proportion to the speed and would stop the glide within a few steps.
+	bUseSeparateBrakingFriction = bSliding || bSeparateBrakingFrictionBeforeSlide;
+	BrakingFriction = bSliding ? 0.f : BrakingFrictionBeforeSlide;
+}
+
+void UARCharacterMovementComponent::CopyMovementSettings(const FGameplayTag& FromStance, const FGameplayTag& ToStance)
+{
+	if (const FGaitSettings* Settings = MovementSettings.Find(FromStance))
+	{
+		SetMovementSettings(ToStance, FGaitSettings(*Settings));
+	}
+}
+
+float UARCharacterMovementComponent::GetMaxBrakingDeceleration() const
+{
+	return SlideDeceleration > 0.f ? SlideDeceleration : Super::GetMaxBrakingDeceleration();
+}
+
 // With GASP locomotion off each override skips the GASP level on purpose: that level overwrites RotationRate (mode change), MaxWalkSpeed
 // (every walking step) and the rotation flags.
 

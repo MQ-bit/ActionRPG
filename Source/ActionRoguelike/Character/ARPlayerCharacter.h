@@ -53,9 +53,16 @@ public:
 	/** Sprint is held and allowed: not locked on (strafing), attacking, aiming a throw or crouched. */
 	bool IsSprinting() const;
 
-	/** Crouches, or stands up if crouched (and there is room). Bound to CrouchAction; also an exec command for tests. */
+	/** Crouches, or stands up if crouched (and there is room); from a sprint it slides into the crouch. Bound to CrouchAction; also an exec command for tests. */
 	UFUNCTION(Exec)
 	void ARCrouch();
+
+	/**
+	 * Sliding: move, jump, attack, crouch and sprint presses wait for its end. With GASP locomotion the body glides on the speed it
+	 * had, in a slide stance that motion matching animates, and this is true until it starts to get up; without GASP locomotion the
+	 * slide clip moves the body by root motion.
+	 */
+	bool IsSliding() const;
 
 	/** Console command `ARJump`: same path as the jump input, for testing without a keyboard. */
 	UFUNCTION(Exec)
@@ -163,6 +170,18 @@ protected:
 
 	bool bWalking = false;
 	bool bSprintHeld = false;
+	/** A slide stance is set: through the glide and while the body gets up after it. */
+	bool bSlideStance = false;
+	bool bSlideGliding = false;
+	double SlideGetUpEndTime = 0.0;
+
+	void BeginSlideStance();
+	void BeginSlideGetUp();
+	void EndSlideStance();
+	void UpdateSlideStance();
+
+	/** One stance for the glide and one per way of getting up, so motion matching searches only the clips of that phase. */
+	void RefreshSlideStance();
 
 	/** Sets the movement component's ground speed from the walk and sprint inputs (ARMovement::GroundSpeed). */
 	void UpdateGroundSpeed();
@@ -321,6 +340,30 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float HardLandingMinHeight = 200.f;
+
+	/** Without GASP locomotion: root-motion clip (run-in, slide, stop in a crouch) played when the crouch key is pressed in a sprint. Optional: without it the press only crouches. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide")
+	TObjectPtr<UAnimMontage> SlideMontage;
+
+	/** Ground speed (cm/s) from which a sprint slides; between the jog and the sprint speed. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "0"))
+	float SlideMinSpeed = 500.f;
+
+	/** With GASP locomotion: how fast the glide loses speed (cm/s2). */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "1"))
+	float SlideDeceleration = 350.f;
+
+	/** With GASP locomotion: below this ground speed (cm/s) the glide is over and the body gets up; input counts again. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "0"))
+	float SlideGetUpSpeed = 330.f;
+
+	/** With GASP locomotion: how long (s) the slide stance stays while the body gets up, so the get-up clips are not cut. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "0"))
+	float SlideGetUpSeconds = 0.9f;
+
+	/** With GASP locomotion: braking (cm/s2) while getting up without a move input; the stop clips stop this fast. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "1"))
+	float SlideStopDeceleration = 1000.f;
 
 	/** Sit-down and stand-up clips, played when crouching or standing up in place. A movement input cuts them. Optional. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch")

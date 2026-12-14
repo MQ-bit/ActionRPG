@@ -28,13 +28,26 @@ public:
 	 */
 	void SetWalkSpeedCap(float CapCmPerSecond) { WalkSpeedCap = CapCmPerSecond; }
 
+	/**
+	 * Slide: until set back to 0 the body brakes by this constant deceleration (cm/s2) and without friction, so it glides to a stop
+	 * instead of stopping like a walk. Motion matching predicts the path from the same values.
+	 */
+	void SetSlideDeceleration(float CmPerSecondSquared);
+
+	/** Gives a stance the gait settings of another one: a stance without settings of its own moves at the plugin's built-in speeds. */
+	void CopyMovementSettings(const FGameplayTag& FromStance, const FGameplayTag& ToStance);
+
 	virtual float GetMaxSpeed() const override;
+	virtual float GetMaxBrakingDeceleration() const override;
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "GASP")
 	bool bGaspLocomotion = false;
 
 	float WalkSpeedCap = 0.f;
+	float SlideDeceleration = 0.f;
+	bool bSeparateBrakingFrictionBeforeSlide = false;
+	float BrakingFrictionBeforeSlide = 0.f;
 
 	virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
 	virtual void PhysWalking(float DeltaTime, int32 Iterations) override;
