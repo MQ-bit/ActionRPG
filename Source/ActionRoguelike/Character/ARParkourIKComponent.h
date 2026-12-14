@@ -41,6 +41,10 @@ public:
 
 	bool IsActive() const { return bActive; }
 
+	/** Off: the feet are only kept out of the wall, not pulled against it while a hand holds the ledge (clips that place the feet themselves). Reset by End(). */
+	void SetPullFeetToWall(bool bPull) { bPullFeetToWall = bPull; }
+	bool PullsFeetToWall() const { return bPullFeetToWall; }
+
 	/** True while the montage is within its last WindowSeconds (its blend-out included): the feet may be planted on the ledge then. */
 	bool InFinalPhase(const UAnimInstance* MainAnimInstance, float WindowSeconds) const;
 
@@ -49,6 +53,7 @@ public:
 
 private:
 	bool bActive = false;
+	bool bPullFeetToWall = true;
 	TWeakObjectPtr<const UPrimitiveComponent> Ledge;
 	FVector Inward = FVector::ZeroVector;
 	TWeakObjectPtr<UAnimMontage> Montage;
