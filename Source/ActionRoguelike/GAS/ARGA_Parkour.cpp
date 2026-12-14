@@ -4,6 +4,7 @@
 
 #include "ActionRoguelike.h"
 #include "AbilitySystemComponent.h"
+#include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -38,6 +39,13 @@ namespace
 	constexpr float StepBackMaxCm = 40.f;
 	constexpr float StepBackWalkSpeed = 170.f;
 	constexpr float StepBackMaxSpeed = 150.f;
+	void SetWalkSpeedCap(const ACharacter* Character, float CapCmPerSecond)
+	{
+		if (UARCharacterMovementComponent* Movement = Cast<UARCharacterMovementComponent>(Character->GetCharacterMovement()))
+		{
+			Movement->SetWalkSpeedCap(CapCmPerSecond);
+		}
+	}
 	TAutoConsoleVariable<int32> CVarMatchFeet(TEXT("ar.Parkour.MatchFeet"), 1, TEXT("1 compares the feet with the clip's feet when picking the start of a matched parkour move, 0 leaves them out."));
 	/** Obstacles deeper than this count as "very thick"; only the vault limit (75) matters. */
 	constexpr float MaxThicknessProbe = 400.f;
@@ -48,10 +56,28 @@ namespace
 	 * than that is run up to first (moving) or not parkoured at all (standing).
 	 */
 	constexpr float GlideMaxCm = 60.f;
+	/** Step of the search for a mantle top's far edge beyond the probed depth (cm). */
+	constexpr float FarEdgeStepCm = 5.f;
 
 	ARParkour::EMove ClipMove(const FARParkourClip& Clip)
 	{
 		return Clip.Move == EARParkourMoveKind::Mantle ? ARParkour::EMove::Mantle : ARParkour::EMove::Vault;
+	}
+
+	/** Root travel of a clip's exit (cm): its tail, then its stop clip from StopStart. */
+	float ExitTravelCm(const UAnimMontage* Tail, const UAnimMontage* Stop, float StopStart)
+	{
+		const FAnimExtractContext Context(0.0, true);
+		float Distance = 0.f;
+		if (Tail)
+		{
+			Distance += static_cast<float>(Tail->ExtractRootMotionFromTrackRange(0.f, Tail->GetPlayLength(), Context).GetTranslation().Size2D());
+		}
+		if (Stop)
+		{
+			Distance += static_cast<float>(Stop->ExtractRootMotionFromTrackRange(StopStart, Stop->GetPlayLength(), Context).GetTranslation().Size2D());
+		}
+		return Distance;
 	}
 }
 
@@ -88,6 +114,11 @@ bool UARGA_Parkour::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, 
 
 int32 UARGA_Parkour::PickClipIndex(const FProbeResult& Result, const ACharacter* Character) const
 {
+	return PickClipIndex(Result, ARParkour::VariantForSpeed(Character->GetVelocity().Size2D()));
+}
+
+int32 UARGA_Parkour::PickClipIndex(const FProbeResult& Result, ARParkour::EVariant Variant) const
+{
 	TArray<ARParkour::FClipRule> Rules;
 	Rules.Reserve(Clips.Num());
 	for (const FARParkourClip& Clip : Clips)
@@ -95,7 +126,7 @@ int32 UARGA_Parkour::PickClipIndex(const FProbeResult& Result, const ACharacter*
 		Rules.Add({ClipMove(Clip),
 			Clip.MinHeight, Clip.MaxHeight, static_cast<ARParkour::EVariant>(Clip.Variant)});
 	}
-	return ARParkour::PickClip(Rules, Result.Move, Result.Height, ARParkour::VariantForSpeed(Character->GetVelocity().Size2D()));
+	return ARParkour::PickClip(Rules, Result.Move, Result.Height, Variant);
 }
 
 bool UARGA_Parkour::IsTooFar(const FProbeResult& Result, const FGameplayAbilityActorInfo* ActorInfo) const
@@ -183,9 +214,8 @@ void UARGA_Parkour::BeginStepBack(const FProbeResult& Result)
 	Movement->StopMovementImmediately();
 	// Walk backwards facing the wall: the body must not turn toward the movement (the lock-on strafe does the same).
 	bSavedOrientToMovement = Movement->bOrientRotationToMovement;
-	SavedMaxWalkSpeed = Movement->MaxWalkSpeed;
 	Movement->bOrientRotationToMovement = false;
-	Movement->MaxWalkSpeed = StepBackWalkSpeed;
+	SetWalkSpeedCap(Character, StepBackWalkSpeed);
 	bStepBackActive = true;
 	StepBackTicks = 0;
 	StepBackTotal = FMath::Clamp(StepBackTargetWallCm - Result.WallDistance, 0.f, StepBackMaxCm);
@@ -205,7 +235,7 @@ void UARGA_Parkour::EndStepBack()
 	bStepBackActive = false;
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	Movement->bOrientRotationToMovement = bSavedOrientToMovement;
-	Movement->MaxWalkSpeed = SavedMaxWalkSpeed;
+	SetWalkSpeedCap(Character, 0.f);
 	Movement->StopMovementImmediately();
 	Character->GetWorld()->GetTimerManager().ClearTimer(StepBackTimer);
 }
@@ -462,7 +492,9 @@ bool UARGA_Parkour::PlayClip(const FProbeResult& Result, int32 Index)
 			&& Support.ImpactNormal.Z >= 0.7f && FMath::Abs(Support.ImpactPoint.Z + Result.HalfHeight - Center.Z) <= 12.f;
 	};
 	bool bRigid = false;
-	bEndAtCancel = false;
+	RunThroughEnd = 0.f;
+	bRunsOffTop = false;
+	bCoastsToStop = false;
 	FVector RigidCenter = FVector::ZeroVector;
 	if (Clip.bRigidAfterLedge && Clip.BackLedgeEnd > Clip.ApproachEnd && Clip.AuthoredHeightCm > 0.f)
 	{
@@ -489,20 +521,96 @@ bool UARGA_Parkour::PlayClip(const FProbeResult& Result, int32 Index)
 		// the clip's speed while the pose keeps running, and the feet slide when the run takes over. With a direction held the move ends at
 		// MoveCancelFrom anyway, so the clip only has to fit the top up to there: it plays as made and CheckMoveCancel ends it.
 		const AARPlayerCharacter* Player = Cast<AARPlayerCharacter>(Character);
-		if (!bRigid && Result.Move == ARParkour::EMove::Mantle && Clip.MoveCancelFrom > StartPosition && Player && Player->IsMoveInputHeld())
+		if (!bRigid && Result.Move == ARParkour::EMove::Mantle && Clip.MoveCancelFrom > StartPosition && Player)
 		{
 			const FVector MovedCancel = Montage->ExtractRootMotionFromTrackRange(StartPosition, Clip.MoveCancelFrom, Context).GetTranslation();
 			const float PastCancel = static_cast<float>(MovedCancel.Size2D()) - ReferenceDistance;
 			FVector CancelCenter(Result.FrontEdgePoint.X + Forward.X * PastCancel, Result.FrontEdgePoint.Y + Forward.Y * PastCancel,
 				FloorZ + static_cast<float>(MovedCancel.Z) + LedgeShift + Result.HalfHeight);
-			const bool bOnTop = FloorUnder(CancelCenter, Support);
-			CancelCenter.Z = Support.ImpactPoint.Z + Result.HalfHeight + 2.f;
-			bRigid = bEndAtCancel = bOnTop && !CapsuleBlockedAt(CancelCenter);
-			if (bRigid)
+			const bool bCancelOnTop = FloorUnder(CancelCenter, Support);
+			if (bCancelOnTop && Player->IsMoveInputHeld())
 			{
-				RigidCenter.Z = CancelCenter.Z;
+				CancelCenter.Z = Support.ImpactPoint.Z + Result.HalfHeight + 2.f;
+				if (!CapsuleBlockedAt(CancelCenter))
+				{
+					RunThroughEnd = Clip.MoveCancelFrom;
+					RigidCenter.Z = CancelCenter.Z;
+				}
+				UE_LOG(LogAR, Verbose, TEXT("[Parkour] run-through: %.0f cm past the edge at %.2f s, on the top -> %s"), PastCancel, Clip.MoveCancelFrom, RunThroughEnd > 0.f ? TEXT("rigid until then") : TEXT("landing warp"));
 			}
-			UE_LOG(LogAR, Verbose, TEXT("[Parkour] run-through: %.0f cm past the edge at %.2f s, on the top %d -> %s"), PastCancel, Clip.MoveCancelFrom, bOnTop, bRigid ? TEXT("rigid until then") : TEXT("landing warp"));
+			else
+			{
+				// The clip is never squeezed onto the top (ADR-7, Docs/features/parkour/decisions.md): coast to a stop, off the far side, or the standing clip.
+				const float Radius = Character->GetCapsuleComponent()->GetScaledCapsuleRadius();
+				const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+				const FVector EdgeCenter = Result.FrontEdgePoint + FVector(0.f, 0.f, Result.HalfHeight + 2.f);
+				if (bCancelOnTop)
+				{
+					CancelCenter.Z = Support.ImpactPoint.Z + Result.HalfHeight + 2.f;
+				}
+				const float LandingPast = static_cast<float>(FVector::DotProduct(Result.Target - Result.FrontEdgePoint, Forward)) + FMath::Max(Clip.WarpOffsetForwardCm, 0.f);
+				const float Exit = ExitTravelCm(Clip.ExitTailMontage.LoadSynchronous(), Clip.ExitStopMontage.LoadSynchronous(), Clip.ExitStopStart);
+				// The slide after the handover, plus what the 30 Hz end check can be late by and a hand of slack.
+				const float Friction = (Movement->bUseSeparateBrakingFriction ? Movement->BrakingFriction : Movement->GroundFriction) * Movement->BrakingFrictionFactor;
+				const float Coast = ARParkour::BrakingDistance(Speed, Friction, Movement->BrakingDecelerationWalking) + Speed / 30.f + 10.f;
+				const float StopNeeds = LandingPast + Exit + Radius;
+				const float CoastNeeds = PastCancel + Coast + Radius;
+				// The probe measures the top only as far as a landing needs.
+				const float ScanTo = FMath::Max3(PastEnd, StopNeeds, CoastNeeds);
+				float FarEdge = Result.TopDepth;
+				while (FarEdge < ScanTo && FloorUnder(EdgeCenter + Forward * (FarEdge + FarEdgeStepCm), Support))
+				{
+					FarEdge += FarEdgeStepCm;
+				}
+				const bool bRoomToStop = bCancelOnTop && StopNeeds <= FarEdge;
+				// Only a run: a walk brakes within a hand's width, so its coast is just a blend from mid-stride to idle and the feet slide.
+				const bool bRoomToCoast = bCancelOnTop && Clip.Variant == EARParkourVariant::Run && CoastNeeds <= FarEdge
+					&& !CapsuleBlockedAt(CancelCenter) && ExitPathClear(Character, CancelCenter, Forward, Coast);
+				if (bRoomToCoast)
+				{
+					RunThroughEnd = Clip.MoveCancelFrom;
+					bCoastsToStop = true;
+					RigidCenter.Z = CancelCenter.Z;
+				}
+				// A run with no room to coast goes off the top even where its stop clip would fit: that stop starts from a squeezed landing.
+				else if (PastEnd > FarEdge && (!bRoomToStop || Clip.Variant == EARParkourVariant::Run))
+				{
+					// The capsule is clear of the top here (the far edge lies within a step past FarEdge).
+					const float Clear = FarEdge + FarEdgeStepCm + Radius + 2.f;
+					float Time = FMath::Max(Clip.BackLedgeEnd, StartPosition);
+					while (Time < Montage->GetPlayLength()
+						&& Montage->ExtractRootMotionFromTrackRange(StartPosition, Time, Context).GetTranslation().Size2D() - ReferenceDistance < Clear)
+					{
+						Time += 1.f / 30.f;
+					}
+					// Only onto free floor about as high as the floor in front: no wall behind the obstacle, no drop into a pit.
+					const FVector Over = EdgeCenter + Forward * Clear;
+					FHitResult Behind;
+					const bool bFloorBehind = Character->GetWorld()->LineTraceSingleByChannel(Behind, Over, Over - FVector(0.f, 0.f, Result.HalfHeight + Result.Height + 50.f),
+						ECC_Visibility, FCollisionQueryParams(SCENE_QUERY_STAT(ARParkourFloorBehind), false, Character)) && Behind.ImpactNormal.Z >= 0.7f;
+					if (Time < Montage->GetPlayLength() && bFloorBehind && !CapsuleBlockedAt(Over) && !CapsuleBlockedAt(Behind.ImpactPoint + FVector(0.f, 0.f, Result.HalfHeight + 2.f)))
+					{
+						RunThroughEnd = Time;
+						bRunsOffTop = true;
+						RigidCenter.Z = Over.Z;
+					}
+				}
+				// The standing climb ends on the top without a run-out.
+				const int32 StandIndex = RunThroughEnd <= 0.f && !bRoomToStop && Clip.Variant == EARParkourVariant::Walk ? PickClipIndex(Result, ARParkour::EVariant::Stand) : INDEX_NONE;
+				const bool bStandInstead = StandIndex != INDEX_NONE && StandIndex != Index && Clips[StandIndex].Variant == EARParkourVariant::Stand
+					&& Result.WallDistance - Clips[StandIndex].ReferenceDistanceCm <= GlideMaxCm;
+				UE_LOG(LogAR, Verbose, TEXT("[Parkour] no squeeze: early end %.0f cm in (on the top %d), far edge %.0f, the clip ends %.0f cm in, the coast needs %.0f, the stop %.0f -> %s"),
+					PastCancel, bCancelOnTop, FarEdge, PastEnd, CoastNeeds, StopNeeds,
+					bCoastsToStop ? TEXT("coast from the early end") : bRunsOffTop ? *FString::Printf(TEXT("off the far side at %.2f s"), RunThroughEnd)
+					: bStandInstead ? TEXT("the standing clip instead") : TEXT("landing warp"));
+				if (bStandInstead)
+				{
+					Warp->RemoveWarpTarget(ARParkour::ApproachWarpTargetName());
+					Warp->RemoveWarpTarget(ARParkour::BackLedgeWarpTargetName());
+					return PlayClip(Result, StandIndex);
+				}
+			}
+			bRigid = RunThroughEnd > 0.f;
 		}
 		UE_LOG(LogAR, Verbose, TEXT("[Parkour] rigid end: %.0f cm past the edge, supported %d, fits the top %d (top depth %.0f) -> %s"), PastEnd, bSupported, bFitsTop, Result.TopDepth, bRigid ? TEXT("rigid") : TEXT("landing warp"));
 	}
@@ -540,7 +648,7 @@ bool UARGA_Parkour::PlayClip(const FProbeResult& Result, int32 Index)
 	}
 	EntrySpeed = Speed;
 	float PlayRate = Clip.PlayRate;
-	if (bEndAtCancel)
+	if (RunThroughEnd > 0.f)
 	{
 		const float ClipSpeed = Montage->ExtractRootMotionFromTrackRange(StartPosition, StartPosition + 1.f / 30.f, FAnimExtractContext(0.0, true)).GetTranslation().Size2D() * 30.f;
 		PlayRate *= ARParkour::RunThroughPlayRate(Speed, ClipSpeed);
@@ -690,8 +798,8 @@ bool UARGA_Parkour::TryBeginExit()
 {
 	ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	const AARPlayerCharacter* Player = Cast<AARPlayerCharacter>(Character);
-	// A run-through (bEndAtCancel) has no room on the top for more of the clip.
-	if (!bMontageMove || bEndAtCancel || !Player || Player->IsMoveInputHeld() || !Clips.IsValidIndex(ActiveClipIndex)
+	// A run-through has no room on the top for more of the clip.
+	if (!bMontageMove || RunThroughEnd > 0.f || !Player || Player->IsMoveInputHeld() || !Clips.IsValidIndex(ActiveClipIndex)
 		|| CVarStopExit.GetValueOnGameThread() == 0 || CapsuleBlockedAt(Character->GetActorLocation(), ArrivalInset))
 	{
 		return false;
@@ -703,17 +811,8 @@ bool UARGA_Parkour::TryBeginExit()
 	{
 		return false;
 	}
-	const FAnimExtractContext Context(0.0, true);
-	float Distance = 0.f;
-	if (Tail)
-	{
-		Distance += static_cast<float>(Tail->ExtractRootMotionFromTrackRange(0.f, Tail->GetPlayLength(), Context).GetTranslation().Size2D());
-	}
-	if (Stop)
-	{
-		Distance += static_cast<float>(Stop->ExtractRootMotionFromTrackRange(Clip.ExitStopStart, Stop->GetPlayLength(), Context).GetTranslation().Size2D());
-	}
-	if (!ExitPathClear(Character, Distance))
+	const float Distance = ExitTravelCm(Tail, Stop, Clip.ExitStopStart);
+	if (!ExitPathClear(Character, Character->GetActorLocation(), Character->GetActorForwardVector(), Distance))
 	{
 		UE_LOG(LogAR, Verbose, TEXT("[Parkour] exit: %.0f cm ahead is blocked or has no floor -> no exit"), Distance);
 		return false;
@@ -778,14 +877,13 @@ void UARGA_Parkour::CheckExitCancel()
 	}
 }
 
-bool UARGA_Parkour::ExitPathClear(const ACharacter* Character, float DistanceCm) const
+bool UARGA_Parkour::ExitPathClear(const ACharacter* Character, const FVector& Start, const FVector& Forward, float DistanceCm) const
 {
 	const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
 	const float StepHeight = Character->GetCharacterMovement()->MaxStepHeight;
-	const FVector Start = Character->GetActorLocation();
-	const FVector Way = Character->GetActorForwardVector().GetSafeNormal2D() * (DistanceCm + Radius);
+	const FVector Way = Forward.GetSafeNormal2D() * (DistanceCm + Radius);
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARParkourExit), false, Character);
 	// The bottom of the swept capsule is a step above the feet: the floor and what the capsule walks over are not walls.
 	const FVector Lift(0.f, 0.f, StepHeight * 0.5f);
@@ -829,8 +927,9 @@ void UARGA_Parkour::CheckMoveCancel()
 	}
 	const float Distance = ARParkour::MoveCancelDistance(MontageTarget - Player->GetActorLocation(), Player->GetActorForwardVector());
 	// A run-through has no landing on the top: it ends here even when the direction was let go, before the clip runs off the top.
-	const bool bRunThroughEnds = bEndAtCancel && AnimInstance->Montage_GetPosition(Montage) >= ActiveMoveCancelFrom;
-	if (!bRunThroughEnds && !ARParkour::MoveCancelAllowed(AnimInstance->Montage_GetPosition(Montage), ActiveMoveCancelFrom, Player->IsMoveInputHeld(), Distance))
+	const bool bRunThroughEnds = RunThroughEnd > 0.f && AnimInstance->Montage_GetPosition(Montage) >= RunThroughEnd;
+	// On the way off the far side a direction does not end the move early: the capsule would be given back half over the far edge.
+	if (!bRunThroughEnds && (bRunsOffTop || !ARParkour::MoveCancelAllowed(AnimInstance->Montage_GetPosition(Montage), ActiveMoveCancelFrom, Player->IsMoveInputHeld(), Distance)))
 	{
 		return;
 	}
@@ -1075,15 +1174,16 @@ void UARGA_Parkour::CleanUpMontageMove(bool bArrived)
 	EndHandIK();
 
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
-	// Holding a direction on arrival: the run goes on at the speed it came in with. Restarted from the clip's last speed (0-130 cm/s),
-	// the legs patter in place while the character speeds up again (a sprint onto a deep top).
+	// The entry speed is carried over: restarted from the clip's last speed (0-130 cm/s) the legs patter in place (ADR-7). Unclamped where the player does not steer.
 	const AARPlayerCharacter* Player = Cast<AARPlayerCharacter>(Character);
-	const FVector Carry = bArrived && Player && Player->IsMoveInputHeld()
-		? Character->GetActorForwardVector().GetSafeNormal2D() * FMath::Min(EntrySpeed, Movement->MaxWalkSpeed)
+	const bool bOffTop = bArrived && bRunsOffTop;
+	const bool bHeld = Player && Player->IsMoveInputHeld();
+	const FVector Carry = bArrived && Player && (bHeld || bOffTop || bCoastsToStop)
+		? Character->GetActorForwardVector().GetSafeNormal2D() * (bHeld && !bOffTop ? FMath::Min(EntrySpeed, Movement->MaxWalkSpeed) : EntrySpeed)
 		: FVector::ZeroVector;
 	Movement->Velocity = FVector::ZeroVector;
 	Movement->BrakingDecelerationFlying = SavedBrakingDecelerationFlying;
-	Movement->SetMovementMode(bArrived ? MOVE_Walking : MOVE_Falling);
+	Movement->SetMovementMode(bArrived && !bOffTop ? MOVE_Walking : MOVE_Falling);
 	Movement->Velocity = Carry;
 	UE_LOG(LogAR, Verbose, TEXT("[Parkour] end: carried speed %.0f"), Carry.Size());
 }

@@ -3,6 +3,7 @@
 #include "Character/ARCharacterBase.h"
 
 #include "AIController.h"
+#include "Character/ARCharacterMovementComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -13,8 +14,10 @@
 #include "GAS/ARGE_Energy.h"
 #include "TimerManager.h"
 
-AARCharacterBase::AARCharacterBase()
+AARCharacterBase::AARCharacterBase(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UARCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	// AGASPCharacter turns ticking on; the subclasses that need it turn it on themselves.
 	PrimaryActorTick.bCanEverTick = false;
 
 	AbilitySystemComponent = CreateDefaultSubobject<UARAbilitySystemComponent>(TEXT("AbilitySystemComponent"));

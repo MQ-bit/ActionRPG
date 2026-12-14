@@ -14,3 +14,6 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_InputTag_Attack, "InputTag.Attack", "Input bi
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Event_Attack_Hit, "Event.Attack.Hit", "Sent by the attack montage at the hit frame");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Data_Damage, "Data.Damage", "SetByCaller damage magnitude (negative = damage)");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Data_Energy, "Data.Energy", "SetByCaller amount added to Energy (negative = spend)");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Stance_Sliding, "GASP.Stance.Sliding", "Gliding on the ground in a slide");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Stance_SlidingToCrouch, "GASP.Stance.SlidingToCrouch", "Getting up from a slide into a crouch");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Stance_SlidingToStand, "GASP.Stance.SlidingToStand", "Getting up from a slide to standing");

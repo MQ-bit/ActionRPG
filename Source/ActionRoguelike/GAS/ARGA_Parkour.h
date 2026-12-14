@@ -80,6 +80,8 @@ protected:
 
 	/** The clip the move would play, or INDEX_NONE. */
 	int32 PickClipIndex(const FProbeResult& Result, const ACharacter* Character) const;
+	/** The clip for this obstacle whose speed variant is closest to Variant, or INDEX_NONE. */
+	int32 PickClipIndex(const FProbeResult& Result, ARParkour::EVariant Variant) const;
 
 	/**
 	 * The clip's distance from the wall where it starts (cm): its reference distance, or for a clip that starts at the takeoff at this
@@ -134,8 +136,8 @@ protected:
 	void OnExitMontageEnded(UAnimMontage* Montage, bool bInterrupted, int32 PlaybackId);
 	/** A direction or a jump press during the exit gives the character back at once. */
 	void CheckExitCancel();
-	/** No wall within DistanceCm ahead and floor under the way, so the exit's root motion neither pushes into a wall nor walks off an edge. */
-	bool ExitPathClear(const ACharacter* Character, float DistanceCm) const;
+	/** No wall within DistanceCm ahead of Start and floor under the way, so the exit's root motion (or a coast) neither pushes into a wall nor goes off an edge. */
+	bool ExitPathClear(const ACharacter* Character, const FVector& Start, const FVector& Forward, float DistanceCm) const;
 	/** The move's noise, once: when the exit starts or, without one, when the ability ends. */
 	void ReportMoveNoise();
 	bool bExitActive = false;
@@ -164,7 +166,6 @@ protected:
 	FVector StepBackDirection = FVector::ZeroVector;
 	FVector StepBackFrom = FVector::ZeroVector;
 	float StepBackTotal = 0.f;
-	float SavedMaxWalkSpeed = 0.f;
 	bool bSavedOrientToMovement = false;
 	bool bStepBackActive = false;
 	int32 StepBackTicks = 0;
@@ -173,8 +174,12 @@ protected:
 	TWeakObjectPtr<UAnimMontage> ActiveMontage;
 	float ActiveMoveCancelFrom = 0.f;
 	float ActiveExitLocomotionPhase = -1.f;
-	/** The clip plays as made past a top too short for its end: CheckMoveCancel ends the move at MoveCancelFrom, held direction or not. */
-	bool bEndAtCancel = false;
+	/** Montage time (s) at which CheckMoveCancel ends a clip played as made on a top too short for its end (a run-through). 0 = not a run-through. */
+	float RunThroughEnd = 0.f;
+	/** The run-through goes over the top's far edge and the character drops to the floor behind. */
+	bool bRunsOffTop = false;
+	/** The run-through ends with the entry speed carried and no direction held: the movement component brakes the character on the top. */
+	bool bCoastsToStop = false;
 
 	/** Ground speed when the clip started (cm/s): a held direction resumes it when the move ends on its target. */
 	float EntrySpeed = 0.f;

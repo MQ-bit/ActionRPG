@@ -6,6 +6,7 @@
 #include "Tests/AutomationCommon.h"
 
 #include "AbilitySystemComponent.h"
+#include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Core/ARCamera.h"
 #include "Core/ARMovement.h"
@@ -25,6 +26,18 @@ bool FARMovementGroundSpeedTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("both held: sprint wins"), Speed(true, true, true), 650.f);
 	TestEqual(TEXT("sprint not allowed: jog"), Speed(false, true, false), 450.f);
 	TestEqual(TEXT("sprint not allowed, walk held: walk"), Speed(true, true, false), 300.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementSlideTest, "ActionRoguelike.Movement.Slide", AR_TEST_FLAGS)
+bool FARMovementSlideTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	TestTrue(TEXT("sprinting on the ground: slide"), CanStartSlide(true, true, 650.f, 500.f));
+	TestTrue(TEXT("at the minimum speed: slide"), CanStartSlide(true, true, 500.f, 500.f));
+	TestFalse(TEXT("sprint held but still slow: crouch"), CanStartSlide(true, true, 499.f, 500.f));
+	TestFalse(TEXT("fast without the sprint (root motion, a push): crouch"), CanStartSlide(false, true, 650.f, 500.f));
+	TestFalse(TEXT("in the air: crouch"), CanStartSlide(true, false, 650.f, 500.f));
 	return true;
 }
 
@@ -97,6 +110,17 @@ bool FARPlayerWalkTest::RunTest(const FString& Parameters)
 	Player->SetWalking(false);
 	TestFalse(TEXT("not walking after the release"), Player->IsWalking());
 	TestEqual(TEXT("the jog speed is back after the release"), Movement->MaxWalkSpeed, JogSpeed);
+
+	// A walk speed cap (the parkour step back) limits the ground speed without touching MaxWalkSpeed.
+	if (UARCharacterMovementComponent* ARMovement = Cast<UARCharacterMovementComponent>(Movement); TestNotNull(TEXT("the project's movement component"), ARMovement))
+	{
+		ARMovement->SetMovementMode(MOVE_Walking);
+		ARMovement->SetWalkSpeedCap(170.f);
+		TestEqual(TEXT("capped ground speed"), ARMovement->GetMaxSpeed(), 170.f);
+		TestEqual(TEXT("the cap leaves MaxWalkSpeed alone"), ARMovement->MaxWalkSpeed, JogSpeed);
+		ARMovement->SetWalkSpeedCap(0.f);
+		TestEqual(TEXT("no cap again"), ARMovement->GetMaxSpeed(), JogSpeed);
+	}
 
 	// A second press and release must not lose the jog speed (it is read once, not from the walking value).
 	Player->SetWalking(true);
