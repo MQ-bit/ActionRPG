@@ -31,6 +31,7 @@ void UARParkourIKComponent::Begin(UAnimMontage* InMontage, float InRamp)
 void UARParkourIKComponent::End()
 {
 	bActive = false;
+	bPullFeetToWall = true;
 	Ledge.Reset();
 	Inward = FVector::ZeroVector;
 	Montage.Reset();
