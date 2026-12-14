@@ -77,5 +77,10 @@ private:
 	/** Horizontal offset (cm, world) applied to each foot last frame to put it against the wall face; see UpdateFoot. */
 	FVector FootWallCm[2] = {FVector::ZeroVector, FVector::ZeroVector};
 
+	/** Ankle and ball joint of each foot as the animation had them last frame (world, without the lift and wall offset); see UpdateFoot. */
+	FVector LastFootPos[2] = {FVector::ZeroVector, FVector::ZeroVector};
+	FVector LastBallPos[2] = {FVector::ZeroVector, FVector::ZeroVector};
+	bool bHasLastFoot[2] = {false, false};
+
 	void UpdateFoot(int32 Side, const class UARParkourIKComponent* IK, float DeltaSeconds);
 };

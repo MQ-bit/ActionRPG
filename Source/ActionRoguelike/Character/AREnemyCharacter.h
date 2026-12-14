@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Character/ARCharacterBase.h"
+#include "Core/ARAlert.h"
 #include "AREnemyCharacter.generated.h"
 
 class UBehaviorTree;
@@ -27,6 +28,20 @@ public:
 	void SetLockedOn(bool bLocked);
 	bool IsLockedOn() const { return bLockedOn; }
 
+	/** Shows the alert state and gauge above the head; hidden while unaware with an empty gauge, while locked on, and after death. */
+	void SetAlertDisplay(ARAlert::EState State, float Gauge);
+	const ARAlert::FMarker& GetAlertMarker() const { return AlertMarker; }
+	bool IsAlertMarkerShown() const;
+
+	/** Picks the next patrol point (see ARPatrol::NextIndex) and where to face there. False without patrol points. */
+	bool AdvancePatrol(FVector& OutPoint, FVector& OutLookAt);
+
+	/** Patrol points in world space; empty for an enemy that stands still. */
+	const TArray<FVector>& GetPatrolWorldPoints() const { return PatrolWorldPoints; }
+
+	/** Sets the patrol in world space (tests and level scripts; the editor uses PatrolPoints). */
+	void SetPatrolWorldPoints(const TArray<FVector>& Points);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void OnDeath() override;
@@ -39,10 +54,23 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI")
 	TObjectPtr<UWidgetComponent> LockOnMarkerComponent;
 
+	/** '?' / '!' and the alert gauge above the head. The widget is UARAlertMarkerWidget (built in code). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI")
+	TObjectPtr<UWidgetComponent> AlertMarkerComponent;
+
 	bool bLockedOn = false;
+	ARAlert::FMarker AlertMarker;
 
 	UPROPERTY(EditDefaultsOnly, Category = "AI")
 	TObjectPtr<UBehaviorTree> BehaviorTree;
+
+	/** Patrol points relative to the placed enemy, walked in order and looped. One point is a guard post (faces the placed direction). None: stands still. */
+	UPROPERTY(EditInstanceOnly, Category = "AI|Patrol", meta = (MakeEditWidget))
+	TArray<FVector> PatrolPoints;
+
+	TArray<FVector> PatrolWorldPoints;
+	FVector HomeForward = FVector::ForwardVector;
+	int32 PatrolIndex = INDEX_NONE;
 
 	/** Seconds until the body is removed after death. 0 keeps it. */
 	UPROPERTY(EditDefaultsOnly, Category = "Death", meta = (ClampMin = "0"))

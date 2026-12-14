@@ -28,6 +28,7 @@ Plugins/*/Intermediate/
 
 # Fab Game Animation Sample clips: not for standalone redistribution, kept local
 /Content/Animations/Parkour/
+/Content/Animations/Takedown/
 
 # Paragon Kallari (Fab, 2.2 GB, not for standalone redistribution): kept local
 /Content/ParagonKallari/
@@ -89,3 +90,8 @@ Content/__ExternalObjects__/Survival_Character/
 # GASP-Refactored content staged for retargeting, and the crouch clips made from it (sample content, kept out of the repo like the parkour clips)
 /Plugins/GASP/
 /Content/Animations/Crouch/
+/Content/Animations/Sprint/
+/Content/Animations/Slide/
+
+# RamsterZ free animation pack (third-party sample content)
+/Content/RamsterZ_FreeAnims_Volume1/

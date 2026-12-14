@@ -1,0 +1,49 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Core/ARParkour.h"
+
+class AActor;
+class ACharacter;
+class UPrimitiveComponent;
+struct FHitResult;
+
+/** What the probe decided: the move, where the capsule ends up, and which way to face. */
+struct FARParkourProbeResult
+{
+	ARParkour::EMove Move = ARParkour::EMove::None;
+	FVector Target = FVector::ZeroVector;
+	/** Height the capsule centre rises to before crossing; clears the obstacle top. */
+	float ApexZ = 0.f;
+	FRotator Facing = FRotator::ZeroRotator;
+	/** Height of the obstacle top above the feet, used to pick the clip. */
+	float Height = 0.f;
+	float HalfHeight = 0.f;
+	/** Distance from the capsule centre to the wall surface, along the move direction. */
+	float WallDistance = 0.f;
+	/** Mantle: how deep the top is behind the front edge, measured as far as the capsule needs (cm); 0 for a vault. */
+	float TopDepth = 0.f;
+	TWeakObjectPtr<AActor> Obstacle;
+	/** The obstacle's front top edge at the point the probe hit, the direction into it, and the component that has the top. */
+	FVector FrontEdgePoint = FVector::ZeroVector;
+	FVector Inward = FVector::ForwardVector;
+	TWeakObjectPtr<UPrimitiveComponent> ObstacleComponent;
+};
+
+/** World queries of the parkour ability; the rules they feed (ARParkour::Classify and the rest) stay free of the world. */
+namespace ARParkourProbe
+{
+	/** Extends the base reach by LookAheadSeconds of ground travel. Returns false if no move is available. */
+	bool Probe(const ACharacter& Character, float BaseReachCm, float LookAheadSeconds, FARParkourProbeResult& Out);
+
+	/** The character's capsule overlaps something at Location; Inset shrinks it (cm), so touching a surface does not count. */
+	bool CapsuleBlockedAt(const ACharacter& Character, const FVector& Location, float Inset = 0.f);
+
+	/** No wall within DistanceCm ahead of Start and floor under the way, so an exit's root motion (or a coast) neither pushes into a wall nor goes off an edge. */
+	bool ExitPathClear(const ACharacter& Character, const FVector& Start, const FVector& Forward, float DistanceCm);
+
+	/** Walkable floor about a capsule's half height under Center (not the edge of a platform or a gap). */
+	bool FloorUnder(const ACharacter& Character, float HalfHeight, const FVector& Center, FHitResult& OutSupport);
+}

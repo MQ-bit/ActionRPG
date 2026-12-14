@@ -6,12 +6,14 @@
 #include "Core/ARParkour.h"
 #include "GAS/ARGameplayAbility.h"
 #include "GAS/ARParkourClip.h"
+#include "GAS/ARParkourProbe.h"
 #include "TimerManager.h"
 #include "ARGA_Parkour.generated.h"
 
+class UAbilitySystemComponent;
+class UAnimInstance;
 class UARParkourIKComponent;
 class UMotionWarpingComponent;
-class UPrimitiveComponent;
 class USpringArmComponent;
 
 /**
@@ -44,43 +46,34 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Parkour|Montage")
 	TArray<FARParkourClip> Clips;
 
-public:
 	/**
 	 * For the jump input buffer: a running character pressed jump with a wall ahead that is still too far for the clip. The caller
-	 * keeps the input and tries to activate every frame until the character has run up to the clip's distance.
+	 * keeps the input and tries to activate every frame until the character has run up to the clip's distance. Only when it gets there within
+	 * MaxWaitSeconds at its speed now: a press it cannot reach in time is a plain jump, not a lost input.
 	 */
-	bool ShouldBufferJump() const;
+	bool ShouldBufferJump(float MaxWaitSeconds) const;
 
 protected:
-	/** What the probe decided: the move, where the capsule ends up, and which way to face. */
-	struct FProbeResult
-	{
-		ARParkour::EMove Move = ARParkour::EMove::None;
-		FVector Target = FVector::ZeroVector;
-		/** Height the capsule centre rises to before crossing; clears the obstacle top. */
-		float ApexZ = 0.f;
-		FRotator Facing = FRotator::ZeroRotator;
-		/** Height of the obstacle top above the feet, used to pick the clip. */
-		float Height = 0.f;
-		float HalfHeight = 0.f;
-		/** Distance from the capsule centre to the wall surface, along the move direction. */
-		float WallDistance = 0.f;
-		/** Mantle: how deep the top is behind the front edge, measured as far as the capsule needs (cm); 0 for a vault. */
-		float TopDepth = 0.f;
-		TWeakObjectPtr<AActor> Obstacle;
-		/** The obstacle's front top edge at the point the probe hit, the direction into it, and the component that has the top. */
-		FVector FrontEdgePoint = FVector::ZeroVector;
-		FVector Inward = FVector::ForwardVector;
-		TWeakObjectPtr<UPrimitiveComponent> ObstacleComponent;
-	};
+	using FProbeResult = FARParkourProbeResult;
 
-	/** Traces in front of the avatar and classifies what it finds. False when there is no move. */
+	/** Probes up to DetectDistance plus DetectLookAheadSeconds of the avatar's travel (ARParkourProbe::Probe). False when there is no move. */
 	bool Probe(const FGameplayAbilityActorInfo* ActorInfo, FProbeResult& Out) const;
 
 	/** The clip the move would play, or INDEX_NONE. */
 	int32 PickClipIndex(const FProbeResult& Result, const ACharacter* Character) const;
+	/** The clip for this obstacle whose speed variant is closest to Variant, or INDEX_NONE. */
+	int32 PickClipIndex(const FProbeResult& Result, ARParkour::EVariant Variant) const;
 
-	/** The wall is more than the approach warp can absorb beyond the clip's reference distance. */
+	/**
+	 * The clip's distance from the wall where it starts (cm): its reference distance, or for a clip that starts at the takeoff at this
+	 * speed (ARParkour::StartsAtTakeoff) the distance left when its approach ends.
+	 */
+	float StartReferenceCm(const FARParkourClip& Clip, float Speed) const;
+
+	/** Whether a clip entered at this speed starts at its takeoff (ARParkour::StartsAtTakeoff). */
+	bool SkipsApproach(const FARParkourClip& Clip, float Speed) const;
+
+	/** The wall is more than the approach warp can absorb beyond the clip's reference distance; without a clip, more than GlideMaxCm from the capsule. */
 	bool IsTooFar(const FProbeResult& Result, const FGameplayAbilityActorInfo* ActorInfo) const;
 
 	/**
@@ -90,7 +83,10 @@ protected:
 	bool MatchStart(const FARParkourClip& Clip, UAnimMontage* Montage, const FProbeResult& Result, const ACharacter* Character,
 		float& OutStart, float& OutReference, float& OutCost, float& OutFootError) const;
 
-	/** The clip of the same move and obstacle height (any speed variant) with a matched start whose match is cheapest; Index when none is better. */
+	/**
+	 * The clip of the same move and obstacle height with the cheapest matched start, among the variants allowed at this speed; below a tall
+	 * mantle a clip of the character's own pace wins over a cheaper slower one. Index when none is better.
+	 */
 	int32 BestMatchedClip(const FProbeResult& Result, const ACharacter* Character, int32 Index) const;
 
 	/** Plays the matching montage with a warp target; false (and nothing changed) when there is none or it cannot play. */
@@ -99,6 +95,33 @@ protected:
 	/** Plays clip Index with its warp targets set for this wall. False (and nothing changed) when the montage cannot play. */
 	bool PlayClip(const FProbeResult& Result, int32 Index);
 
+	/** One clip as it would play for this probe: where it starts, and where its root motion puts the capsule relative to the front edge. */
+	struct FClipPlay;
+	void ResolveStart(FClipPlay& Play) const;
+	void AddLedgeWarps(const FClipPlay& Play, UMotionWarpingComponent& Warp) const;
+	/**
+	 * A vault started at its takeoff over an obstacle lower than the clip's keeps the clip's height through the back-ledge window and is lowered
+	 * in the landing window: lowered from the takeoff, the swinging foot meets the front top corner (ADR-26).
+	 */
+	bool HoldsBackLedgeLowering(const FClipPlay& Play) const;
+	/**
+	 * Whether the clip plays on as made after the ledge (a rigid end, OutCenter its last capsule spot), also as a run-through, coast or
+	 * run off the top (sets RunThroughEnd and the flags). OutStandIndex: play that standing clip instead.
+	 */
+	bool PlanRigidEnd(const FClipPlay& Play, FVector& OutCenter, int32& OutStandIndex);
+	void PlanShortTop(const FClipPlay& Play, const FVector& CancelCenter, bool bCancelOnTop, float PastCancel, float PastEnd,
+		FVector& InOutCenter, int32& OutStandIndex);
+	/** When the clip has the capsule clear of the top's far edge, over free floor behind it. */
+	bool FindRunOffTop(const FClipPlay& Play, float FarEdge, float Radius, float& OutTime, FVector& OutCenter) const;
+	/**
+	 * Where the capsule ends up: the probed target, moved along the move direction by the clip's offset when that spot is free (the
+	 * arrival check and the snap use the same spot, so the offset never causes a pop).
+	 */
+	FVector ShiftedLanding(const FClipPlay& Play) const;
+	/** Plays the montage and takes the character over for the move; false (warp targets removed) when it cannot play. */
+	bool StartClipMontage(const FClipPlay& Play, const FVector& Landing, UMotionWarpingComponent& Warp,
+		UAbilitySystemComponent& ASC, UAnimInstance& AnimInstance);
+	void ExtendCrouchBlendIn(UAnimMontage& Montage) const;
 
 	void StartInterpolatedMove(const FProbeResult& Result);
 
@@ -113,6 +136,23 @@ protected:
 
 	/** Arrival check and clean-up, one tick after the montage ended. */
 	void FinishMontageMove(int32 PlaybackId);
+
+	/**
+	 * The move is on its target with no direction held: plays the clip's exit (FARParkourClip::ExitTailMontage, then ExitStopMontage) on the
+	 * ground, so the stride the montage ends in comes to a stand in steps. False, and nothing changed, without an exit for the clip, with a
+	 * direction held, or when the way ahead is blocked or has no floor. True: the move is cleaned up and the ability ends with the exit.
+	 */
+	bool TryBeginExit();
+	bool PlayExitMontage(UAnimMontage* Montage, float StartPosition);
+	void OnExitMontageEnded(UAnimMontage* Montage, bool bInterrupted, int32 PlaybackId);
+	/** A direction or a jump press during the exit gives the character back at once. */
+	void CheckExitCancel();
+	/** The move's noise, once: when the exit starts or, without one, when the ability ends. */
+	void ReportMoveNoise();
+	bool bExitActive = false;
+	bool bExitStopPending = false;
+	int32 ActiveClipIndex = INDEX_NONE;
+	FTimerHandle ExitCancelTimer;
 
 	/** Remembers the last capsule position that overlapped nothing, as the spot to return to when the montage is cut short. */
 	void SampleSafeLocation();
@@ -135,7 +175,6 @@ protected:
 	FVector StepBackDirection = FVector::ZeroVector;
 	FVector StepBackFrom = FVector::ZeroVector;
 	float StepBackTotal = 0.f;
-	float SavedMaxWalkSpeed = 0.f;
 	bool bSavedOrientToMovement = false;
 	bool bStepBackActive = false;
 	int32 StepBackTicks = 0;
@@ -143,6 +182,16 @@ protected:
 	FTimerHandle MoveCancelTimer;
 	TWeakObjectPtr<UAnimMontage> ActiveMontage;
 	float ActiveMoveCancelFrom = 0.f;
+	float ActiveExitLocomotionPhase = -1.f;
+	/** Montage time (s) at which CheckMoveCancel ends a clip played as made on a top too short for its end (a run-through). 0 = not a run-through. */
+	float RunThroughEnd = 0.f;
+	/** The run-through goes over the top's far edge and the character drops to the floor behind. */
+	bool bRunsOffTop = false;
+	/** The run-through ends with the entry speed carried and no direction held: the movement component brakes the character on the top. */
+	bool bCoastsToStop = false;
+
+	/** Ground speed when the clip started (cm/s): a held direction resumes it when the move ends on its target. */
+	float EntrySpeed = 0.f;
 
 	/** The move started by BeginMove, for its noise at the end; None before that (also during the step back). */
 	ARParkour::EMove ActiveMove = ARParkour::EMove::None;
@@ -171,9 +220,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour")
 	float MantleDuration = 0.7f;
 
-	/** How far in front of the capsule an obstacle is looked for (cm). */
+	/**
+	 * How far in front of the capsule an obstacle is looked for when standing (cm): past the longest clip reference distance plus the
+	 * glide. Moving adds DetectLookAheadSeconds of travel, so a faster character finds the wall earlier.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour")
-	float DetectDistance = 300.f;
+	float DetectDistance = 380.f;
+
+	/** How early (s) a jump press counts at any speed: the detect distance grows by the distance covered in this time. */
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0"))
+	float DetectLookAheadSeconds = 0.3f;
 
 	/** The montage counts as arrived when the capsule ends within this distance of the target (cm); it is then snapped onto it. */
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Montage")
@@ -182,6 +238,18 @@ protected:
 	/** The arrival overlap test uses a capsule this much smaller (cm). */
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Montage")
 	float ArrivalInset = 4.f;
+
+	/** A move started from a crouch blends its montage in over at least this long (s), so the body rises from the crouch into the clip. */
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Montage", meta = (ClampMin = "0"))
+	float CrouchBlendInSeconds = 0.3f;
+
+	/** From this speed (cm/s) a move counts as entered at a sprint: no clip is made for it (ARParkour::StartsAtTakeoff). */
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Montage", meta = (ClampMin = "0"))
+	float SprintMinSpeed = 550.f;
+
+	/** One cycle of the run loop the clips' ExitLocomotionPhase refers to (s): A_Sprint_Loop (2 s) at its blend space rate 0.94. */
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Montage", meta = (ClampMin = "0.1"))
+	float ExitRunCycleSeconds = 2.128f;
 
 	/** A hand target lies on the ledge edge, this far onto the top and to the side of the body centre line (cm). */
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Hand IK")
@@ -218,8 +286,11 @@ private:
 	TWeakObjectPtr<UARParkourIKComponent> HandIKComponent;
 	FTimerHandle SafeLocationTimer;
 
-	/** The collision test is switched back on after this long at the latest, if the camera's spot never clears (s). */
-	static constexpr float MaxCameraRestoreSeconds = 10.f;
+	/**
+	 * The collision test is switched back on after this long at the latest, if the camera's spot never clears (s). Until then
+	 * the camera can sit inside a wall; the player's own mesh hides when the boom then pulls the camera to its back.
+	 */
+	static constexpr float MaxCameraRestoreSeconds = 1.f;
 	/** The camera lag and collision test come back no sooner than this after the move: the camera needs it to glide back from a raised pivot (s). */
 	static constexpr float MinCameraRestoreSeconds = 0.5f;
 

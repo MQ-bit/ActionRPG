@@ -11,9 +11,9 @@ class UAnimMontage;
 class UPrimitiveComponent;
 
 /**
- * Hands for a mantle: the parkour ability puts world-space targets on the ledge edge here for the length of the montage,
- * and the post-process anim instance (UARParkourIKAnimInstance) reads them to drive the hand IK. A hand is only pulled
- * to its target while the montage plays inside that hand's window.
+ * Parkour IK targets for the length of a parkour montage: the hands' places on the ledge edge and the ledge itself for the feet.
+ * Filled by the parkour ability or the GASP traversal; the post-process anim instance (UARParkourIKAnimInstance) reads them. A hand
+ * is only pulled to its target while the montage plays inside that hand's window.
  */
 UCLASS(ClassGroup = (Parkour), meta = (BlueprintSpawnableComponent))
 class ACTIONROGUELIKE_API UARParkourIKComponent : public UActorComponent
@@ -29,7 +29,6 @@ public:
 	/** Which montage the windows refer to, and the ramp in and out of each window (s). */
 	void Begin(UAnimMontage* InMontage, float InRamp);
 
-	/** Clears everything: no hand is pulled any more. */
 	void End();
 
 	/** The top the mantle ends on: the feet are kept above its surface (see UARParkourIKAnimInstance). */
@@ -41,7 +40,11 @@ public:
 
 	bool IsActive() const { return bActive; }
 
-	/** True while the montage is within its last WindowSeconds (its blend-out included): the feet may be planted on the ledge then. */
+	/** Off: the feet are only kept out of the wall, not pulled against it while a hand holds the ledge (clips that place the feet themselves). Reset by End(). */
+	void SetPullFeetToWall(bool bPull) { bPullFeetToWall = bPull; }
+	bool PullsFeetToWall() const { return bPullFeetToWall; }
+
+	/** True while the montage plays within its last WindowSeconds (not in its blend-out: it no longer counts as playing): the feet may be planted on the ledge then. */
 	bool InFinalPhase(const UAnimInstance* MainAnimInstance, float WindowSeconds) const;
 
 	/** World target and IK weight (0..1) of a hand right now, read from the montage position of MainAnimInstance. */
@@ -49,6 +52,7 @@ public:
 
 private:
 	bool bActive = false;
+	bool bPullFeetToWall = true;
 	TWeakObjectPtr<const UPrimitiveComponent> Ledge;
 	FVector Inward = FVector::ZeroVector;
 	TWeakObjectPtr<UAnimMontage> Montage;

@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-/** Parkour move rules as plain numbers (cm, degrees), so they can be unit tested without a world. Values are first guesses to tune in PIE. */
+/** Parkour move rules as plain numbers (cm, degrees), so they can be unit tested without a world. */
 namespace ARParkour
 {
 	enum class EMove : uint8
@@ -28,6 +28,25 @@ namespace ARParkour
 	inline EVariant VariantForSpeed(float Speed)
 	{
 		return Speed < StandMaxSpeed ? EVariant::Stand : (Speed < WalkMaxSpeed ? EVariant::Walk : EVariant::Run);
+	}
+
+	/**
+	 * Whether the start match may pick a clip of this variant at this speed. A faster variant's approach can be warped down to a slow
+	 * speed and match well, but the climb after it still plays at that variant's pace (ADR-9).
+	 */
+	inline bool VariantAllowedForSpeed(EVariant ClipVariant, float Speed)
+	{
+		return static_cast<uint8>(ClipVariant) <= static_cast<uint8>(VariantForSpeed(Speed));
+	}
+
+	/**
+	 * Whether a clip entered at this speed skips its approach and starts at the takeoff (ADR-11). No clip is made for sprint speed, so
+	 * from MinSpeed the sprint loop runs up to the wall instead. Only a run vault starts there: a stand or walk clip's approach is a step
+	 * in from rest, and a mantle started at the takeoff rises before its hands reach the edge.
+	 */
+	inline bool StartsAtTakeoff(EMove Move, EVariant ClipVariant, float Speed, float MinSpeed)
+	{
+		return Move == EMove::Vault && ClipVariant == EVariant::Run && Speed >= MinSpeed;
 	}
 
 	/** Warp target name the montage's Motion Warping notify state refers to. */
@@ -73,16 +92,15 @@ namespace ARParkour
 	};
 
 	constexpr float VaultMinHeight = 50.f;
-	/** The vault clip (Hurdle_1_0) is made for 100 cm; stretched higher the legs go through the top (measured: 19 cm deep at 120, 7 at 90). */
+	/** The vault clip (Hurdle_1_0) is made for 100 cm; stretched higher the legs go through the top (ADR-10). */
 	constexpr float VaultMaxHeight = 95.f;
-	/** The vault clip (Hurdle_1_0) crosses about this much; a thicker obstacle is climbed onto instead (measured: 90 cm fails). */
+	/** The vault clip (Hurdle_1_0) crosses about this much; a thicker obstacle is climbed onto instead. */
 	constexpr float VaultMaxThickness = 59.f;
 	/**
-	 * The tallest mantle. The step-up clip (Mantle_1_0, hands on a ledge of about 1.1 m) is used up to a 2 m block, the climbing clip
-	 * (Climb_Start_2_5, hands on a ledge of about 2.6 m, it jumps to the ledge) from 215 cm, authored for 261 cm; a taller wall is a plain jump.
+	 * The tallest mantle; a taller wall is a plain jump. The clips' height ranges are set per clip (FARParkourClip::MinHeight/MaxHeight).
 	 */
 	constexpr float MantleMaxHeight = 275.f;
-	/** A mantle of at least this height needs the wall this far away, closer the body ends up inside it (measured: 14-23 cm deep at a wall distance of 56 cm, 5-7 cm from 85 cm). */
+	/** A mantle of at least this height needs the wall this far away, closer the body ends up inside it (ADR-6). */
 	constexpr float TallMantleMinHeight = 150.f;
 	constexpr float TallMantleMinWallDistance = 80.f;
 	/** A mantle needs a top at least this many capsule radii deep, or the capsule would hang over the far edge. */
@@ -103,7 +121,6 @@ namespace ARParkour
 
 		if (Obstacle.Height >= VaultMinHeight && Obstacle.Height <= VaultMaxHeight)
 		{
-			// Too thick to cross, or nothing to land on behind it: climb onto the top instead.
 			return (Obstacle.Thickness <= VaultMaxThickness && Obstacle.bLandingBehind) ? EMove::Vault : EMove::Mantle;
 		}
 
@@ -115,7 +132,7 @@ namespace ARParkour
 		return EMove::None;
 	}
 
-	/** True when a tall mantle starts closer to the wall than the clips' approach: the clip starts late (see PlayClip) instead of the whole approach being squeezed. */
+	/** True when a tall mantle starts closer to the wall than the clips' approach; ar.Parkour.CloseWall decides what then (late start, step back or no move). */
 	inline bool MantleTooClose(EMove Move, float Height, float WallDistance)
 	{
 		return Move == EMove::Mantle && Height >= TallMantleMinHeight && WallDistance < TallMantleMinWallDistance;
@@ -239,7 +256,9 @@ namespace ARParkour
 			const float Scale = Candidate.Remaining > 1.f ? NeededApproach / Candidate.Remaining : 1.f;
 			const float Distance = (NeededApproach - Candidate.Remaining) / StartDistanceScaleCm;
 			const float Speed = (CurrentSpeed - Candidate.Speed * Scale) / StartSpeedScale;
-			float Cost = Distance * Distance + Speed * Speed;
+			// The warp moves the body faster or slower than the legs step: a slow clip stretched to a sprint reads as stepping on the spot.
+			const float Slip = Candidate.Speed * FMath::Abs(Scale - 1.f) / StartSpeedScale;
+			float Cost = Distance * Distance + Speed * Speed + Slip * Slip;
 			if (QueryFeet && Candidate.bHasFeet)
 			{
 				// The feet at the start of the move: the closer the clip's feet are to the character's feet now, the smaller the pop.
@@ -259,6 +278,12 @@ namespace ARParkour
 		return Best;
 	}
 
+	/** Whether a jump pressed Excess cm too far from where the clip can start is worth holding: the character covers it within MaxWaitSeconds. */
+	inline bool ReachesClipInTime(float Excess, float Speed, float MaxWaitSeconds)
+	{
+		return Excess > 0.f && Speed > 0.f && Excess <= Speed * MaxWaitSeconds;
+	}
+
 	/** The capsule must be this close to the move's target (cm) for the player's input to end the move early. */
 	constexpr float MoveCancelArrivalCm = 6.f;
 
@@ -266,6 +291,33 @@ namespace ARParkour
 	inline bool MoveCancelAllowed(float MontagePosition, float CancelFrom, bool bInputHeld, float DistanceToTarget)
 	{
 		return CancelFrom > 0.f && MontagePosition >= CancelFrom && bInputHeld && DistanceToTarget <= MoveCancelArrivalCm;
+	}
+
+	/**
+	 * The distance MoveCancelAllowed checks. A capsule already at the target's height with the target straight ahead stands on the
+	 * top and would only walk there: it counts as arrived. Otherwise a deep top keeps the run clip creeping the last half metre in
+	 * small steps before the player gets the character back.
+	 */
+	inline float MoveCancelDistance(const FVector& ToTarget, const FVector& Forward)
+	{
+		const FVector Ahead = Forward.GetSafeNormal2D();
+		const double Along = FVector::DotProduct(ToTarget, Ahead);
+		const double Side = (FVector(ToTarget.X, ToTarget.Y, 0.0) - Ahead * Along).Size();
+		const bool bOnTopBehindTarget = FMath::Abs(ToTarget.Z) <= MoveCancelArrivalCm && Side <= MoveCancelArrivalCm && Along >= 0.0;
+		return bOnTopBehindTarget ? 0.f : static_cast<float>(ToTarget.Size());
+	}
+
+	/**
+	 * Where the walk/run blend space starts (0-1) when a move ends early at MontagePosition: the clip's phase at CancelFrom moved on by
+	 * the time past it, wrapped into the cycle. A negative ExitPhase means the clip has none: the blend space starts from 0.
+	 */
+	inline float ExitLocomotionPhase(float ExitPhase, float MontagePosition, float CancelFrom, float CycleSeconds)
+	{
+		if (ExitPhase < 0.f || CycleSeconds <= 0.f)
+		{
+			return 0.f;
+		}
+		return FMath::Frac(ExitPhase + FMath::Max(MontagePosition - CancelFrom, 0.f) / CycleSeconds);
 	}
 
 	/** Index of the rule for this move and height whose variant is closest to the wanted one (first wins a tie), or INDEX_NONE. */
@@ -288,5 +340,57 @@ namespace ARParkour
 			}
 		}
 		return Best;
+	}
+
+	enum class EBufferedJump : uint8 { Keep, Extend, Drop };
+
+	/** What a buffered jump press does this frame: a press made during a move waits for its end, then gets the usual window. */
+	inline EBufferedJump BufferedJumpStep(bool bParkouring, bool bPressedDuringParkour, double Now, double End)
+	{
+		if (bParkouring)
+		{
+			return bPressedDuringParkour ? EBufferedJump::Extend : EBufferedJump::Drop;
+		}
+		return Now > End ? EBufferedJump::Drop : EBufferedJump::Keep;
+	}
+
+	/** A running press whose wait ended without a move jumps only this soon after the press (s): later it would be a jump the player no longer expects (ADR-29). */
+	constexpr double LostPressJumpSeconds = 0.15;
+
+	/**
+	 * Whether a buffered press that stopped waiting (the floor, the wall or the clip changed) is still a plain jump. Not for a press made
+	 * during a move (ADR-14), nor off the ground, crouched or sliding.
+	 */
+	inline bool JumpsAfterLostBuffer(bool bPressedDuringParkour, double PressAgeSeconds, bool bStandingOnGround)
+	{
+		return !bPressedDuringParkour && PressAgeSeconds <= LostPressJumpSeconds && bStandingOnGround;
+	}
+
+	/**
+	 * Play rate of a run-through (a run clip played as made over a top too short for its end): the clip plays at the speed the character came
+	 * in with, so the run takes over with no jump in speed. Clamped to what still looks like the same motion.
+	 */
+	inline float RunThroughPlayRate(float EntrySpeed, float ClipSpeed)
+	{
+		return ClipSpeed > 1.f ? FMath::Clamp(EntrySpeed / ClipSpeed, 0.8f, 1.3f) : 1.f;
+	}
+
+	/** How far (cm) a walking capsule slides from Speed with no input: dv/dt = -(Friction * v + Deceleration), Friction with the braking friction factor applied. */
+	inline float BrakingDistance(float Speed, float Friction, float Deceleration)
+	{
+		if (Speed <= 0.f)
+		{
+			return 0.f;
+		}
+		if (Friction <= UE_KINDA_SMALL_NUMBER)
+		{
+			// Nothing brakes: it never stops, so no top is long enough.
+			return Deceleration <= UE_KINDA_SMALL_NUMBER ? MAX_flt : Speed * Speed / (2.f * Deceleration);
+		}
+		if (Deceleration <= UE_KINDA_SMALL_NUMBER)
+		{
+			return Speed / Friction;
+		}
+		return Speed / Friction - Deceleration / (Friction * Friction) * FMath::Loge(1.f + Friction * Speed / Deceleration);
 	}
 }

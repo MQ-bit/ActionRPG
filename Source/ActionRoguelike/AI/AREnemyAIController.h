@@ -21,6 +21,10 @@ namespace ARBlackboard
 	inline const FName LastKnownLocation = TEXT("LastKnownLocation");
 	/** The next spot of a search (Vector), written by BTTask_ARFindSearchPoint. */
 	inline const FName SearchPoint = TEXT("SearchPoint");
+	/** The patrol point being walked to (Vector), written by BTTask_ARNextPatrolPoint. */
+	inline const FName PatrolLocation = TEXT("PatrolLocation");
+	/** Where to face at that point (Vector). */
+	inline const FName PatrolLookAt = TEXT("PatrolLookAt");
 }
 
 namespace ARAI
@@ -97,6 +101,10 @@ protected:
 	float AlertGauge = 0.f;
 	float SecondsUnseen = 0.f;
 	ARAlert::EState AlertState = ARAlert::EState::Unaware;
+
+	/** What the enemy's marker last showed. */
+	ARAlert::EState ShownState = ARAlert::EState::Unaware;
+	float ShownGauge = 0.f;
 	FTimerHandle AlertTimer;
 
 	ARNoise::FARNoiseEvent LastHeardNoise;

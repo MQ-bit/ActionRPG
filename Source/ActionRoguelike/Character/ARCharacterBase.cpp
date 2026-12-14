@@ -3,6 +3,7 @@
 #include "Character/ARCharacterBase.h"
 
 #include "AIController.h"
+#include "Character/ARCharacterMovementComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -10,9 +11,13 @@
 #include "GAS/ARAbilitySystemComponent.h"
 #include "GAS/ARAttributeSet.h"
 #include "GAS/ARGameplayTags.h"
+#include "GAS/ARGE_Energy.h"
+#include "TimerManager.h"
 
-AARCharacterBase::AARCharacterBase()
+AARCharacterBase::AARCharacterBase(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UARCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	// AGASPCharacter turns ticking on; the subclasses that need it turn it on themselves.
 	PrimaryActorTick.bCanEverTick = false;
 
 	AbilitySystemComponent = CreateDefaultSubobject<UARAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
@@ -53,6 +58,7 @@ void AARCharacterBase::BeginPlay()
 	}
 
 	AttributeSet->OnHealthChanged.AddUObject(this, &AARCharacterBase::HandleHealthChanged);
+	AttributeSet->OnEnergyChanged.AddUObject(this, &AARCharacterBase::HandleEnergyChanged);
 }
 
 void AARCharacterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -60,7 +66,9 @@ void AARCharacterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (AttributeSet)
 	{
 		AttributeSet->OnHealthChanged.RemoveAll(this);
+		AttributeSet->OnEnergyChanged.RemoveAll(this);
 	}
+	StopEnergyRegen();
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -70,6 +78,47 @@ void AARCharacterBase::HandleHealthChanged(float OldValue, float NewValue, float
 	if (NewValue <= 0.f)
 	{
 		Die();
+	}
+}
+
+void AARCharacterBase::HandleEnergyChanged(float OldValue, float NewValue, float MaxEnergy)
+{
+	if (NewValue < OldValue)
+	{
+		StopEnergyRegen();
+		if (EnergyRegenPerSecond > 0.f)
+		{
+			GetWorldTimerManager().SetTimer(EnergyRegenTimer, this, &AARCharacterBase::StartEnergyRegen, EnergyRegenDelay, false);
+		}
+	}
+	else if (NewValue >= MaxEnergy)
+	{
+		StopEnergyRegen();
+	}
+}
+
+void AARCharacterBase::StartEnergyRegen()
+{
+	if (AttributeSet->GetEnergy() >= AttributeSet->GetMaxEnergy())
+	{
+		return;
+	}
+
+	FGameplayEffectSpecHandle Spec = AbilitySystemComponent->MakeOutgoingSpec(UARGE_EnergyRegen::StaticClass(), 1.f, AbilitySystemComponent->MakeEffectContext());
+	if (Spec.IsValid())
+	{
+		Spec.Data->SetSetByCallerMagnitude(TAG_Data_Energy.GetTag(), EnergyRegenPerSecond * UARGE_EnergyRegen::PeriodSeconds);
+		EnergyRegenHandle = AbilitySystemComponent->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+	}
+}
+
+void AARCharacterBase::StopEnergyRegen()
+{
+	GetWorldTimerManager().ClearTimer(EnergyRegenTimer);
+	if (EnergyRegenHandle.IsValid())
+	{
+		AbilitySystemComponent->RemoveActiveGameplayEffect(EnergyRegenHandle);
+		EnergyRegenHandle.Invalidate();
 	}
 }
 

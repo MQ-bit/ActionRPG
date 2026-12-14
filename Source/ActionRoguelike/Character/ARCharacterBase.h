@@ -4,8 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystemInterface.h"
+#include "ActiveGameplayEffectHandle.h"
 #include "Core/ARTeam.h"
-#include "GameFramework/Character.h"
+#include "Engine/TimerHandle.h"
+#include "Actors/GASPCharacter.h"
 #include "GenericTeamAgentInterface.h"
 #include "ARCharacterBase.generated.h"
 
@@ -19,12 +21,12 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FAROnCharacterDied, AARCharacterBase*);
 
 /** Shared base for player and enemy characters. Owns the ASC and attributes (single-player: no PlayerState ownership). */
 UCLASS(Abstract)
-class ACTIONROGUELIKE_API AARCharacterBase : public ACharacter, public IAbilitySystemInterface, public IGenericTeamAgentInterface
+class ACTIONROGUELIKE_API AARCharacterBase : public AGASPCharacter, public IAbilitySystemInterface, public IGenericTeamAgentInterface
 {
 	GENERATED_BODY()
 
 public:
-	AARCharacterBase();
+	explicit AARCharacterBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 
@@ -65,9 +67,23 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Death")
 	TObjectPtr<UAnimMontage> DeathMontage;
 
+	/** Seconds Energy must stay unspent before it starts to refill. */
+	UPROPERTY(EditDefaultsOnly, Category = "Energy", meta = (ClampMin = "0.05"))
+	float EnergyRegenDelay = 1.5f;
+
+	/** Energy refilled per second once the delay has passed. 0 = it never refills. */
+	UPROPERTY(EditDefaultsOnly, Category = "Energy", meta = (ClampMin = "0"))
+	float EnergyRegenPerSecond = 25.f;
+
 private:
 	void HandleHealthChanged(float OldValue, float NewValue, float MaxHealth);
+	void HandleEnergyChanged(float OldValue, float NewValue, float MaxEnergy);
+	void StartEnergyRegen();
+	void StopEnergyRegen();
 	void Die();
+
+	FTimerHandle EnergyRegenTimer;
+	FActiveGameplayEffectHandle EnergyRegenHandle;
 
 	bool bDead = false;
 };

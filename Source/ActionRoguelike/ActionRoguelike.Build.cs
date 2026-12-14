@@ -11,9 +11,15 @@ public class ActionRoguelike : ModuleRules
 		// Allow module-relative includes such as "Character/ARCharacterBase.h".
 		PublicIncludePaths.Add(ModuleDirectory);
 
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "GameplayAbilities", "GameplayTags", "GameplayTasks", "AIModule", "NavigationSystem", "UMG" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "GameplayAbilities", "GameplayTags", "GameplayTasks", "AIModule", "NavigationSystem", "UMG", "GASP" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "MotionWarping", "ControlRig", "RigVM" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "MotionWarping", "ControlRig", "RigVM", "AnimGraphRuntime" });
+
+		// ARAnimAssetLibrary edits animation assets from editor Python.
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "AnimGraph", "BlueprintGraph", "Chooser", "PoseSearch" });
+		}
 		
 		// Uncomment if you are using online features
 		// PrivateDependencyModuleNames.Add("OnlineSubsystem");

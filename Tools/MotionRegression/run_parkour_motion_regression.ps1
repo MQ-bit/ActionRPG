@@ -1,6 +1,8 @@
 # Runs the parkour motion regression test in a headless editor and prints the result.
 # Exit code: 0 = all cases pass, 1 = a case failed, 2 = could not run (editor open, timeout, no summary).
-param([int]$TimeoutSeconds = 600)
+# -Cvars "ar.Parkour.MatchFeet 0" sets console variables before the cases run (separate several with ;).
+param([int]$TimeoutSeconds = 600, [string]$Cvars = "")
+$env:MREG_CVARS = $Cvars
 
 $Root = Resolve-Path "$PSScriptRoot\..\.."
 $Project = Join-Path $Root "ActionRoguelike.uproject"
@@ -20,7 +22,7 @@ if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
     Write-Output "could-not-run: timed out after $TimeoutSeconds s (log: $Log)"
     exit 2
 }
-$lines = Select-String -Path $Log -Pattern "\[MREG\] (CASE|SUMMARY)" | ForEach-Object { $_.Line -replace '^.*\[MREG\] ', '' }
+$lines = Select-String -Path $Log -Pattern "\[MREG\] (CASE|SUMMARY|cvar)" | ForEach-Object { $_.Line -replace '^.*\[MREG\] ', '' }
 $lines | ForEach-Object { Write-Output $_ }
 $summary = $lines | Where-Object { $_ -like "SUMMARY*" } | Select-Object -Last 1
 if (-not $summary -or $summary -like "*could-not-run*") { exit 2 }
