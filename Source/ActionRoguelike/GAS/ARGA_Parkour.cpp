@@ -50,6 +50,7 @@ namespace
 	constexpr float GlideMaxCm = 60.f;
 	/** Step of the search for a mantle top's far edge beyond the probed depth (cm). */
 	constexpr float FarEdgeStepCm = 5.f;
+	TAutoConsoleVariable<int32> CVarSwingClearance(TEXT("ar.Parkour.SwingClearance"), 1, TEXT("1 (default) leaves the lowering of a vault started at its takeoff over a lower obstacle to the landing window (ADR-26), 0 lowers the body evenly through the back-ledge window."));
 
 	ARParkour::EMove ClipMove(const FARParkourClip& Clip)
 	{
@@ -401,6 +402,8 @@ struct UARGA_Parkour::FClipPlay
 	float StartPosition = Clip.StartPosition;
 	float ReferenceDistance = Clip.ReferenceDistanceCm;
 	float Speed = 0.f;
+	/** ResolveStart skipped the approach: the clip starts at its takeoff (ADR-11). */
+	bool bAtTakeoff = false;
 
 	FVector Forward() const { return Result.Inward.GetSafeNormal2D(); }
 
@@ -502,6 +505,7 @@ void UARGA_Parkour::ResolveStart(FClipPlay& Play) const
 				Clip.ApproachEnd, Result.WallDistance - (Play.ReferenceDistance - Travel));
 			Play.StartPosition = Clip.ApproachEnd;
 			Play.ReferenceDistance -= Travel;
+			Play.bAtTakeoff = true;
 		}
 	}
 }
@@ -530,15 +534,22 @@ void UARGA_Parkour::AddLedgeWarps(const FClipPlay& Play, UMotionWarpingComponent
 
 	// The back-ledge window warps the body to where the clip has it while the hands are on the top (GASP's BackLedge): along the move
 	// direction measured from the front edge, in height the clip's rise plus the difference between this obstacle's height and the
-	// authored one. The depth of the obstacle only matters after that, for the target window.
+	// authored one (not yet for a lower obstacle vaulted from the takeoff, HoldsBackLedgeLowering). The depth of the obstacle only matters
+	// after that, for the target window.
 	if (Clip.BackLedgeEnd > Clip.ApproachEnd && Clip.AuthoredHeightCm > 0.f)
 	{
 		const FVector Moved = Play.MovedTo(Clip.BackLedgeEnd);
 		const float Past = Play.PastEdge(Moved);
 		const FVector Feet(Result.FrontEdgePoint.X + Forward.X * Past, Result.FrontEdgePoint.Y + Forward.Y * Past,
-			Play.Character.GetActorLocation().Z - Result.HalfHeight + static_cast<float>(Moved.Z) + (Result.Height - Clip.AuthoredHeightCm));
+			Play.Character.GetActorLocation().Z - Result.HalfHeight + static_cast<float>(Moved.Z) + (HoldsBackLedgeLowering(Play) ? 0.f : Result.Height - Clip.AuthoredHeightCm));
 		Warp.AddOrUpdateWarpTargetFromLocationAndRotation(ARParkour::BackLedgeWarpTargetName(), Feet, Result.Facing);
 	}
+}
+
+bool UARGA_Parkour::HoldsBackLedgeLowering(const FClipPlay& Play) const
+{
+	return CVarSwingClearance.GetValueOnGameThread() != 0 && Play.Result.Move == ARParkour::EMove::Vault && Play.bAtTakeoff
+		&& Play.Clip.AuthoredHeightCm > Play.Result.Height;
 }
 
 bool UARGA_Parkour::PlanRigidEnd(const FClipPlay& Play, FVector& OutCenter, int32& OutStandIndex)
