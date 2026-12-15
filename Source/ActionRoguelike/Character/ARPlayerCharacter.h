@@ -12,6 +12,7 @@ class UInputAction;
 class UInputMappingContext;
 class UAnimInstance;
 class UAnimMontage;
+class UAnimSequenceBase;
 class UARGaspTraversalComponent;
 class UARParkourIKComponent;
 class UARLockOnComponent;
@@ -224,6 +225,13 @@ protected:
 	UFUNCTION(Exec)
 	void ARAttack();
 
+	/** Console command `ARPistol`: starts or stops holding a pistol (PistolHoldAnim on the upper body). */
+	UFUNCTION(Exec)
+	void ARPistol();
+
+	/** Loops the pistol hold on the UpperBody slot while no other montage is active. */
+	void UpdatePistolHold();
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<USpringArmComponent> CameraBoom;
 
@@ -396,6 +404,13 @@ protected:
 	/** Blend out (s) when a movement input or another action cuts a crouch clip. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
 	float CrouchAnimCutBlendSeconds = 0.2f;
+
+	/** Looped on the UpperBody slot while a pistol is held; every other montage takes over and the hold comes back after it. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animation|Pistol")
+	TObjectPtr<UAnimSequenceBase> PistolHoldAnim;
+
+	bool bHoldingPistol = false;
+	TWeakObjectPtr<UAnimMontage> PistolHoldMontage;
 
 	/** Camera distance (cm) while aiming. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))

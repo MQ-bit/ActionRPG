@@ -308,6 +308,7 @@ void AARPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateFacing();
 	UpdateAimCamera(DeltaSeconds);
 	UpdateCameraHiddenBodies();
+	UpdatePistolHold();
 }
 
 void AARPlayerCharacter::UpdateFacing()
@@ -965,4 +966,30 @@ void AARPlayerCharacter::ARLock()
 void AARPlayerCharacter::ARAttack()
 {
 	OnAttackInput();
+}
+
+void AARPlayerCharacter::ARPistol()
+{
+	bHoldingPistol = !bHoldingPistol;
+	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	if (!bHoldingPistol && Anim && PistolHoldMontage.IsValid())
+	{
+		Anim->Montage_Stop(0.25f, PistolHoldMontage.Get());
+	}
+}
+
+void AARPlayerCharacter::UpdatePistolHold()
+{
+	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	// UpperBody shares the slot group with every action montage: the hold yields to them and comes back once none is active.
+	if (!bHoldingPistol || !PistolHoldAnim || !Anim || Anim->GetCurrentActiveMontage())
+	{
+		return;
+	}
+	PistolHoldMontage = Anim->PlaySlotAnimationAsDynamicMontage(PistolHoldAnim, TEXT("UpperBody"), 0.25f, 0.25f);
+	if (PistolHoldMontage.IsValid())
+	{
+		const FName Section = PistolHoldMontage->GetSectionName(0);
+		Anim->Montage_SetNextSection(Section, Section, PistolHoldMontage.Get());
+	}
 }
