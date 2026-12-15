@@ -109,10 +109,14 @@ GASP 폰:
 
 다리는 모션 매칭이 그대로 움직이고, 상체(`spine_01`부터 위)만 권총을 겨누는 자세로 바꾼다.
 
-- 켜고 끄기: 콘솔 명령 `ARPistol`. 아직 입력 키는 없다.
+- 켜고 끄기: `1` 키(`IA_EquipPistol`, `IMC_Default`)로 꺼내고, 다시 누르면 넣는다. 콘솔 명령 `ARPistol`도 같은 경로다.
 - 클립: `BP_PlayerCharacter_GASP`의 `PistolHoldAnim` = `MF_Pistol_Idle_ADS`(Lyra 계열 권총 클립, UE5 마네킹 스켈레톤). 지정이 없으면 아무 일도 없다.
 - 켜져 있고 활성 몽타주가 없으면 클립을 `UpperBody` 슬롯에 반복 재생한다. 파쿠르·착지·웅크리기·투척 몽타주가 시작되면 그쪽이 이기고, 끝나면 다시 건다.
-- 권총 메시는 없어서 빈손으로 겨눈다. 상체는 정지 클립이라 걸을 때 팔이 흔들리지 않는다.
+- 권총 메시: 캐릭터의 `PistolMesh` 컴포넌트(충돌 없음)가 오른손 아래 `weapon_r` 본에 붙어 있다. `BP_PlayerCharacter_GASP`에서 `SM_CoopersonB9_00a`(FPSHandguns VOL4 팩, 공개 레포에서 제외)를 위치 (2, 0, -6)으로 지정했다.
+  - `weapon_r` 본의 축이 이 팩의 총과 같아서(앞 X, 위 Z) 회전은 0이다. 위치는 슬라이드가 주먹 위에, 손잡이가 주먹 안에 오도록 정면·옆 확대 화면을 보며 맞췄다(0 → -10 → -6 cm).
+  - 권총을 든 동안 보이고, 몸이 바쁜 동안(파쿠르, 슬라이드, 공격, 투척 조준, 큰 착지) 숨긴다. 숨김은 Hidden In Game으로 한다. 카메라가 몸을 가릴 때 쓰는 가시성 설정이 자식 컴포넌트까지 내려가기 때문이다.
+  - 팩의 다른 총 4종(`SM_*_00a`)도 같은 기준이라 메시만 바꾸면 되지만, 크기가 달라 위치를 다시 봐야 할 수 있다.
+- 상체는 정지 클립이라 걸을 때 팔이 흔들리지 않는다.
 - 플러그인 오버레이(`SetOverlayMode`)도 시도했지만 채택하지 않았다. 이유는 ADR-11.
 
 ## 구조
@@ -128,7 +132,7 @@ GASP 폰:
 | `Animation/ARPlayerAnimInstance` | `ABP_Unarmed`의 C++ 부모. 그래프가 읽을 `bIsCrouching` 계산 |
 | `GAS/ARGA_Parkour` | 웅크림에서 시작한 파쿠르의 블렌드 시간(`CrouchBlendInSeconds`) |
 
-에셋: 입력 `IA_Walk`, `IA_Crouch`, `IA_Sprint`와 `IMC_Default`, 블렌드 스페이스 `BS_Idle_Walk_Run`, `BS_Crouch`, 몽타주 `AM_Land_Hard`.
+에셋: 입력 `IA_Walk`, `IA_Crouch`, `IA_Sprint`, `IA_EquipPistol`와 `IMC_Default`, 블렌드 스페이스 `BS_Idle_Walk_Run`, `BS_Crouch`, 몽타주 `AM_Land_Hard`.
 큰 착지 몽타주와 입력 지정은 `BP_PlayerCharacter_GASP`에서 하며, 지정이 없으면 큰 착지는 재생하지 않는다.
 
 ## 검증
@@ -148,7 +152,7 @@ GASP 폰:
 - 개발자의 PIE 확인: 스프린트 걸음, 450으로 느려진 조깅 걸음, 웅크림에서 파쿠르로 넘어가는 모습.
 - 걷다가 파쿠르가 끝난 뒤 제자리걸음처럼 보이는 문제는 [../parkour/](../parkour/README.md#남은-일)에 있다.
 - 개발자의 PIE 확인: 두 폰의 슬라이드 모습.
-- 개발자의 PIE 확인: 권총 드는 자세(`ARPistol`). 입력 키, 권총 메시, 걸을 때의 팔 흔들림은 아직 없다.
+- 개발자의 PIE 확인: 권총 드는 자세와 손에 든 총(`1` 키). 걸을 때의 팔 흔들림은 아직 없다. 파쿠르 중에 총이 숨는지는 재지 않았다.
 - 슬라이드의 한계:
   - 미끄러지는 동안에는 방향을 바꿀 수 없다.
   - 걸어 나가는 끝 클립(`Out_Moving_Walk`)은 임포트만 했고 쓰지 않는다.
