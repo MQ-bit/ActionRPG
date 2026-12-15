@@ -74,10 +74,16 @@ public:
 	/**
 	 * Replaces the animations of a Pose Search database: clip i is searched from StartTimes[i] to EndTimes[i] (s; 0 and 0: the whole
 	 * clip). Then builds the search index and returns whether it built, so a clip the schema cannot use fails here. Python cannot
-	 * make the entries. The caller saves the asset.
+	 * make the entries. MirrorOption: 0 original only, 1 mirrored only, 2 both (EPoseSearchMirrorOption; mirroring needs a mirror
+	 * table on the schema). The caller saves the asset.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
-	static bool SetPoseSearchAnimations(UObject* Database, const TArray<UAnimSequenceBase*>& Animations, const TArray<float>& StartTimes, const TArray<float>& EndTimes);
+	static bool SetPoseSearchAnimations(UObject* Database, const TArray<UAnimSequenceBase*>& Animations, const TArray<float>& StartTimes, const TArray<float>& EndTimes,
+		int32 MirrorOption = 0);
+
+	/** Sets MirrorTable on every skeleton entry of a Pose Search schema (the entries are not exposed to scripts). The caller saves. */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static bool SetPoseSearchSchemaMirrorTable(UObject* Schema, UMirrorDataTable* MirrorTable);
 
 	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
 	static bool ReplacePoseSearchAnimationAssets(UObject* Database, const UObject* SourceDatabase, const TArray<UObject*>& NewAssets);
