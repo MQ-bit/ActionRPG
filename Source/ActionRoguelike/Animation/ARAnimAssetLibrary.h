@@ -9,6 +9,7 @@
 
 class UAnimBlueprint;
 class UBlendSpace;
+class UMirrorDataTable;
 
 /** Editor-time helpers for animation assets built from Python. */
 UCLASS()
@@ -77,6 +78,27 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
 	static bool SetPoseSearchAnimations(UObject* Database, const TArray<UAnimSequenceBase*>& Animations, const TArray<float>& StartTimes, const TArray<float>& EndTimes);
+
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static bool ReplacePoseSearchAnimationAssets(UObject* Database, const UObject* SourceDatabase, const TArray<UObject*>& NewAssets);
+
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static bool BuildPoseSearchIndex(UObject* Database);
+
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static bool IsPoseSearchIndexReady(UObject* Database);
+
+	/** Swaps every reference to From[i] for To[i] inside Asset and its own subobjects (Blueprint graphs included, then recompiled). Returns the count. */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static int32 ReplaceAssetReferences(UObject* Asset, const TArray<UObject*>& From, const TArray<UObject*>& To);
+
+	/** One line per Pose Search row: the animation asset's name, then every other row setting as exported text. */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static TArray<FString> GetPoseSearchRows(UObject* Database);
+
+	/** Adds a bone row for every skeleton bone whose find/replace mirror name is also on the skeleton and has no row yet. Returns the added count, -1 on error. The caller saves. */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static int32 AddMissingMirrorRows(UMirrorDataTable* MirrorTable);
 
 	/**
 	 * Gives a chooser table a row that returns Asset, or updates the row that already returns it. TagsPerColumn has one entry per

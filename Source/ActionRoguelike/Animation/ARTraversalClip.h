@@ -21,10 +21,11 @@ struct FARTraversalClip
 	float LedgeAboveRootAtWarpEnd = 0.f;
 	/** When the root has finished rising onto the ledge. */
 	float RiseEnd = 0.f;
-	/** First sustained hand contact. Zero disables the reach warp. */
-	float ReachTime = 0.f;
 	/** Ledge height above the root in cm, sampled every ARTraversalClip::SampleSeconds. */
 	TArray<float> LedgeAboveRoot;
+
+	/** First sustained contact, or a brief approach contact for body warping only. Zero disables the warp. */
+	float GetReachTime() const;
 
 	/** The hand holds the ledge long enough in the clip to be put back there in the game. */
 	bool HasHandContact(int32 Side) const;

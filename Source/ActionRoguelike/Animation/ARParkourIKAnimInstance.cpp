@@ -2,13 +2,24 @@
 
 #include "Animation/ARParkourIKAnimInstance.h"
 
+#include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimNodeBase.h"
+#include "BonePose.h"
+#include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARParkourIKComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Core/ARMovement.h"
 #include "Core/ARParkour.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
+#include "TwoBoneIK.h"
 
 namespace
 {
+	DEFINE_LOG_CATEGORY_STATIC(LogParkourClearance, Log, All);
+
 	// Switches for comparing the extra IK against the plain animation (jitter and penetration checks).
 	// HandPush is off: it is judged from last frame's final pose, so an IK that misses its target feeds back into the push (jitter, ADR-24).
 	TAutoConsoleVariable<int32> CVarHandPush(TEXT("ar.Parkour.HandPush"), 0, TEXT("1 keeps the hands out of the parkour obstacle (jitters, see the source), 0 leaves them to the animation."));
@@ -45,6 +56,450 @@ namespace
 	constexpr float FootPlantInsetCm = 10.f;
 	// The lift counts as a full IK weight from this many cm up (same reason as the hand push); below it the leg blends back to the animation.
 	constexpr float FullWeightLiftCm = 0.25f;
+
+	TAutoConsoleVariable<bool> CVarWallClearance(TEXT("ar.Movement.WallClearance"), true,
+		TEXT("Keeps the head, arms and legs out of a wall during ground locomotion (0 = off, for A/B measurements)."));
+	// Head: the head body of PHYS_Survival_Character (radius 10.6 cm) plus a margin, measured from its centre (HeadCentre).
+	// Lower arm and hand: 4 cm radius (the motion regression's mannequin radii) plus a margin.
+	constexpr float HeadWallGapCm = 13.f;
+	constexpr float ArmWallGapCm = 6.f;
+	// A shoulder joint closer than this leaves the upper arm (about 5 cm thick) no room to hang clear of the wall.
+	constexpr float ShoulderWallGapCm = 14.f;
+	const FName PelvisBone = TEXT("pelvis");
+	// Calf 6.5 and ball 3 cm radii plus a margin; the ankle is as thick as the calf there.
+	constexpr float KneeWallGapCm = 9.f;
+	constexpr float AnkleWallGapCm = 9.f;
+	constexpr float BallWallGapCm = 5.f;
+	const FName ThighBone[2] = {TEXT("thigh_l"), TEXT("thigh_r")};
+	const FName CalfBone[2] = {TEXT("calf_l"), TEXT("calf_r")};
+	constexpr float MaxWallLeanDegrees = 45.f;
+	/** How far past the capsule a wall is looked for (cm): a pivot leans the head about this far out. */
+	constexpr float WallSearchCm = 50.f;
+	constexpr float WallBlendSeconds = 0.25f;
+	const FName SpineBone[5] = {TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03"), TEXT("spine_04"), TEXT("spine_05")};
+	const FName UpperArmBone[2] = {TEXT("upperarm_l"), TEXT("upperarm_r")};
+	const FName LowerArmBone[2] = {TEXT("lowerarm_l"), TEXT("lowerarm_r")};
+	const FName HeadBone = TEXT("head");
+	// The head bone sits at the jaw; the head body's centre is this far from it in bone space (10 cm up, 3 cm forward).
+	const FVector HeadCentreOffset(10.1, 3.3, 0.0);
+	FVector HeadCentre(const FTransform& HeadTransform) { return HeadTransform.TransformPosition(HeadCentreOffset); }
+
+	TAutoConsoleVariable<bool> CVarWallTouch(TEXT("ar.Movement.WallTouch"), true,
+		TEXT("Puts both hands on a wall the pawn stands at and pushes into (0 = off, for A/B measurements)."));
+	/** How far past the capsule the wall may be (cm): the arm (55 cm) still reaches it from the shoulder. */
+	constexpr float TouchReachCm = 15.f;
+	// The hand bone sits at the wrist, about this far off the wall when the palm lies on it.
+	constexpr float TouchOffCm = 3.f;
+	constexpr float TouchDropCm = 10.f;
+	constexpr float TouchInwardCm = 5.f;
+	constexpr float TouchFingerTiltDegrees = 15.f;
+	/** Upper body lean into the wall while both hands are on it: the weight goes onto the arms. */
+	constexpr float TouchLeanDegrees = 12.f;
+	/** Share of the arm's length a hand on (or reaching for) the wall goes out to: the elbow stays bent about 130 degrees at most. */
+	constexpr float TouchMaxReach = 0.9f;
+	/** The second hand sets off once the first is this far in (about 0.1 s): two hands moving as one look mechanical. */
+	constexpr float TrailStartFraction = 0.33f;
+	/** Extra lean at a running hit: the elbows give under it and straighten again (ARMovement::ImpactBump). */
+	constexpr float ImpactLeanDegrees = 8.f;
+	constexpr float ImpactPeakSeconds = 0.1f;
+	/** Closing speed of a full impact: the GASP pawn's sprint. */
+	constexpr float ImpactFullSpeed = 720.f;
+	/** How far a joint may be inside its wall gap before the limb bends fully away (cm); less bends it only partly, so the knee does not jump. */
+	constexpr float PoleRampCm = 6.f;
+	constexpr float TouchInSeconds = 0.3f;
+	constexpr float TouchOutSeconds = 0.2f;
+	// Hand bone axes of the mannequin: fingers along +X (left) / -X (right), palm towards -Y (left) / +Y (right).
+	const FVector PalmAxis[2] = {FVector(0.f, -1.f, 0.f), FVector(0.f, 1.f, 0.f)};
+	const FVector FingerAxis[2] = {FVector(1.f, 0.f, 0.f), FVector(-1.f, 0.f, 0.f)};
+
+	FCompactPoseBoneIndex FindBone(const FCompactPose& Local, FName Name)
+	{
+		const FBoneContainer& Bones = Local.GetBoneContainer();
+		const int32 Index = Bones.GetPoseBoneIndexForBoneName(Name);
+		return Index == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
+	}
+
+	/**
+	 * Two-bone IK in component space: moves the end to Target with the joint on Pole's side and gives the end EndRotation, then blends
+	 * each bone's rotation from the animation by Alpha. Blending rotations swings the hand round the shoulder; blending the target
+	 * would draw it straight from a swung-back arm through the chest.
+	 */
+	void SolveLimb(FCompactPose& Local, FCSPose<FCompactPose>& Pose, FCompactPoseBoneIndex Upper, FCompactPoseBoneIndex Joint,
+		FCompactPoseBoneIndex End, const FVector& Target, const FVector& Pole, const FQuat& EndRotation, float Alpha = 1.f)
+	{
+		const FTransform A = Pose.GetComponentSpaceTransform(Upper);
+		const FTransform B = Pose.GetComponentSpaceTransform(Joint);
+		const FTransform C = Pose.GetComponentSpaceTransform(End);
+		const FVector Root = A.GetLocation();
+		const FVector Bend = B.GetLocation();
+		const FVector Effector = C.GetLocation();
+		FVector NewBend;
+		FVector NewEffector;
+		AnimationCore::SolveTwoBoneIK(Root, Bend, Effector, Pole, Target, NewBend, NewEffector, false, 1.0, 1.0);
+		const FQuat UpperSolved = FQuat::FindBetweenNormals((Bend - Root).GetSafeNormal(), (NewBend - Root).GetSafeNormal()) * A.GetRotation();
+		const FQuat LowerSolved = FQuat::FindBetweenNormals((Effector - Bend).GetSafeNormal(), (NewEffector - NewBend).GetSafeNormal()) * B.GetRotation();
+		const FQuat UpperRotation = FQuat::Slerp(A.GetRotation(), UpperSolved, Alpha);
+		const FQuat LowerRotation = FQuat::Slerp(B.GetRotation(), LowerSolved, Alpha);
+		const FQuat AnchorRotation = Pose.GetComponentSpaceTransform(Local.GetParentBoneIndex(Upper)).GetRotation();
+		Local[Upper].SetRotation(AnchorRotation.Inverse() * UpperRotation);
+		Local[Joint].SetRotation(UpperRotation.Inverse() * LowerRotation);
+		Local[End].SetRotation(LowerRotation.Inverse() * FQuat::Slerp(C.GetRotation(), EndRotation, Alpha));
+	}
+
+	/** spine_01..spine_05 if the pose has all of them (none of them the root). */
+	bool FindSpine(const FCompactPose& Local, FCompactPoseBoneIndex (&Spine)[5])
+	{
+		for (int32 Index = 0; Index < 5; ++Index)
+		{
+			Spine[Index] = FindBone(Local, SpineBone[Index]);
+			if (!Spine[Index].IsValid() || Spine[Index].GetInt() == 0)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Turns the spine about the component-space Axis by Angle in all, spread evenly over its five bones, and refreshes Pose. */
+	void LeanSpine(FCompactPose& Local, FCSPose<FCompactPose>& Pose, const FCompactPoseBoneIndex (&Spine)[5], const FVector& Axis, float Angle)
+	{
+		const FQuat Step(Axis, Angle / 5.f);
+		FQuat ParentRotation = Pose.GetComponentSpaceTransform(Local.GetParentBoneIndex(Spine[0])).GetRotation();
+		FQuat Turn = FQuat::Identity;
+		for (const FCompactPoseBoneIndex& Bone : Spine)
+		{
+			Turn = Step * Turn;
+			const FQuat Rotation = Turn * Pose.GetComponentSpaceTransform(Bone).GetRotation();
+			Local[Bone].SetRotation(ParentRotation.Inverse() * Rotation);
+			ParentRotation = Rotation;
+		}
+		Pose.InitPose(Local);
+	}
+
+	// The rig can drive a bent knee through the corner even when the foot is on the face.
+	// Resolve residual intersections on this evaluation's pose, after the rig (ADR-30).
+	struct FParkourIKProxy final : FAnimInstanceProxy
+	{
+		using FAnimInstanceProxy::FAnimInstanceProxy;
+
+		FBox LedgeBox{ForceInit};
+		FVector Axis = FVector::ZeroVector;
+		FVector FootDelta[2] = {FVector::ZeroVector, FVector::ZeroVector};
+		/** Locomotion wall (world point and horizontal normal out of it) and the clearance weight; set on the game thread. */
+		FVector WallPoint = FVector::ZeroVector;
+		FVector WallNormal = FVector::ZeroVector;
+		float WallAlpha = 0.f;
+		/** Hands on the wall (world): wall normal, and per hand the wrist target, finger and elbow directions and weight; the lean into it (radians). */
+		FVector TouchNormal = FVector::ZeroVector;
+		FVector TouchTarget[2] = {FVector::ZeroVector, FVector::ZeroVector};
+		FVector TouchFingers[2] = {FVector::ZeroVector, FVector::ZeroVector};
+		FVector TouchElbow[2] = {FVector::ZeroVector, FVector::ZeroVector};
+		float HandAlpha[2] = {0.f, 0.f};
+		float LeanAngle = 0.f;
+
+		virtual bool Evaluate_WithRoot(FPoseContext& Output, FAnimNode_Base* InRootNode) override
+		{
+			FootDelta[0] = FootDelta[1] = FVector::ZeroVector;
+			if (!InRootNode)
+			{
+				return false;
+			}
+			if (!LedgeBox.IsValid)
+			{
+				const bool bClear = WallAlpha > 0.f && !WallNormal.IsNearlyZero();
+				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f)
+				{
+					return false;
+				}
+				EvaluateAnimationNode_WithRoot(Output, InRootNode);
+				// The lean into the wall first, so the clearance can still take the head back out of it.
+				LeanIntoWall(Output.Pose);
+				if (bClear)
+				{
+					ClearWall(Output.Pose);
+				}
+				TouchWall(Output.Pose);
+				return true;
+			}
+			EvaluateAnimationNode_WithRoot(Output, InRootNode);
+			// A parkour move started with the hands on the wall: they ease out into it instead of snapping.
+			LeanIntoWall(Output.Pose);
+			TouchWall(Output.Pose);
+			FCSPose<FCompactPose> Pose;
+			Pose.InitPose(Output.Pose);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				ClearChain(Output.Pose, Pose, HandBone[Side], nullptr);
+				ClearChain(Output.Pose, Pose, BallBone[Side], &FootDelta[Side]);
+			}
+			return true;
+		}
+
+		void ClearChain(FCompactPose& Local, FCSPose<FCompactPose>& Pose, FName TipName, FVector* OutFootDelta) const
+		{
+			const FBoneContainer& Bones = Local.GetBoneContainer();
+			const int32 Index = Bones.GetPoseBoneIndexForBoneName(TipName);
+			if (Index == INDEX_NONE)
+			{
+				return;
+			}
+			const FCompactPoseBoneIndex Tip = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
+			if (!Tip.IsValid())
+			{
+				return;
+			}
+			// Mannequin hierarchy: thigh/calf/foot/ball or upperarm/lowerarm/hand.
+			auto Parent = [&](FCompactPoseBoneIndex Bone)
+			{
+				return Bone.GetInt() > 0 ? Local.GetParentBoneIndex(Bone) : FCompactPoseBoneIndex(INDEX_NONE);
+			};
+			const FCompactPoseBoneIndex End = OutFootDelta ? Parent(Tip) : Tip;
+			const FCompactPoseBoneIndex Joint = Parent(End);
+			const FCompactPoseBoneIndex Base = Parent(Joint);
+			const FCompactPoseBoneIndex Anchor = Parent(Base);
+			if (!Anchor.IsValid())
+			{
+				return;
+			}
+			const FTransform& Component = GetComponentTransform();
+			auto World = [&](FCompactPoseBoneIndex Bone)
+			{
+				return Pose.GetComponentSpaceTransform(Bone) * Component;
+			};
+			const FTransform A = World(Base);
+			const FTransform B = World(Joint);
+			const FTransform C = World(End);
+			const FVector Root = A.GetLocation();
+			const FVector Bend = B.GetLocation();
+			const FVector Effector = C.GetLocation();
+			const FVector Toe = World(Tip).GetLocation();
+			const FVector Across = FVector::CrossProduct(Axis, FVector::UpVector);
+			if (FMath::Abs((Root - LedgeBox.GetCenter()).Dot(Across)) > FMath::Abs(LedgeBox.GetExtent().Dot(Across)))
+			{
+				return;
+			}
+			const FVector NewBend = OutFootDelta
+				? ARParkour::ClearThigh(LedgeBox, Axis, Root, Bend)
+				: ARParkour::ClearLedge(LedgeBox, Axis, Root, Bend);
+			// Keep the effector as close to its planted position as the lower bone length allows.
+			const FVector Reach = NewBend + (Effector - NewBend).GetSafeNormal() * (Effector - Bend).Size();
+			FVector Target = ARParkour::ClearLedge(LedgeBox, Axis, NewBend, Reach);
+			const FVector BallOffset = Toe - Effector;
+			if (OutFootDelta && !ARParkour::ClearLedge(LedgeBox, Axis, Target, Target + BallOffset).Equals(Target + BallOffset))
+			{
+				Target = ARParkour::ClearLedge(LedgeBox, Axis, NewBend, Reach, BallOffset);
+			}
+			const double BendMove = (NewBend - Bend).Size();
+			const double EndMove = (Target - Effector).Size();
+			if (!ARParkour::ShouldApplyClearance(OutFootDelta != nullptr, BendMove, EndMove, MaxFootLiftCm))
+			{
+				return;
+			}
+			if (OutFootDelta && BendMove >= UE_KINDA_SMALL_NUMBER)
+			{
+				UE_LOG(LogParkourClearance, Verbose, TEXT("%s top %.1f knee %.2f ankle %.2f cm, hip %s knee %s -> %s"),
+					*TipName.ToString(), LedgeBox.Max.Z, BendMove, EndMove, *Root.ToString(), *Bend.ToString(), *NewBend.ToString());
+			}
+			// Only rotations change. Preserve the world orientation of the hand or foot.
+			const FQuat Upper = FQuat::FindBetweenNormals((Bend - Root).GetSafeNormal(), (NewBend - Root).GetSafeNormal()) * A.GetRotation();
+			const FQuat Lower = FQuat::FindBetweenNormals((Effector - Bend).GetSafeNormal(), (Target - NewBend).GetSafeNormal()) * B.GetRotation();
+			Local[Base].SetRotation(World(Anchor).GetRotation().Inverse() * Upper);
+			Local[Joint].SetRotation(Upper.Inverse() * Lower);
+			Local[End].SetRotation(Lower.Inverse() * C.GetRotation());
+			if (OutFootDelta)
+			{
+				*OutFootDelta = Component.InverseTransformVector(Target - Effector);
+			}
+		}
+
+		/**
+		 * A shoulder closer to the wall than ShoulderWallGapCm (a turn can swing the body that far over the capsule's edge): the pelvis,
+		 * and with it the whole body, moves out by the difference, and each leg is solved back to where its foot stood.
+		 */
+		template <typename FGapFunction>
+		void MoveBodyOffWall(FCompactPose& Local, const FVector& Normal, const FGapFunction& Gap) const
+		{
+			const FCompactPoseBoneIndex Pelvis = FindBone(Local, PelvisBone);
+			const FCompactPoseBoneIndex Shoulder[2] = {FindBone(Local, UpperArmBone[0]), FindBone(Local, UpperArmBone[1])};
+			if (!Pelvis.IsValid() || Pelvis.GetInt() == 0 || !Shoulder[0].IsValid() || !Shoulder[1].IsValid())
+			{
+				return;
+			}
+			FCSPose<FCompactPose> Before;
+			Before.InitPose(Local);
+			const float Nearest = FMath::Min(Gap(Before.GetComponentSpaceTransform(Shoulder[0]).GetLocation()), Gap(Before.GetComponentSpaceTransform(Shoulder[1]).GetLocation()));
+			const float Push = WallAlpha * FMath::Max(ShoulderWallGapCm - Nearest, 0.f);
+			if (Push <= UE_KINDA_SMALL_NUMBER)
+			{
+				return;
+			}
+			FCompactPoseBoneIndex Leg[2][3];
+			FTransform FootBefore[2];
+			bool bLegs = true;
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				Leg[Side][0] = FindBone(Local, ThighBone[Side]);
+				Leg[Side][1] = FindBone(Local, CalfBone[Side]);
+				Leg[Side][2] = FindBone(Local, FootBone[Side]);
+				bLegs &= Leg[Side][0].IsValid() && Leg[Side][1].IsValid() && Leg[Side][2].IsValid();
+				FootBefore[Side] = bLegs ? Before.GetComponentSpaceTransform(Leg[Side][2]) : FTransform::Identity;
+			}
+			const FTransform Parent = Before.GetComponentSpaceTransform(Local.GetParentBoneIndex(Pelvis));
+			Local[Pelvis].AddToTranslation(Parent.InverseTransformVectorNoScale(Normal * Push));
+			if (!bLegs)
+			{
+				return;
+			}
+			FCSPose<FCompactPose> Moved;
+			Moved.InitPose(Local);
+			// Knees towards where the hips face: a nearly straight knee has no bend of its own to keep.
+			const FVector HipsForward = ARMovement::ChestForward(Moved.GetComponentSpaceTransform(Leg[0][0]).GetLocation(), Moved.GetComponentSpaceTransform(Leg[1][0]).GetLocation());
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FVector Knee = Moved.GetComponentSpaceTransform(Leg[Side][1]).GetLocation();
+				SolveLimb(Local, Moved, Leg[Side][0], Leg[Side][1], Leg[Side][2], FootBefore[Side].GetLocation(), Knee + HipsForward * 30.f, FootBefore[Side].GetRotation());
+			}
+		}
+
+		/** Leans the spine back until the head is HeadWallGapCm out of the wall, then pulls each arm and leg out of it (two-bone IK). */
+		void ClearWall(FCompactPose& Local) const
+		{
+			auto Find = [&](FName Name) { return FindBone(Local, Name); };
+			// Component space throughout: the mesh only turns about Z, so Z stays up.
+			const FTransform& Component = GetComponentTransform();
+			const FVector Point = Component.InverseTransformPosition(WallPoint);
+			const FVector Normal = Component.InverseTransformVectorNoScale(WallNormal).GetSafeNormal2D();
+			auto Gap = [&](const FVector& Location) { return static_cast<float>(FVector::DotProduct(Location - Point, Normal)); };
+
+			MoveBodyOffWall(Local, Normal, Gap);
+
+			FCSPose<FCompactPose> Pose;
+			Pose.InitPose(Local);
+			FCompactPoseBoneIndex Spine[5];
+			const FCompactPoseBoneIndex Head = Find(HeadBone);
+			if (Head.IsValid() && FindSpine(Local, Spine))
+			{
+				const FVector HeadAt = HeadCentre(Pose.GetComponentSpaceTransform(Head));
+				// The middle of the chain stands for the five pivots the lean is spread over.
+				const FVector Pivot = Pose.GetComponentSpaceTransform(Spine[2]).GetLocation();
+				// The limit counts from the animated pose, before LeanIntoWall.
+				const float Lean = WallAlpha * ARMovement::LeanAwayFromWall(HeadAt - Pivot, Normal, HeadWallGapCm - Gap(HeadAt),
+					FMath::DegreesToRadians(MaxWallLeanDegrees) + LeanAngle);
+				if (Lean > UE_KINDA_SMALL_NUMBER)
+				{
+					LeanSpine(Local, Pose, Spine, FVector::CrossProduct(FVector::UpVector, Normal).GetSafeNormal(), Lean);
+				}
+			}
+
+			// Each limb: upper bone, joint, end bone, an optional tip carried by the end (the ball of the foot), and the gaps they keep.
+			struct FLimb { FName Upper, Joint, End, Tip; float EndGap, JointGap, TipGap; };
+			const FLimb Limbs[4] = {
+				{UpperArmBone[0], LowerArmBone[0], HandBone[0], NAME_None, ArmWallGapCm, ArmWallGapCm, 0.f},
+				{UpperArmBone[1], LowerArmBone[1], HandBone[1], NAME_None, ArmWallGapCm, ArmWallGapCm, 0.f},
+				{ThighBone[0], CalfBone[0], FootBone[0], BallBone[0], AnkleWallGapCm, KneeWallGapCm, BallWallGapCm},
+				{ThighBone[1], CalfBone[1], FootBone[1], BallBone[1], AnkleWallGapCm, KneeWallGapCm, BallWallGapCm}};
+			for (const FLimb& Limb : Limbs)
+			{
+				const FCompactPoseBoneIndex Upper = Find(Limb.Upper);
+				const FCompactPoseBoneIndex Joint = Find(Limb.Joint);
+				const FCompactPoseBoneIndex End = Find(Limb.End);
+				const FCompactPoseBoneIndex Tip = Limb.Tip.IsNone() ? FCompactPoseBoneIndex(INDEX_NONE) : Find(Limb.Tip);
+				if (!Upper.IsValid() || !Joint.IsValid() || !End.IsValid() || Upper.GetInt() == 0)
+				{
+					continue;
+				}
+				const FVector Bend = Pose.GetComponentSpaceTransform(Joint).GetLocation();
+				const FTransform C = Pose.GetComponentSpaceTransform(End);
+				const float TipIn = Tip.IsValid() ? Limb.TipGap - Gap(Pose.GetComponentSpaceTransform(Tip).GetLocation()) : 0.f;
+				const float EndIn = FMath::Max(Limb.EndGap - Gap(C.GetLocation()), TipIn);
+				const float JointIn = Limb.JointGap - Gap(Bend);
+				if (EndIn <= 0.f && JointIn <= 0.f)
+				{
+					continue;
+				}
+				if (Tip.IsValid())
+				{
+					// Legs turn whole about the hip: a two-bone solve flips a nearly straight knee from frame to frame.
+					const FTransform A = Pose.GetComponentSpaceTransform(Upper);
+					const FQuat Swing = ARMovement::SwingOutOfWall(Bend - A.GetLocation(), C.GetLocation() - A.GetLocation(), Normal,
+						FMath::Max(JointIn, 0.f) * WallAlpha, FMath::Max(EndIn, 0.f) * WallAlpha);
+					const FQuat UpperRotation = Swing * A.GetRotation();
+					const FQuat JointRotation = Swing * Pose.GetComponentSpaceTransform(Joint).GetRotation();
+					Local[Upper].SetRotation(Pose.GetComponentSpaceTransform(Local.GetParentBoneIndex(Upper)).GetRotation().Inverse() * UpperRotation);
+					Local[End].SetRotation(JointRotation.Inverse() * C.GetRotation());
+					continue;
+				}
+				const FVector Target = C.GetLocation() + Normal * (FMath::Max(EndIn, 0.f) * WallAlpha);
+				// A joint in the wall bends the limb away from it, more the deeper it is; otherwise the limb keeps its plane.
+				const FVector Pole = Bend + Normal * (30.f * WallAlpha * FMath::Clamp(JointIn / PoleRampCm, 0.f, 1.f));
+				// The hand or foot keeps its orientation, so the ball moves with the foot.
+				SolveLimb(Local, Pose, Upper, Joint, End, Target, Pole, C.GetRotation());
+			}
+		}
+
+		/** Leans the upper body LeanAngle into the wall. */
+		void LeanIntoWall(FCompactPose& Local) const
+		{
+			FCompactPoseBoneIndex Spine[5];
+			if (LeanAngle <= 0.f || !FindSpine(Local, Spine))
+			{
+				return;
+			}
+			FCSPose<FCompactPose> Pose;
+			Pose.InitPose(Local);
+			const FTransform& Component = GetComponentTransform();
+			const FVector Normal = Component.InverseTransformVectorNoScale(TouchNormal).GetSafeNormal2D();
+			float Angle = LeanAngle;
+			const FCompactPoseBoneIndex Head = FindBone(Local, HeadBone);
+			if (Head.IsValid())
+			{
+				// Only as far as the head stays HeadWallGapCm out: a running hit leans in while the clearance has barely faded in.
+				const FVector HeadAt = HeadCentre(Pose.GetComponentSpaceTransform(Head));
+				const FVector WallAt = Component.InverseTransformPosition(TouchTarget[0]) - Normal * TouchOffCm;
+				const float Room = static_cast<float>(FVector::DotProduct(HeadAt - WallAt, Normal)) - HeadWallGapCm;
+				Angle = ARMovement::LeanAwayFromWall(HeadAt - Pose.GetComponentSpaceTransform(Spine[2]).GetLocation(), -Normal, Room, LeanAngle);
+			}
+			if (Angle > UE_KINDA_SMALL_NUMBER)
+			{
+				LeanSpine(Local, Pose, Spine, FVector::CrossProduct(FVector::UpVector, Normal).GetSafeNormal(), -Angle);
+			}
+		}
+
+		/** Puts each hand flat on the wall at TouchTarget, the elbow towards TouchElbow, blended by its HandAlpha. */
+		void TouchWall(FCompactPose& Local) const
+		{
+			const FTransform& Component = GetComponentTransform();
+			const FVector Normal = Component.InverseTransformVectorNoScale(TouchNormal);
+			FCSPose<FCompactPose> Pose;
+			Pose.InitPose(Local);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const float Alpha = HandAlpha[Side];
+				const FCompactPoseBoneIndex Upper = FindBone(Local, UpperArmBone[Side]);
+				const FCompactPoseBoneIndex Joint = FindBone(Local, LowerArmBone[Side]);
+				const FCompactPoseBoneIndex End = FindBone(Local, HandBone[Side]);
+				if (Alpha <= 0.f || !Upper.IsValid() || !Joint.IsValid() || !End.IsValid() || Upper.GetInt() == 0)
+				{
+					continue;
+				}
+				const FTransform C = Pose.GetComponentSpaceTransform(End);
+				const FVector Root = Pose.GetComponentSpaceTransform(Upper).GetLocation();
+				const FVector Bend = Pose.GetComponentSpaceTransform(Joint).GetLocation();
+				// A wall still out of reach gets the hands up with the elbows bent, not the arms thrust out straight.
+				const double MaxReach = TouchMaxReach * ((Bend - Root).Size() + (C.GetLocation() - Bend).Size());
+				const FVector Target = Root + (Component.InverseTransformPosition(TouchTarget[Side]) - Root).GetClampedToMaxSize(MaxReach);
+				const FQuat Flat = ARMovement::PalmOnWall(PalmAxis[Side], FingerAxis[Side], Normal, Component.InverseTransformVectorNoScale(TouchFingers[Side]));
+				// The elbow goes out and down from the shoulder, wherever the animation has it this frame.
+				const FVector Pole = Root + Component.InverseTransformVectorNoScale(TouchElbow[Side]) * 40.f + (Target - Root) * 0.5;
+				SolveLimb(Local, Pose, Upper, Joint, End, Target, Pole, Flat, Alpha);
+			}
+		}
+	};
+}
+
+FAnimInstanceProxy* UARParkourIKAnimInstance::CreateAnimInstanceProxy()
+{
+	return new FParkourIKProxy(this);
 }
 
 void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
@@ -61,6 +516,14 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	const UAnimInstance* Main = Mesh ? Mesh->GetAnimInstance() : nullptr;
 
 	const bool bActive = IK && IK->IsActive() && Main;
+	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
+	Proxy.LedgeBox.Init();
+	if (bActive && IK->UsesLedgeClearance() && IK->GetLedge())
+	{
+		const FVector Inward = IK->GetInward();
+		Proxy.Axis = FMath::Abs(Inward.X) >= FMath::Abs(Inward.Y) ? FVector::ForwardVector : FVector::RightVector;
+		Proxy.LedgeBox = IK->GetLedge()->Bounds.GetBox();
+	}
 	if (bActive)
 	{
 		FVector Target;
@@ -74,6 +537,145 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		UpdateFoot(Side, bActive ? IK : nullptr, DeltaSeconds);
 		UpdateHandPush(Side, bActive ? IK : nullptr, DeltaSeconds);
 	}
+	UpdateWallClearance(bActive, DeltaSeconds);
+}
+
+void UARParkourIKAnimInstance::UpdateWallClearance(bool bParkourActive, float DeltaSeconds)
+{
+	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
+	const ACharacter* Character = Cast<ACharacter>(GetOwningActor());
+	const UARCharacterMovementComponent* Movement = Character ? Cast<UARCharacterMovementComponent>(Character->GetCharacterMovement()) : nullptr;
+	const USkeletalMeshComponent* Mesh = GetOwningComponent();
+	const UAnimInstance* Main = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	const bool bLocomotion = CVarWallClearance.GetValueOnGameThread() && !bParkourActive && Movement && Movement->UsesGaspLocomotion()
+		&& Movement->IsMovingOnGround() && Movement->GetSlidePhase() == EARSlidePhase::None && Main && !Main->IsAnyMontagePlaying();
+
+	bool bFound = false;
+	FHitResult Nearest;
+	if (bLocomotion && GetWorld())
+	{
+		// shortcut: one wall, the nearest at head height; a corner keeps the head out of one face only.
+		const FVector Center = Character->GetActorLocation();
+		const float Reach = Character->GetCapsuleComponent()->GetScaledCapsuleRadius() + WallSearchCm;
+		const FVector HeadAt = HeadCentre(Mesh->GetSocketTransform(HeadBone));
+		const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARWallClearance), false, Character);
+		for (const FName Bone : {HeadBone, HandBone[0], HandBone[1]})
+		{
+			FVector Direction = Mesh->GetSocketLocation(Bone) - Center;
+			Direction.Z = 0.0;
+			Direction = Direction.SizeSquared() > 1.0 ? Direction.GetSafeNormal() : Character->GetActorForwardVector();
+			const FVector Start(Center.X, Center.Y, HeadAt.Z);
+			FHitResult Hit;
+			if (GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Direction * Reach, ECC_Visibility, Params)
+				&& FMath::Abs(Hit.ImpactNormal.Z) < 0.3f && (!bFound || Hit.Distance < Nearest.Distance))
+			{
+				Nearest = Hit;
+				bFound = true;
+			}
+		}
+		if (bFound)
+		{
+			Proxy.WallPoint = Nearest.ImpactPoint;
+			Proxy.WallNormal = Nearest.ImpactNormal.GetSafeNormal2D();
+		}
+	}
+	// The last wall is kept while the weight eases out.
+	WallAlpha = FMath::FInterpConstantTo(WallAlpha, bFound ? 1.f : 0.f, DeltaSeconds, 1.f / WallBlendSeconds);
+	Proxy.WallAlpha = WallAlpha;
+
+	UpdateWallTouch(bLocomotion && CVarWallTouch.GetValueOnGameThread() ? Character : nullptr, DeltaSeconds);
+}
+
+void UARParkourIKAnimInstance::UpdateWallTouch(const ACharacter* Character, float DeltaSeconds)
+{
+	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
+	const USkeletalMeshComponent* Mesh = GetOwningComponent();
+	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	bool bBraced = false;
+	bool bApproaching = false;
+	float ClosingSpeed = 0.f;
+	FHitResult Hit;
+	if (Movement && Mesh && GetWorld())
+	{
+		const FVector Center = Character->GetActorLocation();
+		const float Radius = Character->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		const FVector Velocity(Movement->Velocity.X, Movement->Velocity.Y, 0.0);
+		const float Speed = Velocity.Size();
+		const bool bMoving = Speed >= ARMovement::BraceMaxSpeed;
+		// Running: look as far ahead as the hands need to be up when the body gets there.
+		const FVector Direction = bMoving ? Velocity / Speed : Character->GetActorForwardVector().GetSafeNormal2D();
+		const float Reach = Radius + TouchReachCm + (bMoving ? Speed * TouchInSeconds : 0.f);
+		const FVector Start(Center.X, Center.Y, Mesh->GetSocketLocation(UpperArmBone[1]).Z);
+		const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARWallTouch), false, Character);
+		if (GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Direction * Reach, ECC_Visibility, Params) && FMath::Abs(Hit.ImpactNormal.Z) < 0.3f)
+		{
+			const FVector Normal = Hit.ImpactNormal.GetSafeNormal2D();
+			const FVector Push = Movement->GetCurrentAcceleration();
+			const float Facing = FMath::Cos(FMath::DegreesToRadians(ARMovement::BraceConeDegrees));
+			// The chest, not the capsule: the capsule turns at once and the body follows, and a hand reaching a wall the chest is
+			// still turned from crosses it.
+			const FVector Chest = ARMovement::ChestForward(Mesh->GetSocketLocation(UpperArmBone[0]), Mesh->GetSocketLocation(UpperArmBone[1]));
+			const bool bFacing = FVector::DotProduct(Chest, -Normal) > Facing
+				&& FVector::DotProduct(Push.GetSafeNormal2D(), -Normal) > Facing;
+			if (bMoving)
+			{
+				// Only a push the wall filter keeps stops the body at the wall and braces; a slanting one slides along it.
+				bApproaching = bFacing && FVector::DotProduct(Push, Normal) < 0.0 && ARMovement::WithoutPushIntoWall(Push, Normal).Equals(Push)
+					&& ARMovement::SecondsToWall(Center, Velocity, Hit.ImpactPoint, Normal, Radius) <= TouchInSeconds;
+				ClosingSpeed = bApproaching ? static_cast<float>(-FVector::DotProduct(Velocity, Normal)) : 0.f;
+			}
+			else
+			{
+				bBraced = bFacing && FVector::DotProduct(Center - Hit.ImpactPoint, Normal) <= Radius + TouchReachCm;
+			}
+		}
+		if (bBraced || bApproaching)
+		{
+			const FVector Normal = Hit.ImpactNormal.GetSafeNormal2D();
+			Proxy.TouchNormal = Normal;
+			const float Tilt = FMath::DegreesToRadians(TouchFingerTiltDegrees);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FVector Shoulder = Mesh->GetSocketLocation(UpperArmBone[Side]);
+				FVector Outward = Shoulder - Center;
+				Outward -= Normal * FVector::DotProduct(Outward, Normal);
+				Outward = Outward.GetSafeNormal2D();
+				Proxy.TouchTarget[Side] = ARMovement::WallTouchPoint(Shoulder, Center, Hit.ImpactPoint, Normal, TouchOffCm, TouchDropCm, TouchInwardCm);
+				Proxy.TouchFingers[Side] = FVector::UpVector * FMath::Cos(Tilt) + Outward * FMath::Sin(Tilt);
+				Proxy.TouchElbow[Side] = (Outward - FVector::UpVector).GetSafeNormal();
+			}
+			if (LeadAlpha <= 0.f)
+			{
+				// The hand already nearer the wall goes first; the right one when they are about even.
+				auto Gap = [&](int32 Side) { return FVector::DotProduct(Mesh->GetSocketLocation(HandBone[Side]) - Hit.ImpactPoint, Normal); };
+				LeadSide = Gap(0) < Gap(1) - 2.0 ? 0 : 1;
+			}
+		}
+	}
+	if (bBraced && bWasApproaching)
+	{
+		ImpactSeconds = 0.f;
+		ImpactAmount = FMath::Clamp(LastClosingSpeed / ImpactFullSpeed, 0.f, 1.f);
+	}
+	bWasApproaching = bApproaching;
+	LastClosingSpeed = bApproaching ? ClosingSpeed : LastClosingSpeed;
+
+	// The last targets are kept while the weights ease out.
+	const bool bWant = bBraced || bApproaching;
+	auto Ease = [&](float Alpha, bool bIn) { return FMath::FInterpConstantTo(Alpha, bIn ? 1.f : 0.f, DeltaSeconds, 1.f / (bIn ? TouchInSeconds : TouchOutSeconds)); };
+	LeadAlpha = Ease(LeadAlpha, bWant);
+	TrailAlpha = Ease(TrailAlpha, bWant && LeadAlpha >= TrailStartFraction);
+	Proxy.HandAlpha[LeadSide] = FMath::SmoothStep(0.f, 1.f, LeadAlpha);
+	Proxy.HandAlpha[1 - LeadSide] = FMath::SmoothStep(0.f, 1.f, TrailAlpha);
+
+	float Bump = 0.f;
+	if (ImpactSeconds >= 0.f)
+	{
+		Bump = ImpactAmount * ARMovement::ImpactBump(ImpactSeconds, ImpactPeakSeconds);
+		ImpactSeconds = ImpactSeconds < 8.f * ImpactPeakSeconds ? ImpactSeconds + DeltaSeconds : -1.f;
+	}
+	const float Weight = FMath::SmoothStep(0.f, 1.f, 0.5f * (LeadAlpha + TrailAlpha));
+	Proxy.LeanAngle = FMath::DegreesToRadians(TouchLeanDegrees + ImpactLeanDegrees * Bump) * Weight;
 }
 
 void UARParkourIKAnimInstance::UpdateHandPush(int32 Side, const UARParkourIKComponent* IK, float DeltaSeconds)
@@ -131,8 +733,10 @@ void UARParkourIKAnimInstance::UpdateFoot(int32 Side, const UARParkourIKComponen
 	if (Mesh && Ledge)
 	{
 		// The pose read here is last frame's, with last frame's lift in it: FootLift adds the lift on top of that.
-		const FVector Foot = Mesh->GetSocketLocation(FootBone[Side]);
-		const FVector Ball = Mesh->GetSocketLocation(BallBone[Side]);
+		// Exclude the last post-rig adjustment from both the wall and lift feedback loops.
+		const FVector Clearance = Mesh->GetComponentTransform().TransformVector(GetProxyOnGameThread<FParkourIKProxy>().FootDelta[Side]);
+		const FVector Foot = Mesh->GetSocketLocation(FootBone[Side]) - Clearance;
+		const FVector Ball = Mesh->GetSocketLocation(BallBone[Side]) - Clearance;
 		// Steps are taken without last frame's lift and wall offset, so a correction does not feed its own change into the prediction.
 		const FVector LastOffset(Wall.X, Wall.Y, Applied);
 		const bool bHadLast = bHasLastFoot[Side];

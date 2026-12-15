@@ -3,6 +3,7 @@
 #include "Animation/ARAnimAssetLibrary.h"
 
 #include "Animation/BlendSpace.h"
+#include "Animation/MirrorDataTable.h"
 
 #if WITH_EDITOR
 #include "Animation/AnimBlueprint.h"
@@ -21,6 +22,10 @@
 #include "ObjectChooser_Asset.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
+#include "PoseSearch/PoseSearchIndex.h"
+#include "PoseSearch/PoseSearchSchema.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
+#include "UObject/UObjectHash.h"
 
 namespace
 {
@@ -359,11 +364,111 @@ bool UARAnimAssetLibrary::SetPoseSearchAnimations(UObject* Database, const TArra
 		Target->AddAnimationAsset(Entry);
 	}
 	Target->MarkPackageDirty();
-	using namespace UE::PoseSearch;
-	FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Target, ERequestAsyncBuildFlag::NewRequest | ERequestAsyncBuildFlag::WaitForCompletion);
-	// Asked again: a new request for contents that did not change reports "in progress" although the index is there.
-	return FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Target, ERequestAsyncBuildFlag::ContinueRequest | ERequestAsyncBuildFlag::WaitForCompletion)
-		== EAsyncBuildIndexResult::Success;
+	return BuildPoseSearchIndex(Target);
+#else
+	return false;
+#endif
+}
+
+bool UARAnimAssetLibrary::ReplacePoseSearchAnimationAssets(UObject* Database, const UObject* SourceDatabase, const TArray<UObject*>& NewAssets)
+{
+#if WITH_EDITOR
+	UPoseSearchDatabase* Target = Cast<UPoseSearchDatabase>(Database);
+	const UPoseSearchDatabase* Source = Cast<UPoseSearchDatabase>(SourceDatabase);
+	if (!IsValid(Target) || !IsValid(Source) || Target == Source)
+	{
+		UE_LOG(LogTemp, Error, TEXT("Pose Search requires two distinct databases: %s -> %s"), *GetPathNameSafe(SourceDatabase), *GetPathNameSafe(Database));
+		return false;
+	}
+	const int32 Count = Source->GetNumAnimationAssets();
+	if (Count == 0 || Count != Target->GetNumAnimationAssets() || Count != NewAssets.Num())
+	{
+		UE_LOG(LogTemp, Error, TEXT("%s: invalid Pose Search row counts (source %d, target %d, replacements %d)"),
+			*Target->GetPathName(), Count, Target->GetNumAnimationAssets(), NewAssets.Num());
+		return false;
+	}
+
+	// Validate the entire batch before Modify so a bad last row cannot leave a partial remap.
+	TArray<FPoseSearchDatabaseAnimationAsset> Rows;
+	Rows.Reserve(Count);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const FPoseSearchDatabaseAnimationAsset* Original = Source->GetDatabaseAnimationAsset(Index);
+		const FPoseSearchDatabaseAnimationAsset* Current = Target->GetDatabaseAnimationAsset(Index);
+		UObject* OldAsset = Original ? Original->AnimAsset.Get() : nullptr;
+		UObject* NewAsset = NewAssets[Index];
+		if (!Current || !IsValid(OldAsset) || !IsValid(NewAsset) || OldAsset->GetClass() != NewAsset->GetClass()
+			|| !FPoseSearchDatabaseAnimationAsset::IsAnimAssetClassSupported(NewAsset->GetClass()))
+		{
+			UE_LOG(LogTemp, Error, TEXT("%s: missing row or incompatible asset type at row %d (%s -> %s)"),
+				*Target->GetPathName(), Index, *GetPathNameSafe(OldAsset), *GetPathNameSafe(NewAsset));
+			return false;
+		}
+		// Mirrored paths preserve the asset name, including for adjacent clips of the same class.
+		if (OldAsset->GetFName() != NewAsset->GetFName() || Current->BranchInId != Original->BranchInId
+			|| (Current->AnimAsset != OldAsset && Current->AnimAsset != NewAsset))
+		{
+			UE_LOG(LogTemp, Error, TEXT("%s: Pose Search order mismatch at row %d (source %s, target %s, replacement %s)"),
+				*Target->GetPathName(), Index, *OldAsset->GetPathName(), *GetPathNameSafe(Current->AnimAsset.Get()), *NewAsset->GetPathName());
+			return false;
+		}
+		Rows.Add_GetRef(*Original).AnimAsset = NewAsset;
+	}
+	Target->Modify();
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		Target->SetAnimationAssetAt(Rows[Index], Index);
+	}
+	Target->PostEditChange();
+	Target->MarkPackageDirty();
+	return true;
+#else
+	return false;
+#endif
+}
+
+#if WITH_EDITOR
+namespace
+{
+	bool WaitForPoseSearchIndex(const UPoseSearchDatabase* Target)
+	{
+		using namespace UE::PoseSearch;
+		if (!IsInGameThread() || !IsValid(Target) || !IsValid(Target->Schema.Get()) || Target->GetNumAnimationAssets() == 0)
+		{
+			return false;
+		}
+		// ContinueRequest alone asserts when this process has not started a task for the database yet.
+		if (FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Target,
+			ERequestAsyncBuildFlag::NewRequest | ERequestAsyncBuildFlag::WaitForCompletion) == EAsyncBuildIndexResult::Failed)
+		{
+			return false;
+		}
+		// A new request for unchanged data can still report InProgress.
+		if (FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Target,
+			ERequestAsyncBuildFlag::ContinueRequest | ERequestAsyncBuildFlag::WaitForCompletion) != EAsyncBuildIndexResult::Success)
+		{
+			return false;
+		}
+		// FSearchIndexBase::IsEmpty is not exported by PoseSearch in UE 5.9.
+		const FSearchIndex& Index = Target->GetSearchIndex();
+		return !Index.Assets.IsEmpty() && Index.GetNumPoses() > 0;
+	}
+}
+#endif
+
+bool UARAnimAssetLibrary::BuildPoseSearchIndex(UObject* Database)
+{
+#if WITH_EDITOR
+	return WaitForPoseSearchIndex(Cast<UPoseSearchDatabase>(Database));
+#else
+	return false;
+#endif
+}
+
+bool UARAnimAssetLibrary::IsPoseSearchIndexReady(UObject* Database)
+{
+#if WITH_EDITOR
+	return WaitForPoseSearchIndex(Cast<UPoseSearchDatabase>(Database));
 #else
 	return false;
 #endif
@@ -424,5 +529,98 @@ bool UARAnimAssetLibrary::SetChooserAssetRow(UObject* ChooserTable, const TArray
 	return true;
 #else
 	return false;
+#endif
+}
+
+int32 UARAnimAssetLibrary::ReplaceAssetReferences(UObject* Asset, const TArray<UObject*>& From, const TArray<UObject*>& To)
+{
+#if WITH_EDITOR
+	if (!IsValid(Asset) || From.Num() != To.Num())
+	{
+		UE_LOG(LogTemp, Error, TEXT("ReplaceAssetReferences needs an asset and matching lists: %s"), *GetPathNameSafe(Asset));
+		return -1;
+	}
+	TMap<UObject*, UObject*> Map;
+	for (int32 Index = 0; Index < From.Num(); ++Index)
+	{
+		if (!IsValid(From[Index]) || !IsValid(To[Index]) || From[Index]->GetClass() != To[Index]->GetClass())
+		{
+			UE_LOG(LogTemp, Error, TEXT("%s: bad pair %d (%s -> %s)"), *Asset->GetPathName(), Index, *GetPathNameSafe(From[Index]), *GetPathNameSafe(To[Index]));
+			return -1;
+		}
+		Map.Add(From[Index], To[Index]);
+		// Graph pins and linked layer nodes hold the generated class, not the Blueprint asset.
+		const UBlueprint* OldBlueprint = Cast<UBlueprint>(From[Index]);
+		const UBlueprint* NewBlueprint = Cast<UBlueprint>(To[Index]);
+		if (OldBlueprint && NewBlueprint && OldBlueprint->GeneratedClass && NewBlueprint->GeneratedClass)
+		{
+			Map.Add(OldBlueprint->GeneratedClass, NewBlueprint->GeneratedClass);
+		}
+	}
+	TArray<UObject*> Objects;
+	GetObjectsWithPackage(Asset->GetPackage(), Objects);
+	int32 Count = 0;
+	for (UObject* Object : Objects)
+	{
+		Object->Modify();
+		FArchiveReplaceObjectRef<UObject> Replacer(Object, Map, EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
+		Count += Replacer.GetCount();
+	}
+	if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset))
+	{
+		FBlueprintEditorUtils::RefreshAllNodes(Blueprint);
+		FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	}
+	else
+	{
+		Asset->PostEditChange();
+	}
+	Asset->MarkPackageDirty();
+	return Count;
+#else
+	return -1;
+#endif
+}
+
+TArray<FString> UARAnimAssetLibrary::GetPoseSearchRows(UObject* Database)
+{
+	TArray<FString> Rows;
+#if WITH_EDITOR
+	const UPoseSearchDatabase* Target = Cast<UPoseSearchDatabase>(Database);
+	if (!IsValid(Target))
+	{
+		return Rows;
+	}
+	for (int32 Index = 0; Index < Target->GetNumAnimationAssets(); ++Index)
+	{
+		const FPoseSearchDatabaseAnimationAsset* Row = Target->GetDatabaseAnimationAsset(Index);
+		if (!Row)
+		{
+			continue;
+		}
+		// Copies keep asset names but not paths, so the path is left out of the comparison.
+		FPoseSearchDatabaseAnimationAsset Settings = *Row;
+		Settings.AnimAsset = nullptr;
+		FString Text;
+		FPoseSearchDatabaseAnimationAsset::StaticStruct()->ExportText(Text, &Settings, nullptr, nullptr, PPF_None, nullptr);
+		Rows.Add(GetNameSafe(Row->AnimAsset.Get()) + TEXT("|") + Text);
+	}
+#endif
+	return Rows;
+}
+int32 UARAnimAssetLibrary::AddMissingMirrorRows(UMirrorDataTable* MirrorTable)
+{
+#if WITH_EDITOR
+	if (!IsValid(MirrorTable) || !MirrorTable->Skeleton)
+	{
+		return -1;
+	}
+	const int32 Before = MirrorTable->GetRowMap().Num();
+	MirrorTable->Modify();
+	MirrorTable->UpdateFromFindReplaceExpressions(UMirrorDataTable::FFindReplaceOptions::AddMissingOnly());
+	MirrorTable->MarkPackageDirty();
+	return MirrorTable->GetRowMap().Num() - Before;
+#else
+	return -1;
 #endif
 }

@@ -179,9 +179,11 @@ protected:
 	bool bWalking = false;
 	bool bSprintHeld = false;
 	double SlideGetUpEndTime = 0.0;
+	float SlideGetUpStartSpeed = 0.f;
 
 	void BeginSlideStance();
 	void BeginSlideGetUp();
+	void UpdateSlideGetUpCap();
 	void EndSlideStance();
 	void UpdateSlideStance();
 
@@ -388,6 +390,14 @@ protected:
 	/** With GASP locomotion: braking (cm/s2) while getting up without a move input; the stop clips stop this fast. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "1"))
 	float SlideStopDeceleration = 1000.f;
+
+	/** With GASP locomotion, getting up into a run: the speed stays at the glide's last speed this long (s) so the stand-up clip is not rushed. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "0"))
+	float SlideGetUpHoldSeconds = 0.4f;
+
+	/** With GASP locomotion: after the hold, how fast (cm/s2) the run-out may speed up. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "1"))
+	float SlideGetUpAcceleration = 900.f;
 
 	/** Sit-down and stand-up clips, played when crouching or standing up in place. A movement input cuts them. Optional. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch")

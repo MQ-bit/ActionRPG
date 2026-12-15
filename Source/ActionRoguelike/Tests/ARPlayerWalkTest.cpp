@@ -29,6 +29,147 @@ bool FARMovementGroundSpeedTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementWallPushTest, "ActionRoguelike.Movement.WallPush", AR_TEST_FLAGS)
+bool FARMovementWallPushTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	const FVector WallFacingMinusX(-1.f, 0.f, 0.f);
+	const FVector Straight(1.f, 0.f, 0.f);
+	TestTrue(TEXT("straight into the wall: unchanged"), WithoutPushIntoWall(Straight, WallFacingMinusX).Equals(Straight));
+	const FVector TenDegrees(0.985f, 0.174f, 0.f);
+	TestTrue(TEXT("10 degrees off straight: unchanged"), WithoutPushIntoWall(TenDegrees, WallFacingMinusX).Equals(TenDegrees));
+	TestTrue(TEXT("at 30 degrees to the wall's normal: only the part along the wall stays"),
+		WithoutPushIntoWall(FVector(0.866f, 0.5f, 0.f), WallFacingMinusX).Equals(FVector(0.f, 0.5f, 0.f), 0.001f));
+	TestTrue(TEXT("away from the wall: unchanged"), WithoutPushIntoWall(FVector(-1.f, 0.3f, 0.f), WallFacingMinusX).Equals(FVector(-1.f, 0.3f, 0.f)));
+	TestTrue(TEXT("along the wall: unchanged"), WithoutPushIntoWall(FVector(0.f, 1.f, 0.f), WallFacingMinusX).Equals(FVector(0.f, 1.f, 0.f)));
+	TestTrue(TEXT("a tilted normal counts only horizontally"),
+		WithoutPushIntoWall(FVector(0.866f, 0.5f, 0.f), FVector(-0.6f, 0.f, 0.8f)).Equals(FVector(0.f, 0.5f, 0.f), 0.001f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementWallLeanTest, "ActionRoguelike.Movement.WallLean", AR_TEST_FLAGS)
+bool FARMovementWallLeanTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	const FVector WallFacingMinusX(-1.f, 0.f, 0.f);
+	const float Max = FMath::DegreesToRadians(35.f);
+	auto Moved = [&](const FVector& Point, float Angle)
+	{
+		const FVector Axis = FVector::CrossProduct(FVector::UpVector, WallFacingMinusX).GetSafeNormal();
+		return FVector::DotProduct(FQuat(Axis, Angle).RotateVector(Point) - Point, WallFacingMinusX);
+	};
+	const FVector Upright(0.f, 0.f, 60.f);
+	TestEqual(TEXT("nothing needed: no lean"), LeanAwayFromWall(Upright, WallFacingMinusX, 0.f, Max), 0.f);
+	const float Small = LeanAwayFromWall(Upright, WallFacingMinusX, 10.f, Max);
+	TestTrue(TEXT("upright head 10 cm in: leans back by asin(10/60)"), FMath::IsNearlyEqual(Small, FMath::Asin(10.f / 60.f), 1e-4f));
+	TestTrue(TEXT("the lean moves the point 10 cm out of the wall"), FMath::IsNearlyEqual(Moved(Upright, Small), 10.f, 0.01f));
+	const FVector Bent(30.f, 0.f, 50.f);
+	TestTrue(TEXT("a head already bent towards the wall moves out by the amount needed"),
+		FMath::IsNearlyEqual(Moved(Bent, LeanAwayFromWall(Bent, WallFacingMinusX, 15.f, Max)), 15.f, 0.01f));
+	TestEqual(TEXT("more than the limit: clamped"), LeanAwayFromWall(Upright, WallFacingMinusX, 55.f, Max), Max);
+	TestTrue(TEXT("the side component does not count"),
+		FMath::IsNearlyEqual(LeanAwayFromWall(FVector(0.f, 25.f, 60.f), WallFacingMinusX, 10.f, Max), Small, 1e-4f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementWallImpactTest, "ActionRoguelike.Movement.WallImpact", AR_TEST_FLAGS)
+bool FARMovementWallImpactTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	// Wall face at x = 100 facing -X, capsule radius 40 at the origin: 60 cm to go.
+	const FVector Normal(-1.f, 0.f, 0.f);
+	const FVector Wall(100.f, 0.f, 0.f);
+	TestTrue(TEXT("straight at 600 cm/s: 0.1 s"), FMath::IsNearlyEqual(SecondsToWall(FVector::ZeroVector, FVector(600.f, 0.f, 0.f), Wall, Normal, 40.f), 0.1f, 1e-4f));
+	TestTrue(TEXT("along the wall only the closing part counts"),
+		FMath::IsNearlyEqual(SecondsToWall(FVector::ZeroVector, FVector(300.f, 500.f, 0.f), Wall, Normal, 40.f), 0.2f, 1e-4f));
+	TestEqual(TEXT("moving away: never"), SecondsToWall(FVector::ZeroVector, FVector(-300.f, 0.f, 0.f), Wall, Normal, 40.f), UE_BIG_NUMBER);
+	TestEqual(TEXT("already touching: now"), SecondsToWall(FVector(61.f, 0.f, 0.f), FVector(300.f, 0.f, 0.f), Wall, Normal, 40.f), 0.f);
+
+	TestEqual(TEXT("bump: nothing at the hit"), ImpactBump(0.f, 0.1f), 0.f);
+	TestTrue(TEXT("bump: full at the peak"), FMath::IsNearlyEqual(ImpactBump(0.1f, 0.1f), 1.f, 1e-5f));
+	TestTrue(TEXT("bump: rising before the peak, falling after"), ImpactBump(0.05f, 0.1f) < 1.f && ImpactBump(0.2f, 0.1f) < 1.f);
+	TestTrue(TEXT("bump: gone after eight peaks"), ImpactBump(0.8f, 0.1f) < 0.01f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementChestForwardTest, "ActionRoguelike.Movement.ChestForward", AR_TEST_FLAGS)
+bool FARMovementChestForwardTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	// UE axes: X forward, Y right; facing +X the left shoulder is at -Y.
+	TestTrue(TEXT("facing +X"), ChestForward(FVector(0, -20, 150), FVector(0, 20, 150)).Equals(FVector(1, 0, 0), 1e-4));
+	TestTrue(TEXT("facing +Y"), ChestForward(FVector(20, 0, 150), FVector(-20, 0, 150)).Equals(FVector(0, 1, 0), 1e-4));
+	TestTrue(TEXT("a dropped shoulder still gives a level direction"), FMath::IsNearlyZero(ChestForward(FVector(0, -20, 140), FVector(0, 20, 160)).Z));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementWallStopTest, "ActionRoguelike.Movement.WallStop", AR_TEST_FLAGS)
+bool FARMovementWallStopTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	TestTrue(TEXT("the sprint (720) brakes from about 1.3 m"), FMath::IsNearlyEqual(StopSpeedCap(129.6f + WallStopMarginCm, WallStopDeceleration), 720.f, 0.5f));
+	TestEqual(TEXT("at the stop margin: stand"), StopSpeedCap(WallStopMarginCm, WallStopDeceleration), 0.f);
+	TestEqual(TEXT("closer than the margin: still stand"), StopSpeedCap(0.f, WallStopDeceleration), 0.f);
+	// A climbable wall brakes inside 80 cm: the deceleration that stops a sprint there.
+	const float ClimbableDecel = FMath::Square(720.f) / 160.f;
+	TestTrue(TEXT("climbable wall: full sprint until 80 cm"), FMath::IsNearlyEqual(StopSpeedCap(80.f + WallStopMarginCm, ClimbableDecel), 720.f, 0.5f));
+	TestTrue(TEXT("climbable wall: half way, slower"), StopSpeedCap(40.f + WallStopMarginCm, ClimbableDecel) < 720.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementWallBraceTest, "ActionRoguelike.Movement.WallBrace", AR_TEST_FLAGS)
+bool FARMovementWallBraceTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	// Wall facing -X: straight in is +X.
+	const FVector Normal(-1.f, 0.f, 0.f);
+	auto At = [](float Degrees) { return FVector(FMath::Cos(FMath::DegreesToRadians(Degrees)), FMath::Sin(FMath::DegreesToRadians(Degrees)), 0.f) * 0.8f; };
+	TestTrue(TEXT("30 degrees off: turned straight in, same size"), BraceIntoWall(At(30.f), Normal).Equals(FVector(0.8f, 0.f, 0.f), 1e-4f));
+	TestTrue(TEXT("-39 degrees off: turned straight in"), BraceIntoWall(At(-39.f), Normal).Equals(FVector(0.8f, 0.f, 0.f), 1e-4f));
+	TestTrue(TEXT("45 degrees off: left alone"), BraceIntoWall(At(45.f), Normal).Equals(At(45.f)));
+	TestTrue(TEXT("away from the wall: left alone"), BraceIntoWall(At(180.f), Normal).Equals(At(180.f)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementWallSwingTest, "ActionRoguelike.Movement.WallSwing", AR_TEST_FLAGS)
+bool FARMovementWallSwingTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	// Hip at the origin, wall facing -X; a leg hanging straight down, then one with the knee bent forward.
+	const FVector Normal(-1.f, 0.f, 0.f);
+	const FVector Ankle(0.f, 0.f, -85.f);
+	TestTrue(TEXT("nothing needed: no turn"), SwingOutOfWall(FVector(0.f, 0.f, -43.f), Ankle, Normal, 0.f, 0.f).Equals(FQuat::Identity));
+	const FQuat Swing = SwingOutOfWall(FVector(0.f, 0.f, -43.f), Ankle, Normal, 0.f, 6.f);
+	TestTrue(TEXT("a straight leg: the ankle moves 6 cm out"), FMath::IsNearlyEqual(-Swing.RotateVector(Ankle).X, 6.0, 0.01));
+	const FVector Knee(8.f, 0.f, -42.f);
+	const FQuat KneeFirst = SwingOutOfWall(Knee, FVector(2.f, 0.f, -85.f), Normal, 5.f, 1.f);
+	TestTrue(TEXT("a knee deeper in than the ankle: the knee sets the turn and comes out at least 5 cm"),
+		-(KneeFirst.RotateVector(Knee) - Knee).X >= 4.9);
+	TestTrue(TEXT("the bend is kept"), FMath::IsNearlyEqual((KneeFirst.RotateVector(Knee) - KneeFirst.RotateVector(FVector(2.f, 0.f, -85.f))).Size(),
+		(Knee - FVector(2.f, 0.f, -85.f)).Size(), 1e-3));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementWallTouchTest, "ActionRoguelike.Movement.WallTouch", AR_TEST_FLAGS)
+bool FARMovementWallTouchTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	// Wall face at x = 50 facing -X; the body stands at the origin, the right shoulder 20 cm to its +Y side.
+	const FVector Normal(-1.f, 0.f, 0.f);
+	const FVector Touch = WallTouchPoint(FVector(5.f, 20.f, 140.f), FVector(0.f, 0.f, 100.f), FVector(50.f, -300.f, 0.f), Normal, 3.f, 10.f, 8.f);
+	TestTrue(TEXT("touch point: on the wall plane plus the offset, lower, towards the body"), Touch.Equals(FVector(47.f, 12.f, 130.f), 0.01f));
+
+	const FVector Fingers = FVector(0.f, 0.3f, 1.f).GetSafeNormal();
+	for (const FVector& Palm : {FVector(0.f, -1.f, 0.f), FVector(0.f, 1.f, 0.f)})
+	{
+		const FVector Finger = Palm.Y < 0.f ? FVector::ForwardVector : -FVector::ForwardVector;
+		const FQuat Rotation = PalmOnWall(Palm, Finger, Normal, Fingers);
+		TestTrue(TEXT("the palm faces into the wall"), Rotation.RotateVector(Palm).Equals(-Normal, 1e-4f));
+		TestTrue(TEXT("the fingers point the asked way"), Rotation.RotateVector(Finger).Equals(Fingers, 1e-4f));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementSlideTest, "ActionRoguelike.Movement.Slide", AR_TEST_FLAGS)
 bool FARMovementSlideTest::RunTest(const FString& Parameters)
 {
@@ -38,6 +179,17 @@ bool FARMovementSlideTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("sprint held but still slow: crouch"), CanStartSlide(true, true, 499.f, 500.f));
 	TestFalse(TEXT("fast without the sprint (root motion, a push): crouch"), CanStartSlide(false, true, 650.f, 500.f));
 	TestFalse(TEXT("in the air: crouch"), CanStartSlide(true, false, 650.f, 500.f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementSlideGetUpTest, "ActionRoguelike.Movement.SlideGetUp", AR_TEST_FLAGS)
+bool FARMovementSlideGetUpTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	TestEqual(TEXT("standing up: the glide's speed"), SlideGetUpSpeedCap(0.2f, 330.f, 0.4f, 900.f), 330.f);
+	TestEqual(TEXT("at the end of the hold: still the glide's speed"), SlideGetUpSpeedCap(0.4f, 330.f, 0.4f, 900.f), 330.f);
+	TestTrue(TEXT("then rising by the acceleration"), FMath::IsNearlyEqual(SlideGetUpSpeedCap(0.9f, 330.f, 0.4f, 900.f), 780.f, 0.01f));
+	TestTrue(TEXT("a slide stopped dead still gets a cap (0 would mean none)"), SlideGetUpSpeedCap(0.f, 0.f, 0.4f, 900.f) > 0.f);
 	return true;
 }
 

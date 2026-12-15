@@ -220,6 +220,101 @@ namespace ARParkour
 		return FMath::Clamp(AppliedLift + (WantedZ - SoleZ), MinLift, MaxLift);
 	}
 
+	/**
+	 * Swing a bone clear of a ledge, keeping its length. In the vertical plane of travel the separating
+	 * plane is a face or a tangent from the fixed joint through a top corner. For a rigid foot the
+	 * ankle-to-ball segment can also lie parallel to the separating plane. Axis is signed unit X or Y.
+	 */
+	inline FVector ClearLedge(const FBox& Box, const FVector& Axis, const FVector& Pivot, const FVector& End,
+		const FVector& ToeOffset = FVector::ZeroVector)
+	{
+		const FVector Up = FVector::UpVector;
+		const FVector Top = Box.GetCenter() + Up * Box.GetExtent().Z;
+		const FVector Half = Axis * FMath::Abs(Box.GetExtent().Dot(Axis));
+		const FVector Bone = End - Pivot;
+		if (FMath::Min3(Pivot.Z, End.Z, End.Z + ToeOffset.Z) >= Top.Z)
+		{
+			return End;
+		}
+		FVector Best = End;
+		double BestSq = TNumericLimits<double>::Max();
+		auto TryPlane = [&](const FVector& Normal, const FVector& Corner)
+		{
+			const double Height = (Corner - Pivot).Dot(Normal);
+			if (Height > UE_KINDA_SMALL_NUMBER)
+			{
+				return; // The pivot must be outside too.
+			}
+			const double Required = Height - FMath::Min(0.0, ToeOffset.Dot(Normal));
+			const double Along = Bone.Dot(Normal);
+			if (Along >= Required)
+			{
+				Best = End;
+				BestSq = 0.0;
+				return;
+			}
+			// Nearest point on the circle where the plane cuts the joint's sphere of reach.
+			const double RadiusSq = Bone.SizeSquared() - Required * Required;
+			if (RadiusSq < 0.0)
+			{
+				return;
+			}
+			FVector Tangent = (Bone - Normal * Along).GetSafeNormal();
+			if (Tangent.IsNearlyZero())
+			{
+				// Head-on contact: turn up the face or towards the nearer edge.
+				Tangent = Up - Normal * Normal.Z;
+				Tangent = Tangent.IsNearlyZero() ? Axis * ((Pivot - Top).Dot(Axis) < 0.0 ? -1.0 : 1.0) : Tangent.GetSafeNormal();
+			}
+			const FVector Candidate = Pivot + Normal * Required + Tangent * FMath::Sqrt(RadiusSq);
+			const double Cost = FVector::DistSquared(Candidate, End);
+			if (Cost < BestSq)
+			{
+				BestSq = Cost;
+				Best = Candidate;
+			}
+		};
+		TryPlane(Up, Top);
+		for (double Sign : {-1.0, 1.0})
+		{
+			const FVector Out = Axis * Sign;
+			const FVector Corner = Top + Half * Sign;
+			TryPlane(Out, Corner);
+			for (const FVector& Line : {Pivot - Corner, ToeOffset})
+			{
+				const double X = Line.Dot(Out);
+				if (X * Line.Z < 0.0)
+				{
+					TryPlane((Out * FMath::Abs(Line.Z) + Up * FMath::Abs(X)).GetSafeNormal(), Corner);
+				}
+			}
+		}
+		return Best;
+	}
+
+	/** Leave 1% of the mannequin thigh radius outside the face after converting back to local rotations (ADR-30). */
+	inline FVector ClearThigh(const FBox& Box, const FVector& Axis, const FVector& Hip, const FVector& Knee)
+	{
+		constexpr double ThighRadiusCm = 9.0;
+		constexpr double MarginCm = ThighRadiusCm * 0.01;
+		const FVector Contact = ClearLedge(Box, Axis, Hip, Knee);
+		// A near miss must not turn an isolated foot lift into a coupled correction.
+		if (Contact.Equals(Knee))
+		{
+			return Contact;
+		}
+		const FBox Padded = Box.ExpandBy(MarginCm);
+		// A fixed hip inside the padding cannot clear the larger box. Keep the original solution.
+		return Padded.IsInsideOrOn(Hip) ? Contact : ClearLedge(Padded, Axis, Hip, Knee);
+	}
+
+	/** Clearing the thigh can carry the ankle farther than an isolated foot lift (ADR-30). */
+	inline bool ShouldApplyClearance(bool bLeg, double BendMove, double EndMove, double MaxFootLift)
+	{
+		const double Change = FMath::Max(BendMove, EndMove);
+		return Change >= UE_KINDA_SMALL_NUMBER && (Change <= MaxFootLift || (bLeg && BendMove >= UE_KINDA_SMALL_NUMBER));
+	}
+
 	/** One moment of a clip's approach the move could start from: the root travel left until the approach ends, and the root speed there. */
 	struct FStartCandidate
 	{
