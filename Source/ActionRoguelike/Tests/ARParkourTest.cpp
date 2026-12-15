@@ -4,6 +4,7 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Animation/ARTraversalClip.h"
 #include "Core/ARParkour.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
@@ -170,6 +171,29 @@ bool FARParkourStartsAtTakeoffTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourReachTimeTest, "ActionRoguelike.Parkour.Traversal.ReachTime", AR_TEST_FLAGS)
+bool FARParkourReachTimeTest::RunTest(const FString& Parameters)
+{
+	FARTraversalClip Clip;
+	Clip.WarpEnd = 0.58f;
+	TestEqual(TEXT("no contact"), Clip.GetReachTime(), 0.f);
+	// Manny Rfoot: one left wrist sample, two consecutive right wrist samples.
+	Clip.HandStart[0] = Clip.HandEnd[0] = 16 * ARTraversalClip::SampleSeconds;
+	TestEqual(TEXT("one sample cannot trigger a warp"), Clip.GetReachTime(), 0.f);
+	Clip.HandStart[1] = 15 * ARTraversalClip::SampleSeconds;
+	Clip.HandEnd[1] = Clip.HandStart[0];
+	TestEqual(TEXT("body reaches the ledge on the first right sample"), Clip.GetReachTime(), Clip.HandStart[1]);
+	TestFalse(TEXT("brief touch does not pin either wrist"), Clip.HasHandContact(0) || Clip.HasHandContact(1));
+	Clip.WarpEnd = Clip.HandStart[1];
+	TestEqual(TEXT("no brief fallback at or after the warp end"), Clip.GetReachTime(), 0.f);
+	Clip.WarpEnd = 0.58f;
+	Clip.HandEnd[0] = 19 * ARTraversalClip::SampleSeconds;
+	TestEqual(TEXT("a sustained hold takes priority over the earlier touch"), Clip.GetReachTime(), Clip.HandStart[0]);
+	Clip.HandEnd[1] = Clip.HandEnd[0];
+	TestEqual(TEXT("earliest of two sustained holds"), Clip.GetReachTime(), Clip.HandStart[1]);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourHandWeightTest, "ActionRoguelike.Parkour.HandIK.Weight", AR_TEST_FLAGS)
 bool FARParkourHandWeightTest::RunTest(const FString& Parameters)
 {
@@ -208,6 +232,60 @@ bool FARParkourHandCandidateTest::RunTest(const FString& Parameters)
 	// A tilted direction is flattened: the target stays on the edge height.
 	const FVector Tilted = HandCandidate(Edge, FVector(1.f, 0.f, 0.5f), 1, 20.f, 5.f);
 	TestEqual(TEXT("height is the edge height"), Tilted.Z, 150.0, 0.01);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourLedgeClearanceTest, "ActionRoguelike.Parkour.IK.LedgeClearance", AR_TEST_FLAGS)
+bool FARParkourLedgeClearanceTest::RunTest(const FString& Parameters)
+{
+	const FBox Box(FVector(0, -50, -100), FVector(40, 50, 0));
+	const FVector Axis = FVector::ForwardVector;
+	const FVector Hip(-20, 0, 10);
+	const FVector Knee(12, 0, -20);
+	const FVector Adjusted = ARParkour::ClearThigh(Box, Axis, Hip, Knee);
+	TestTrue(TEXT("knee clears the front face with a margin"), Adjusted.X < 0.0);
+	TestTrue(TEXT("thigh length preserved"), FMath::IsNearlyEqual((Adjusted - Hip).Size(), (Knee - Hip).Size()));
+	const FVector NearFace(-0.02, 0, -20);
+	TestTrue(TEXT("near miss leaves the knee alone"), ARParkour::ClearThigh(Box, Axis, Hip, NearFace).Equals(NearFace));
+	const FVector NearHip(-0.02, 0, -5);
+	TestTrue(TEXT("hip inside padding retains the unpadded solve"),
+		ARParkour::ClearThigh(Box, Axis, NearHip, Knee).Equals(ARParkour::ClearLedge(Box, Axis, NearHip, Knee)));
+
+	// Round 2 right knee at montage time 2.059 s, before the post-rig adjustment.
+	const FBox Climb(FVector(1000, -900, -1), FVector(1300, -500, 240));
+	const FVector WalkHip(981.739, -685.157, 255.052);
+	const FVector WalkKnee(1015.119, -686.576, 227.442);
+	const FVector Raised = ARParkour::ClearThigh(Climb, Axis, WalkHip, WalkKnee);
+	TestTrue(TEXT("thigh clears the top by one percent of its radius"), FMath::IsNearlyEqual(Raised.Z - Climb.Max.Z, 0.09, 1.e-6));
+	TestTrue(TEXT("climb thigh length preserved"), FMath::IsNearlyEqual((Raised - WalkHip).Size(), (WalkKnee - WalkHip).Size()));
+	const FVector Elbow(20, 0, 10);
+	const FVector Wrist(-10, 0, -10);
+	const FVector Hand = ARParkour::ClearLedge(Box, Axis, Elbow, Wrist);
+	TestTrue(TEXT("both ends outside but forearm cuts the corner"), Hand.Z >= 0.5 * Hand.X - UE_KINDA_SMALL_NUMBER);
+	const FVector Clear(-10, 0, -4);
+	TestTrue(TEXT("clear forearm stays still"), ARParkour::ClearLedge(Box, Axis, Elbow, Clear).Equals(Clear));
+	const FVector Ball(12, 0, -6);
+	const FVector Ankle = ARParkour::ClearLedge(Box, Axis, FVector(5, 0, 40), FVector(15, 0, 3), Ball);
+	TestTrue(TEXT("sole clears the top without pitching the foot"), (Ankle + Ball).Z >= -UE_KINDA_SMALL_NUMBER);
+	const FVector Behind(55, 0, -15);
+	TestTrue(TEXT("past the far face"), ARParkour::ClearLedge(Box, Axis, FVector(46, 0, 10), Behind).Equals(Behind));
+
+	// Synthetic folded leg: the thigh clears the top with a small swing, but the toe must come up too.
+	const FVector BentHip(-11.4, 0, 6.3);
+	const FVector BentKnee(27.6, 0, -12.6);
+	const FVector BentAnkle(-14, 0, -19.8);
+	const FVector ToeOffset(13.4, 0, -9.9);
+	const FVector NewKnee = ARParkour::ClearThigh(Box, Axis, BentHip, BentKnee);
+	const FVector Reach = NewKnee + (BentAnkle - NewKnee).GetSafeNormal() * (BentAnkle - BentKnee).Size();
+	const FVector NewAnkle = ARParkour::ClearLedge(Box, Axis, NewKnee, Reach, ToeOffset);
+	const double KneeMove = (NewKnee - BentKnee).Size();
+	const double AnkleMove = (NewAnkle - BentAnkle).Size();
+	TestTrue(TEXT("old combined cap rejects this solution"), KneeMove < 20.0 && AnkleMove > 20.0);
+	TestTrue(TEXT("thigh and toe clear the top"), NewKnee.Z >= -UE_KINDA_SMALL_NUMBER && NewAnkle.Z + ToeOffset.Z >= -UE_KINDA_SMALL_NUMBER);
+	TestTrue(TEXT("keep the coupled correction"), ARParkour::ShouldApplyClearance(true, KneeMove, AnkleMove, 20.0));
+	TestTrue(TEXT("a large knee swing alone also clears"), ARParkour::ShouldApplyClearance(true, 21.0, 0.0, 20.0));
+	TestFalse(TEXT("isolated foot still capped"), ARParkour::ShouldApplyClearance(true, 0.0, AnkleMove, 20.0));
+	TestFalse(TEXT("arm still capped"), ARParkour::ShouldApplyClearance(false, KneeMove, AnkleMove, 20.0));
 	return true;
 }
 
