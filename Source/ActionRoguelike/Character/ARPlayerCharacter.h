@@ -13,6 +13,7 @@ class UInputMappingContext;
 class UAnimInstance;
 class UAnimMontage;
 class UAnimSequenceBase;
+class UStaticMeshComponent;
 class UARGaspTraversalComponent;
 class UARParkourIKComponent;
 class UARLockOnComponent;
@@ -308,6 +309,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> SprintAction;
 
+	/** Pressed to draw the pistol, pressed again to put it away (same as `ARPistol`). */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> EquipPistolAction;
+
 	/** Speed while walking (cm/s): the walk row of the movement blend space is made for 300. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float WalkSpeed = 300.f;
@@ -408,6 +413,10 @@ protected:
 	/** Looped on the UpperBody slot while a pistol is held; every other montage takes over and the hold comes back after it. Optional. */
 	UPROPERTY(EditDefaultsOnly, Category = "Animation|Pistol")
 	TObjectPtr<UAnimSequenceBase> PistolHoldAnim;
+
+	/** The held pistol, on the weapon_r bone; shown while the pistol is held and the body is not busy (parkour, slide, attack, throw aim, hard landing). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation|Pistol")
+	TObjectPtr<UStaticMeshComponent> PistolMeshComponent;
 
 	bool bHoldingPistol = false;
 	TWeakObjectPtr<UAnimMontage> PistolHoldMontage;
