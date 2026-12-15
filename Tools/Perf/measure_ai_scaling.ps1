@@ -2,10 +2,11 @@
 # L_StealthPerf_30/60 copies with Unreal Insights tracing, then exports game-thread timer statistics for a fixed window.
 # Needs Tools/Package/package_win64.ps1 first. The player stands at the start in the alley; the enemies patrol unaware.
 param(
-    [string]$Engine = "C:\Program Files\Epic Games\UE_5.8",
+    [string]$Engine = "",
     [double]$From = 10, [double]$To = 35
 )
 $ErrorActionPreference = "Stop"
+if (-not $Engine) { . "$PSScriptRoot\..\engine_root.ps1"; $Engine = Get-ProjectEngineRoot }
 $root = Resolve-Path "$PSScriptRoot\..\.."
 $game = Join-Path $root "Saved\Package\Windows\ActionRoguelike.exe"
 $out = Join-Path $root "Saved\Perf"

@@ -2,9 +2,10 @@
 # Exit codes: 0 built, 1 failed (see the log path printed at the end).
 param(
     [ValidateSet("Development", "Shipping")] [string]$Config = "Development",
-    [string]$Engine = "C:\Program Files\Epic Games\UE_5.8"
+    [string]$Engine = ""
 )
 $ErrorActionPreference = "Stop"
+if (-not $Engine) { . "$PSScriptRoot\..\engine_root.ps1"; $Engine = Get-ProjectEngineRoot }
 $root = Resolve-Path "$PSScriptRoot\..\.."
 $project = Join-Path $root "ActionRoguelike.uproject"
 $out = Join-Path $root "Saved\Package"
