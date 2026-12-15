@@ -72,9 +72,9 @@ GASP 폰:
 
   | 구간 | 자세 태그 | 데이터베이스 | 클립과 검색 구간 | 몸의 움직임 |
   |---|---|---|---|---|
-  | 미끄러짐 | `GASP.Stance.Sliding` | `PSD_Slide` | 진입 클립 2개(왼발, 오른발)의 0.55~2.0초, 루프 클립 전체 | 누른 순간의 속도에서 350 cm/s²(`SlideDeceleration`)로 일정하게 준다. 입력을 받지 않는다 |
-  | 일어나기 (웅크림) | `GASP.Stance.SlidingToCrouch` | `PSD_Slide_ToCrouch` | 웅크려 멈추는 클립과 웅크려 걸어 나가는 클립의 0~1.5초 | 입력이 있으면 웅크린 걸음 속도로 가고, 없으면 1000 cm/s²(`SlideStopDeceleration`)로 멈춘다 |
-  | 일어나기 (서기) | `GASP.Stance.SlidingToStand` | `PSD_Slide_ToStand` | 서서 멈추는 클립과 달려 나가는 클립의 0~1.5초 | 위와 같고 속도만 서 있을 때의 것 |
+  | 미끄러짐 | `GASP.Stance.Sliding` | `PSD_Slide` | 진입 클립 2개(왼발, 오른발)의 0.55~2.0초, 루프 클립 전체. 좌우 반전 판도 찾는다(오른다리가 앞으로 나가는 슬라이드) | 누른 순간의 속도에서 350 cm/s²(`SlideDeceleration`)로 일정하게 준다. 입력을 받지 않는다 |
+  | 일어나기 (웅크림) | `GASP.Stance.SlidingToCrouch` | `PSD_Slide_ToCrouch` | 웅크려 멈추는 클립과 웅크려 걸어 나가는 클립의 0~1.5초. 반전 판도 찾는다 | 입력이 있으면 웅크린 걸음 속도로 가고, 없으면 1000 cm/s²(`SlideStopDeceleration`)로 멈춘다 |
+  | 일어나기 (서기) | `GASP.Stance.SlidingToStand` | `PSD_Slide_ToStand` | 서서 멈추는 클립과 달려 나가는 클립의 0~1.5초. 반전 판은 찾지 않는다(스프린트 루프로 넘어갈 때 발이 튐) | 위와 같고 속도만 서 있을 때의 것 |
 
 - 속도가 330 cm/s(`SlideGetUpSpeed`) 아래로 내려가면 일어나는 구간으로 넘어간다. 이때 스프린트를 누르고 있으면 캡슐을 세워 서는 쪽으로, 아니면 웅크리는 쪽으로 간다. 일어나는 구간은 0.9초(`SlideGetUpSeconds`)이고, 끝나면 보통의 웅크림·서기 자세로 돌아간다.
 - 일어나는 구간에서 멈추는 클립과 나가는 클립 중 어느 것을 쓸지는 모션 매칭이 궤적으로 고른다.

@@ -343,7 +343,8 @@ bool UARAnimAssetLibrary::SetMontageSegments(UAnimMontage* Montage, const TArray
 #endif
 }
 
-bool UARAnimAssetLibrary::SetPoseSearchAnimations(UObject* Database, const TArray<UAnimSequenceBase*>& Animations, const TArray<float>& StartTimes, const TArray<float>& EndTimes)
+bool UARAnimAssetLibrary::SetPoseSearchAnimations(UObject* Database, const TArray<UAnimSequenceBase*>& Animations, const TArray<float>& StartTimes, const TArray<float>& EndTimes,
+	int32 MirrorOption)
 {
 #if WITH_EDITOR
 	UPoseSearchDatabase* Target = Cast<UPoseSearchDatabase>(Database);
@@ -361,10 +362,41 @@ bool UARAnimAssetLibrary::SetPoseSearchAnimations(UObject* Database, const TArra
 		FPoseSearchDatabaseAnimationAsset Entry;
 		Entry.AnimAsset = Animations[Index];
 		Entry.SamplingRange = FFloatInterval(StartTimes[Index], EndTimes[Index]);
+		Entry.MirrorOption = static_cast<EPoseSearchMirrorOption>(FMath::Clamp(MirrorOption, 0, 2));
 		Target->AddAnimationAsset(Entry);
 	}
 	Target->MarkPackageDirty();
 	return BuildPoseSearchIndex(Target);
+#else
+	return false;
+#endif
+}
+
+bool UARAnimAssetLibrary::SetPoseSearchSchemaMirrorTable(UObject* Schema, UMirrorDataTable* MirrorTable)
+{
+#if WITH_EDITOR
+	UPoseSearchSchema* Target = Cast<UPoseSearchSchema>(Schema);
+	const FArrayProperty* Skeletons = FindFProperty<FArrayProperty>(UPoseSearchSchema::StaticClass(), TEXT("Skeletons"));
+	const FStructProperty* Entry = Skeletons ? CastField<FStructProperty>(Skeletons->Inner) : nullptr;
+	const FObjectProperty* Table = Entry ? FindFProperty<FObjectProperty>(Entry->Struct, TEXT("MirrorDataTable")) : nullptr;
+	if (!IsValid(Target) || !IsValid(MirrorTable) || !Table)
+	{
+		return false;
+	}
+	FScriptArrayHelper Array(Skeletons, Skeletons->ContainerPtrToValuePtr<void>(Target));
+	if (Array.Num() == 0)
+	{
+		return false;
+	}
+	Target->Modify();
+	for (int32 Index = 0; Index < Array.Num(); ++Index)
+	{
+		Table->SetObjectPropertyValue(Table->ContainerPtrToValuePtr<void>(Array.GetRawPtr(Index)), MirrorTable);
+	}
+	FPropertyChangedEvent Changed(const_cast<FArrayProperty*>(Skeletons));
+	Target->PostEditChangeProperty(Changed);
+	Target->MarkPackageDirty();
+	return true;
 #else
 	return false;
 #endif
