@@ -10,6 +10,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "Engine/SkeletalMesh.h"
 #include "GAS/ARGameplayTags.h"
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier.h"
@@ -17,6 +18,8 @@
 
 namespace
 {
+	DEFINE_LOG_CATEGORY_STATIC(LogTraversalReach, Log, All);
+
 	using ARTraversalClip::FrontLedgeName;
 
 	// A FrontLedge warp that would have to take the root this far (cm) below the floor is stopped by it.
@@ -147,12 +150,16 @@ void UARGaspTraversalComponent::WarpReachOntoLedge(UAnimMontage* Montage, const 
 	const float Now = Anim->Montage_GetPosition(Montage);
 	const int32 Frame = FMath::Clamp(FMath::RoundToInt32(Now / ARTraversalClip::SampleSeconds), 0, Clip.LedgeAboveRoot.Num() - 1);
 	const double Higher = FrontLedge->GetLocation().Z - FloorZ() - Clip.LedgeAboveRoot[Frame];
-	if (Clip.ReachTime <= Now || Higher < ReachHigherMinCm)
+	const float ReachTime = Clip.GetReachTime();
+	UE_LOG(LogTraversalReach, Verbose, TEXT("%s from %.3f gait %s speed %.1f higher %.1f warp end %.3f L %.3f..%.3f R %.3f..%.3f reach %.3f"),
+		*Montage->GetName(), Now, *GetPlayer()->GetGait().ToString(), GetPlayer()->GetVelocity().Size2D(), Higher, Clip.WarpEnd,
+		Clip.HandStart[0], Clip.HandEnd[0], Clip.HandStart[1], Clip.HandEnd[1], ReachTime);
+	if (ReachTime <= Now || Higher < ReachHigherMinCm)
 	{
 		return;
 	}
 	PendingReachMontage = Montage;
-	PendingReachEnd = Clip.ReachTime;
+	PendingReachEnd = ReachTime;
 	PendingReachBone = Clip.WarpBone;
 }
 
@@ -183,6 +190,7 @@ void UARGaspTraversalComponent::AddPendingReachWarp(UMotionWarpingComponent* War
 	// The attach bone stays on the ledge point all through these clips, so reaching the target at the hand's contact puts the body where the clip has it then.
 	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(WarpingComponent, Montage, Now, PendingReachEnd, FrontLedgeName,
 		EWarpPointAnimProvider::Bone, FTransform::Identity, PendingReachBone, true, false, false);
+	UE_LOG(LogTraversalReach, Verbose, TEXT("%s reach warp %.3f..%.3f"), *Montage->GetName(), Now, PendingReachEnd);
 }
 
 void UARGaspTraversalComponent::BeginIK(UAnimMontage* Montage, const FARTraversalClip& Clip)
@@ -212,7 +220,9 @@ void UARGaspTraversalComponent::BeginIK(UAnimMontage* Montage, const FARTraversa
 	ParkourIK->SetLedge(Hit.GetComponent(), Inward);
 	// GASP clips already plant the feet on the wall, so extra pull drives the thighs into it (ADR-22).
 	ParkourIK->SetPullFeetToWall(false);
-	ParkourIK->Begin(Montage, HandContactRampSeconds);
+	// Compatible UEFN montages keep the original rig path. Resolve residual intersections on native clips.
+	const USkeletalMesh* Mesh = GetPlayer()->GetMesh()->GetSkeletalMeshAsset();
+	ParkourIK->Begin(Montage, HandContactRampSeconds, Mesh && Mesh->GetSkeleton() == Montage->GetSkeleton());
 }
 
 bool UARGaspTraversalComponent::LeaveEarly()

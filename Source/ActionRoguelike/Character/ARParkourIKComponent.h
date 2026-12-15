@@ -27,7 +27,8 @@ public:
 	void SetHand(int32 Side, const FVector& WorldTarget, float WindowStart, float WindowEnd);
 
 	/** Which montage the windows refer to, and the ramp in and out of each window (s). */
-	void Begin(UAnimMontage* InMontage, float InRamp);
+	void Begin(UAnimMontage* InMontage, float InRamp, bool bInLedgeClearance = false);
+	bool UsesLedgeClearance() const { return bActive && bLedgeClearance; }
 
 	void End();
 
@@ -52,6 +53,7 @@ public:
 
 private:
 	bool bActive = false;
+	bool bLedgeClearance = false;
 	bool bPullFeetToWall = true;
 	TWeakObjectPtr<const UPrimitiveComponent> Ledge;
 	FVector Inward = FVector::ZeroVector;
