@@ -29,6 +29,7 @@ public:
 	float BallHeightCm = 0.5f;
 
 public:
+	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
 	/** World-space hand targets (location only; the rig keeps the animated hand rotation). */
@@ -83,4 +84,30 @@ private:
 	bool bHasLastFoot[2] = {false, false};
 
 	void UpdateFoot(int32 Side, const class UARParkourIKComponent* IK, float DeltaSeconds);
+
+	/** 0..1 weight of the locomotion wall clearance (lean back, limbs out), eased in and out; see UpdateWallClearance. */
+	float WallAlpha = 0.f;
+
+	/** Linear 0..1 progress of the first hand on the wall and of the second, which sets off later; eased before use. See UpdateWallTouch. */
+	float LeadAlpha = 0.f;
+	float TrailAlpha = 0.f;
+	int32 LeadSide = 1;
+	/** Running at a wall last frame, and how fast towards it: the hit when the body stops there. */
+	bool bWasApproaching = false;
+	float LastClosingSpeed = 0.f;
+	/** Seconds since that hit (-1: none) and its strength 0..1. */
+	float ImpactSeconds = -1.f;
+	float ImpactAmount = 0.f;
+
+	/**
+	 * Hands on a wall the pawn braces on (standing at it and pushing straight in) or runs straight at (raised from 0.3 s before
+	 * the body gets there), one hand first, with the elbows giving at a running hit. Character null: the hands ease off.
+	 */
+	void UpdateWallTouch(const class ACharacter* Character, float DeltaSeconds);
+
+	/**
+	 * On the ground outside parkour moves, montages and slides: finds a wall at head height towards the head and the hands (last frame's
+	 * pose) and hands it to the proxy, which keeps the head, arms and legs of this frame's pose out of it.
+	 */
+	void UpdateWallClearance(bool bParkourActive, float DeltaSeconds);
 };

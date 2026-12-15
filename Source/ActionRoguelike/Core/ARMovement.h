@@ -23,6 +23,13 @@ namespace ARMovement
 		return bSprinting && bOnGround && GroundSpeed >= MinSpeed;
 	}
 
+	/** Speed limit (cm/s) while a slide gets up into a run: the glide's last speed for HoldSeconds, then rising by Acceleration (cm/s2). */
+	inline float SlideGetUpSpeedCap(float ElapsedSeconds, float StartSpeed, float HoldSeconds, float Acceleration)
+	{
+		// At least 1: a cap of 0 means no cap, and a slide stopped by a wall starts at 0.
+		return FMath::Max(StartSpeed, 1.f) + FMath::Max(ElapsedSeconds - HoldSeconds, 0.f) * Acceleration;
+	}
+
 	/** Below this ground speed (cm/s) the character counts as standing still for the crouch animations. */
 	constexpr float CrouchStillMaxSpeed = 10.f;
 
@@ -45,6 +52,139 @@ namespace ARMovement
 		}
 		const int32 Index = Roll % (Count - 1);
 		return Index >= Last ? Index + 1 : Index;
+	}
+
+	/** Below this share of the input along the wall (about 15 degrees off straight in) the push is left alone. */
+	constexpr float MinAlongWallShare = 0.25f;
+
+	/** Bracing on a wall: standing at it (slower than this, cm/s) and pushing into it within BraceConeDegrees of straight in. */
+	constexpr float BraceMaxSpeed = 80.f;
+	constexpr float BraceConeDegrees = 40.f;
+
+	/** Horizontal direction the chest faces, from the left and right shoulder positions. */
+	inline FVector ChestForward(const FVector& LeftShoulder, const FVector& RightShoulder)
+	{
+		return FVector::CrossProduct(RightShoulder - LeftShoulder, FVector::UpVector).GetSafeNormal2D();
+	}
+
+	/** Deceleration (cm/s2) of a run stopping before a wall: from the sprint (720) it starts about 1.3 m out. */
+	constexpr float WallStopDeceleration = 2000.f;
+	/** The capsule comes to rest this far (cm) short of the wall. */
+	constexpr float WallStopMarginCm = 3.f;
+
+	/** Highest speed from which a body braking at Deceleration still stops within GapCm (less WallStopMarginCm); 0 when it is already there. */
+	inline float StopSpeedCap(float GapCm, float Deceleration)
+	{
+		return FMath::Sqrt(2.f * FMath::Max(Deceleration, 0.f) * FMath::Max(GapCm - WallStopMarginCm, 0.f));
+	}
+
+	/** A push within BraceConeDegrees of straight into the wall, turned straight in at the same size; any other input unchanged. */
+	inline FVector BraceIntoWall(const FVector& Acceleration, const FVector& WallNormal)
+	{
+		const FVector Into = -WallNormal.GetSafeNormal2D();
+		const bool bInCone = FVector::DotProduct(Acceleration.GetSafeNormal2D(), Into) >= FMath::Cos(FMath::DegreesToRadians(BraceConeDegrees));
+		return bInCone ? Into * Acceleration.Size() : Acceleration;
+	}
+
+	/**
+	 * The input acceleration without the part that pushes into a wall the capsule touches, when enough of it goes along the wall.
+	 * WallNormal points out of the wall and only its horizontal direction counts. A push (nearly) straight in stays: GASP then stands
+	 * at the wall, while no input at all plays the stop clip, which steps into it.
+	 */
+	inline FVector WithoutPushIntoWall(const FVector& Acceleration, const FVector& WallNormal)
+	{
+		const FVector Normal = WallNormal.GetSafeNormal2D();
+		const float Into = FVector::DotProduct(Acceleration, Normal);
+		if (Into >= 0.f)
+		{
+			return Acceleration;
+		}
+		const FVector Along = Acceleration - Normal * Into;
+		return Along.SizeSquared() >= FMath::Square(MinAlongWallShare) * Acceleration.SizeSquared() ? Along : Acceleration;
+	}
+
+	/**
+	 * Lean angle (radians, about Up x WallNormal, Z up) that moves a point NeededCm further out of a wall along the wall's horizontal
+	 * normal, turning it about a pivot at PivotToPoint below/behind it. Clamped to 0..MaxAngle; 0 when nothing is needed.
+	 */
+	inline float LeanAwayFromWall(const FVector& PivotToPoint, const FVector& WallNormal, float NeededCm, float MaxAngle)
+	{
+		const FVector Normal = WallNormal.GetSafeNormal2D();
+		if (NeededCm <= 0.f || Normal.IsNearlyZero())
+		{
+			return 0.f;
+		}
+		const double Up = PivotToPoint.Z;
+		const double Out = FVector::DotProduct(PivotToPoint, Normal);
+		const double Radius = FMath::Sqrt(Up * Up + Out * Out);
+		if (Radius < UE_KINDA_SMALL_NUMBER)
+		{
+			return 0.f;
+		}
+		const double Angle = FMath::Asin(FMath::Clamp((Out + NeededCm) / Radius, -1.0, 1.0)) - FMath::Atan2(Out, Up);
+		return FMath::Clamp(static_cast<float>(Angle), 0.f, MaxAngle);
+	}
+
+	/**
+	 * Rotation about the root of a hanging limb (hip) that moves its joint JointNeed and its end EndNeed cm out along the wall's horizontal
+	 * normal, whichever needs the larger turn. The bend stays as it is, so a nearly straight leg cannot flip its knee.
+	 */
+	inline FQuat SwingOutOfWall(const FVector& RootToJoint, const FVector& RootToEnd, const FVector& WallNormal, float JointNeed, float EndNeed)
+	{
+		const FVector Axis = FVector::CrossProduct(RootToEnd, WallNormal.GetSafeNormal2D()).GetSafeNormal();
+		if (Axis.IsNearlyZero())
+		{
+			return FQuat::Identity;
+		}
+		auto Turn = [&Axis](const FVector& Arm, float Need)
+		{
+			const double Radius = (Arm - Axis * FVector::DotProduct(Arm, Axis)).Size();
+			return Need > 0.f && Radius > 1.0 ? FMath::Asin(FMath::Clamp(Need / Radius, 0.0, 1.0)) : 0.0;
+		};
+		return FQuat(Axis, FMath::Max(Turn(RootToJoint, JointNeed), Turn(RootToEnd, EndNeed)));
+	}
+
+	/** Seconds until a capsule of Radius at Center reaches the wall moving at Velocity; UE_BIG_NUMBER when it is not closing in. */
+	inline float SecondsToWall(const FVector& Center, const FVector& Velocity, const FVector& WallPoint, const FVector& WallNormal, float Radius)
+	{
+		const FVector Normal = WallNormal.GetSafeNormal2D();
+		const double Closing = -FVector::DotProduct(Velocity, Normal);
+		if (Closing <= UE_KINDA_SMALL_NUMBER)
+		{
+			return UE_BIG_NUMBER;
+		}
+		return static_cast<float>(FMath::Max(0.0, FVector::DotProduct(Center - WallPoint, Normal) - Radius) / Closing);
+	}
+
+	/** 0 at an impact, 1 at PeakSeconds after it, then fading out (x e^(1 - x)): a body that gives under the hit and comes back. */
+	inline float ImpactBump(float Seconds, float PeakSeconds)
+	{
+		if (Seconds < 0.f || PeakSeconds <= 0.f)
+		{
+			return 0.f;
+		}
+		const float X = Seconds / PeakSeconds;
+		return X * FMath::Exp(1.f - X);
+	}
+
+	/** Where a hand touches a wall: the shoulder projected onto it, DropCm lower, InwardCm towards the body's centre along the wall, OffCm out. */
+	inline FVector WallTouchPoint(const FVector& Shoulder, const FVector& BodyCenter, const FVector& WallPoint, const FVector& WallNormal,
+		float OffCm, float DropCm, float InwardCm)
+	{
+		const FVector Normal = WallNormal.GetSafeNormal2D();
+		FVector Inward = BodyCenter - Shoulder;
+		Inward -= Normal * FVector::DotProduct(Inward, Normal);
+		Inward.Z = 0.0;
+		const FVector OnWall = Shoulder - Normal * FVector::DotProduct(Shoulder - WallPoint, Normal);
+		return OnWall + Normal * OffCm - FVector::UpVector * DropCm + Inward.GetSafeNormal() * InwardCm;
+	}
+
+	/** Rotation that turns the bone's PalmAxis onto -WallNormal (flat on the wall) and its FingerAxis as close to Fingers as that allows. */
+	inline FQuat PalmOnWall(const FVector& PalmAxis, const FVector& FingerAxis, const FVector& WallNormal, const FVector& Fingers)
+	{
+		const FQuat Bone = FRotationMatrix::MakeFromYX(PalmAxis, FingerAxis).ToQuat();
+		const FQuat Wall = FRotationMatrix::MakeFromYX(-WallNormal, Fingers).ToQuat();
+		return Wall * Bone.Inverse();
 	}
 
 	/** Seconds of crouched stillness before the next idle break; Alpha in 0..1 picks the point in MinSeconds..MaxSeconds. */

@@ -48,12 +48,19 @@ public:
 
 	virtual float GetMaxSpeed() const override;
 	virtual float GetMaxBrakingDeceleration() const override;
+	/**
+	 * With GASP locomotion on the ground, against a wall the capsule touches (steps and walkable slopes excepted): standing there, a push
+	 * near straight in braces straight in (ARMovement::BraceIntoWall); otherwise the input loses its push into the wall.
+	 */
+	virtual FVector ConstrainInputAcceleration(const FVector& InputAcceleration) const override;
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "GASP")
 	bool bGaspLocomotion = false;
 
 	float WalkSpeedCap = 0.f;
+	/** Speed limit (cm/s) while running straight at a wall, so the body stops at it instead of against it; negative: none. */
+	float WallApproachCap = -1.f;
 	EARSlidePhase SlidePhase = EARSlidePhase::None;
 	float SlideDeceleration = 0.f;
 	bool bSeparateBrakingFrictionBeforeSlide = false;
@@ -63,4 +70,12 @@ protected:
 	virtual void PhysWalking(float DeltaTime, int32 Iterations) override;
 	virtual void PhysNavWalking(float DeltaTime, int32 Iterations) override;
 	virtual void UpdateRotationMode() override;
+
+private:
+	/**
+	 * Sets WallApproachCap for this walking step. Running straight at a wall (a push the wall filter keeps), the body slows so that it
+	 * comes to rest at it: a hit at speed stops the capsule in a frame and the stop clip then steps in place. A wall the parkour can
+	 * climb brakes only inside ARParkour::TallMantleMinWallDistance, so the speed a jump press reads is not lowered before that.
+	 */
+	void UpdateWallApproachCap();
 };

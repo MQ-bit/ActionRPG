@@ -167,15 +167,16 @@ void AARPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, u
 	{
 		GaspTraversal->SyncState();
 	}
+	// A slide keeps the body on the floor: off an edge, into a traversal or dead (movement disabled), its stance, braking and cap go.
+	const bool bEndedSlide = GetSlidePhase() != EARSlidePhase::None && !GetCharacterMovement()->IsMovingOnGround();
+	if (bEndedSlide)
+	{
+		EndSlideStance();
+	}
 	if (GetCharacterMovement()->MovementMode == MOVE_Falling)
 	{
 		FallStartZ = GetActorLocation().Z;
-		// A slide keeps the body on the floor: off an edge it would lie in the air.
-		if (GetSlidePhase() != EARSlidePhase::None)
-		{
-			EndSlideStance();
-		}
-		else if (IsSliding())
+		if (!bEndedSlide && IsSliding())
 		{
 			GetMesh()->GetAnimInstance()->Montage_Stop(CrouchAnimCutBlendSeconds, SlideMontage);
 		}
@@ -225,6 +226,7 @@ void AARPlayerCharacter::BeginSlideStance()
 void AARPlayerCharacter::BeginSlideGetUp()
 {
 	SlideGetUpEndTime = GetWorld()->GetTimeSeconds() + SlideGetUpSeconds;
+	SlideGetUpStartSpeed = GetVelocity().Size2D();
 	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlidePhase(EARSlidePhase::GetUp, SlideStopDeceleration);
 	if (bSprintHeld)
 	{
@@ -232,12 +234,16 @@ void AARPlayerCharacter::BeginSlideGetUp()
 		UnCrouch();
 		GetCharacterMovement()->UnCrouch(false);
 	}
+	// The movement component ticks before the actor: without the cap now, the next move would run uncapped.
+	UpdateSlideGetUpCap();
 	RefreshSlideStance();
 }
 
 void AARPlayerCharacter::EndSlideStance()
 {
-	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlidePhase(EARSlidePhase::None);
+	UARCharacterMovementComponent* Movement = CastChecked<UARCharacterMovementComponent>(GetCharacterMovement());
+	Movement->SetSlidePhase(EARSlidePhase::None);
+	Movement->SetWalkSpeedCap(0.f);
 	SetStanceMode(bIsCrouched ? StanceTags::Crouching : StanceTags::Standing);
 }
 
@@ -255,6 +261,21 @@ void AARPlayerCharacter::UpdateSlideStance()
 	{
 		EndSlideStance();
 	}
+	else if (Phase == EARSlidePhase::GetUp)
+	{
+		UpdateSlideGetUpCap();
+	}
+}
+
+void AARPlayerCharacter::UpdateSlideGetUpCap()
+{
+	if (bIsCrouched)
+	{
+		return;
+	}
+	const float Elapsed = static_cast<float>(SlideGetUpSeconds - (SlideGetUpEndTime - GetWorld()->GetTimeSeconds()));
+	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetWalkSpeedCap(
+		ARMovement::SlideGetUpSpeedCap(Elapsed, SlideGetUpStartSpeed, SlideGetUpHoldSeconds, SlideGetUpAcceleration));
 }
 
 void AARPlayerCharacter::RefreshSlideStance()
@@ -266,6 +287,8 @@ void AARPlayerCharacter::RefreshSlideStance()
 void AARPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
 {
 	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	// See OnEndCrouch.
+	GetMesh()->UpdateComponentToWorld();
 	// The base class has just set the crouching stance.
 	if (GetSlidePhase() != EARSlidePhase::None)
 	{
@@ -279,6 +302,8 @@ void AARPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfH
 void AARPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
 {
 	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	// ACharacter sets the mesh offset without a transform update; out of a movement update (slide get-up in Tick) the mesh draws one frame stale.
+	GetMesh()->UpdateComponentToWorld();
 	// The base class has just set the standing stance.
 	if (GetSlidePhase() != EARSlidePhase::None)
 	{
