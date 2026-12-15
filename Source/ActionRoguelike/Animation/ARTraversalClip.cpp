@@ -34,6 +34,23 @@ bool FARTraversalClip::HasHandContact(int32 Side) const
 	return HandEnd[Side] - HandStart[Side] >= HandContactMinSeconds;
 }
 
+float FARTraversalClip::GetReachTime() const
+{
+	const bool bHasHold = HasHandContact(0) || HasHandContact(1);
+	float Earliest = 0.f;
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const float Start = HandStart[Side];
+		// Two consecutive samples can time the body even when pinning the wrist would drag the arm (ADR-22/24).
+		const bool bEligible = bHasHold ? HasHandContact(Side) : Start < WarpEnd && HandEnd[Side] > Start;
+		if (bEligible && (Earliest <= 0.f || Start < Earliest))
+		{
+			Earliest = Start;
+		}
+	}
+	return Earliest;
+}
+
 void ARTraversalClip::OffsetWarpTargetsForMissingBones(const ACharacter& Character, UMotionWarpingComponent& Warping, const UAnimMontage& Montage)
 {
 	USkeleton* Skeleton = Montage.GetSkeleton();
@@ -77,7 +94,7 @@ void ARTraversalClip::OffsetWarpTargetsForMissingBones(const ACharacter& Charact
 
 namespace
 {
-	void ResolveWarpTimes(FARTraversalClip& Clip)
+	void ResolveRiseEnd(FARTraversalClip& Clip)
 	{
 		using ARTraversalClip::SampleSeconds;
 		const TArray<float>& LedgeAboveRoot = Clip.LedgeAboveRoot;
@@ -87,13 +104,6 @@ namespace
 			{
 				Clip.RiseEnd = Frame * SampleSeconds;
 				break;
-			}
-		}
-		for (int32 Side = 0; Side < 2; ++Side)
-		{
-			if (Clip.HasHandContact(Side) && (Clip.ReachTime <= 0.f || Clip.HandStart[Side] < Clip.ReachTime))
-			{
-				Clip.ReachTime = Clip.HandStart[Side];
 			}
 		}
 	}
@@ -192,7 +202,7 @@ FARTraversalClip ARTraversalClip::Read(const ACharacter& Character, const UAnimM
 			RunSum[Side] = FVector::ZeroVector;
 		}
 	}
-	ResolveWarpTimes(Clip);
+	ResolveRiseEnd(Clip);
 	return Clip;
 }
 

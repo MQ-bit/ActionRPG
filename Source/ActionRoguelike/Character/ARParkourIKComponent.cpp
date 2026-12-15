@@ -21,8 +21,9 @@ void UARParkourIKComponent::SetHand(int32 Side, const FVector& WorldTarget, floa
 	}
 }
 
-void UARParkourIKComponent::Begin(UAnimMontage* InMontage, float InRamp)
+void UARParkourIKComponent::Begin(UAnimMontage* InMontage, float InRamp, bool bInLedgeClearance)
 {
+	bLedgeClearance = bInLedgeClearance;
 	Montage = InMontage;
 	Ramp = InRamp;
 	bActive = InMontage != nullptr;
