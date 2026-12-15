@@ -7,6 +7,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/GASPTraversalComponent.h"
 #include "Engine/OverlapResult.h"
 #include "EnhancedInputComponent.h"
@@ -71,6 +72,12 @@ AARPlayerCharacter::AARPlayerCharacter()
 	LockOn = CreateDefaultSubobject<UARLockOnComponent>(TEXT("LockOn"));
 	ThrowComponent = CreateDefaultSubobject<UARThrowComponent>(TEXT("Throw"));
 	ThrowAbilityClass = UARGA_Throw::StaticClass();
+
+	PistolMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PistolMesh"));
+	PistolMeshComponent->SetupAttachment(GetMesh(), TEXT("weapon_r"));
+	PistolMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PistolMeshComponent->SetGenerateOverlapEvents(false);
+	PistolMeshComponent->SetHiddenInGame(true);
 }
 
 void AARPlayerCharacter::SetWalking(bool bWalk)
@@ -621,6 +628,10 @@ void AARPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			EIC->BindAction(JumpAction, ETriggerEvent::Started, this, &AARPlayerCharacter::OnJumpInput);
 			EIC->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 		}
+		if (EquipPistolAction)
+		{
+			EIC->BindAction(EquipPistolAction, ETriggerEvent::Started, this, &AARPlayerCharacter::ARPistol);
+		}
 	}
 }
 
@@ -980,6 +991,8 @@ void AARPlayerCharacter::ARPistol()
 
 void AARPlayerCharacter::UpdatePistolHold()
 {
+	// Hidden-in-game, not visibility: the camera's body hiding sets the mesh's visibility down to its children.
+	PistolMeshComponent->SetHiddenInGame(!bHoldingPistol || IsBodyBusy());
 	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
 	// UpperBody shares the slot group with every action montage: the hold yields to them and comes back once none is active.
 	if (!bHoldingPistol || !PistolHoldAnim || !Anim || Anim->GetCurrentActiveMontage())
