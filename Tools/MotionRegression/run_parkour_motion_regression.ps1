@@ -8,7 +8,8 @@ $Root = Resolve-Path "$PSScriptRoot\..\.."
 $Project = Join-Path $Root "ActionRoguelike.uproject"
 $Script = Join-Path $PSScriptRoot "parkour_motion_regression.py"
 $Log = Join-Path $Root "Saved\Logs\MotionRegression.log"
-$Editor = "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe"
+. "$PSScriptRoot\..\engine_root.ps1"
+$Editor = Join-Path (Get-ProjectEngineRoot) "Engine\Binaries\Win64\UnrealEditor.exe"
 
 if (Get-Process UnrealEditor -ErrorAction SilentlyContinue) {
     Write-Output "could-not-run: close the Unreal Editor first"
