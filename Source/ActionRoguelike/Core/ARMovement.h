@@ -78,6 +78,15 @@ namespace ARMovement
 		return FMath::Sqrt(2.f * FMath::Max(Deceleration, 0.f) * FMath::Max(GapCm - WallStopMarginCm, 0.f));
 	}
 
+	/** How far (cm) the slide's feet reach ahead of the capsule's front (measured on the GASP slide clips: about 47 at full stretch). */
+	constexpr float SlideFootReachCm = 45.f;
+
+	/** Highest speed into a wall CapsuleGapCm ahead at which a slide still stops with its feet at the wall, braking at WallStopDeceleration. */
+	inline float SlideWallSpeedCap(float CapsuleGapCm)
+	{
+		return StopSpeedCap(CapsuleGapCm - SlideFootReachCm, WallStopDeceleration);
+	}
+
 	/** A push within BraceConeDegrees of straight into the wall, turned straight in at the same size; any other input unchanged. */
 	inline FVector BraceIntoWall(const FVector& Acceleration, const FVector& WallNormal)
 	{

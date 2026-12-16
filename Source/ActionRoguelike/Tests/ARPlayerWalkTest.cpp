@@ -114,6 +114,10 @@ bool FARMovementWallStopTest::RunTest(const FString& Parameters)
 	const float ClimbableDecel = FMath::Square(720.f) / 160.f;
 	TestTrue(TEXT("climbable wall: full sprint until 80 cm"), FMath::IsNearlyEqual(StopSpeedCap(80.f + WallStopMarginCm, ClimbableDecel), 720.f, 0.5f));
 	TestTrue(TEXT("climbable wall: half way, slower"), StopSpeedCap(40.f + WallStopMarginCm, ClimbableDecel) < 720.f);
+	// A slide stops with its feet at the wall, SlideFootReachCm ahead of the capsule.
+	TestEqual(TEXT("slide: feet at the wall, stand"), SlideWallSpeedCap(SlideFootReachCm + WallStopMarginCm), 0.f);
+	TestTrue(TEXT("slide: brakes as a run does, from the feet"),
+		FMath::IsNearlyEqual(SlideWallSpeedCap(SlideFootReachCm + 100.f), StopSpeedCap(100.f, WallStopDeceleration), 0.01f));
 	return true;
 }
 
