@@ -76,6 +76,7 @@ private:
 	 * Sets WallApproachCap for this walking step. Running straight at a wall (a push the wall filter keeps), the body slows so that it
 	 * comes to rest at it: a hit at speed stops the capsule in a frame and the stop clip then steps in place. A wall the parkour can
 	 * climb brakes only inside ARParkour::TallMantleMinWallDistance, so the speed a jump press reads is not lowered before that.
+	 * A slide brakes its speed into a wall ahead so that its feet, not the capsule, stop at it.
 	 */
 	void UpdateWallApproachCap();
 };
