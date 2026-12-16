@@ -13,6 +13,7 @@
 - `AARPlayerCharacter::TryParkour`가 `UGASPTraversalComponent`의 `TryTraversalAction()`을 호출한다. 클립 뒤는 Motion Matching이 잇는다.
 - 동작 중에는 `State.Parkouring`을 붙이고 끝날 때 소음을 낸다. 어빌리티의 접근 대기와 끝 처리는 쓰지 않는다.
 - `SK_Survival_Character`와 스켈레톤의 `attach` 본이 워프 기준이다(ADR-17).
+- 새 Traversal 클립의 `attach` 키는 `Tools/Gasp/bake_traversal_attach.py`로 동작에서 추정해 굽는다. GASP 클립 기준 오차는 평균 약 8 cm다(ADR-32).
 - 동작 중에는 원래 폰의 보정(`UARParkourIKComponent`, `ABP_ParkourIK`)이 발과 몸을 장애물 밖에 둔다(ADR-20). 발을 벽에 붙이는 보정은 끈다(ADR-22).
 - 손은 클립에서 손이 난간에 닿아 있는 구간과 자리를 몽타주마다 한 번 읽어(`ARTraversalClip::Read`) 그 구간에 난간 위로 옮긴다. 0.05초보다 짧게 스치는 손은 두지 않는다(ADR-22).
 - 클립보다 낮은 난간에서 바닥 때문에 몸이 내려가지 못한 워프는 오르는 구간에서 마저 맞춘다(ADR-23). 클립보다 20 cm 이상 높은 난간은 손이 닿기 전에 몸을 올린다(ADR-24).
