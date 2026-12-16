@@ -58,17 +58,19 @@ void UARCharacterMovementComponent::UpdateWallApproachCap()
 	WallApproachCap = -1.f;
 	const FVector Velocity2D(Velocity.X, Velocity.Y, 0.0);
 	const float Speed = Velocity2D.Size();
-	if (!CVarWallApproachBrake.GetValueOnGameThread() || SlidePhase != EARSlidePhase::None || Speed < 1.f
-		|| Acceleration.IsNearlyZero() || !CharacterOwner)
+	const bool bSliding = SlidePhase != EARSlidePhase::None;
+	if (!CVarWallApproachBrake.GetValueOnGameThread() || Speed < 1.f || (!bSliding && Acceleration.IsNearlyZero()) || !CharacterOwner)
 	{
 		return;
 	}
 	const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	// Along the input, not the velocity: braking turns the velocity along the wall, and a search along it would lose the wall.
-	const FVector Direction = Acceleration.GetSafeNormal2D();
+	// A slide glides on without input, so it follows its velocity.
+	const FVector Direction = bSliding ? Velocity2D / Speed : Acceleration.GetSafeNormal2D();
 	const float Decel = FMath::Max(ARMovement::WallStopDeceleration, FMath::Square(Super::GetMaxSpeed()) / (2.f * ARParkour::TallMantleMinWallDistance));
-	const float Reach = Radius + Speed * Speed / (2.f * ARMovement::WallStopDeceleration) + ARMovement::WallStopMarginCm + 10.f;
+	const float Reach = Radius + (bSliding ? ARMovement::SlideFootReachCm : 0.f) + Speed * Speed / (2.f * ARMovement::WallStopDeceleration)
+		+ ARMovement::WallStopMarginCm + 10.f;
 	const FVector Center = UpdatedComponent->GetComponentLocation();
 	// The capsule's own channel and ignore list: only what would stop the capsule counts as a wall.
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ARWallApproach), false, CharacterOwner);
@@ -85,8 +87,19 @@ void UARCharacterMovementComponent::UpdateWallApproachCap()
 	{
 		return;
 	}
-	// Only a push the wall filter keeps ends at the wall; a slanting one slides along it.
 	const FVector Normal = Wall.ImpactNormal.GetSafeNormal2D();
+	if (bSliding)
+	{
+		// The legs reach ahead of the capsule: braking for the capsule would run them into the wall and stop the body dead there.
+		const float Closing = static_cast<float>(-FVector::DotProduct(Velocity2D, Normal));
+		const float ClosingCap = ARMovement::SlideWallSpeedCap(static_cast<float>(FVector::DotProduct(Center - Wall.ImpactPoint, Normal)) - Radius);
+		if (Closing > ClosingCap)
+		{
+			Velocity += Normal * (Closing - ClosingCap);
+		}
+		return;
+	}
+	// Only a push the wall filter keeps ends at the wall; a slanting one slides along it.
 	if (FVector::DotProduct(Acceleration, Normal) >= 0.0 || !ARMovement::WithoutPushIntoWall(Acceleration, Normal).Equals(Acceleration))
 	{
 		return;
