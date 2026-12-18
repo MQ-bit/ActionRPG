@@ -6,6 +6,7 @@
 #include "GAS/ARGameplayAbility.h"
 #include "ARGA_Throw.generated.h"
 
+class UAnimInstance;
 class UAnimMontage;
 
 /**
@@ -36,11 +37,33 @@ protected:
 	UFUNCTION()
 	void OnRelease();
 
-	UFUNCTION()
-	void OnMontageDone();
+	/** The ability follows Montage: its blend out ends the throw. */
+	void WatchMontage(UAnimInstance& Anim, UAnimMontage* Montage);
+	void OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, uint32 PlaybackId);
 
+	/** True when the avatar stands still on the ground, uncrouched, with no move input. */
+	bool IsStandingStill() const;
+	/** Standing throw: on a move input or speed, hands the throw over to ThrowMontage at the same position. */
+	void UpdateStandingLegs();
+
+	/** Upper-body throw (UpperBody slot); the legs keep the locomotion. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw")
 	TObjectPtr<UAnimMontage> ThrowMontage;
+
+	/**
+	 * Same clip on a full-body slot, played instead of ThrowMontage when the thrower stands still on the ground (not crouched): the legs
+	 * and hips brace with the push. A move input or speed above StandingMaxSpeed hands over to ThrowMontage at the same position and
+	 * blends this one out over LegsBlendOutSeconds, back to the legs of the locomotion. Both montages share a slot group, so only one
+	 * plays at a time. Optional.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw")
+	TObjectPtr<UAnimMontage> StandingThrowMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
+	float StandingMaxSpeed = 10.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
+	float LegsBlendOutSeconds = 0.25f;
 
 	/** Seconds from the start of the throw to the prop leaving the hand: the montage's release frame. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
@@ -49,4 +72,9 @@ protected:
 private:
 	FVector Target = FVector::ZeroVector;
 	bool bReleased = false;
+	FTimerHandle StandingLegsTimer;
+	uint32 MontagePlaybackId = 0;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> PlayingMontage;
 };
