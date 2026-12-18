@@ -15,6 +15,9 @@ public class ActionRoguelike : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "MotionWarping", "ControlRig", "RigVM", "AnimGraphRuntime", "AnimationCore" });
 
+		// GASPAnimInstance.h (parent of UARGaspAnimInstance) includes foot placement, root offset and pose search node headers.
+		PublicDependencyModuleNames.AddRange(new string[] { "AnimationWarpingRuntime", "PoseSearch" });
+
 		// ARAnimAssetLibrary edits animation assets from editor Python.
 		if (Target.bBuildEditor)
 		{
