@@ -71,9 +71,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
 	float AimTraceDistance = 5000.f;
 
-	/** Release point in the owner's frame (cm: forward, right, up from its center); the right hand at UARGA_Throw's release time, measured in PIE. */
+	/** Release point in the owner's frame (cm: forward, right, up from its center); just ahead of the left palm at UARGA_Throw's release time (PIE: wrist 5-6 cm behind). */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw")
-	FVector ReleaseOffset = FVector(40.f, 30.f, 65.f);
+	FVector ReleaseOffset = FVector(69.f, -3.f, 58.f);
 
 	/** Mesh of the arc dots and the landing marker (engine sphere by default). */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw|Preview")

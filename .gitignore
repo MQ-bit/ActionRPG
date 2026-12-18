@@ -96,3 +96,8 @@ Content/__ExternalObjects__/Survival_Character/
 # RamsterZ free animation pack (third-party sample content)
 /Content/RamsterZ_FreeAnims_Volume1/
 /Content/FPSHandguns_VOL4/
+
+# Paragon retargeted to Manny (Fab, not for standalone redistribution): telekinesis throw clip and candidates kept local
+/Content/Animations/Candidates/
+/Content/Animations/Throw/A_Throw_Telekinesis.uasset
+/Content/Animations/Throw/AM_Throw_Telekinesis.uasset
