@@ -10,3 +10,15 @@ float UARGaspAnimInstance::GetMatchingBlendTimeWithLanding() const
 	const bool bJustLanded = MovementMode == MovementModeTags::Grounded && PreviousMovementMode == MovementModeTags::InAir;
 	return bJustLanded ? LandingBlendTime : GetMatchingBlendTime();
 }
+
+EOffsetRootBoneMode UARGaspAnimInstance::GetOffsetRootRotationModeWithAimLock() const
+{
+	if (IsSlotActive(AnimNames.AnimationSlotName))
+	{
+		return EOffsetRootBoneMode::Release;
+	}
+	const float YawDifference = FRotator::NormalizeAxis(CharacterInfo.ActorTransform.Rotator().Yaw - CharacterInfo.RootTransform.Rotator().Yaw);
+	return !IsMoving() && RotationMode == RotationTags::Aim && FMath::Abs(YawDifference) >= AimRootLockAngle
+		? EOffsetRootBoneMode::LockOffsetAndConsumeAnimation
+		: EOffsetRootBoneMode::Accumulate;
+}
