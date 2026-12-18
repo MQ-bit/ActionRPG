@@ -27,11 +27,23 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw")
 	TObjectPtr<UAnimMontage> StandingMontage;
 
+	/** Played once when the aim starts (UpperBody slot): raising the hands. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw")
+	TObjectPtr<UAnimMontage> HoldStartMontage;
+
+	/** Upper-body pose held after HoldStartMontage (UpperBody slot); its first section loops until the aim ends. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw")
+	TObjectPtr<UAnimMontage> HoldMontage;
+
+	/** Where the prop hovers while aiming, in the owner's frame: the hands of the hold pose. During the throw it moves to ReleaseOffset. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw")
+	FVector HoldOffset = FVector(69.f, -3.f, 58.f);
+
 	/** Seconds from the start of the throw to the prop leaving: the clip's release frame. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
 	float ReleaseDelaySeconds = 0.2f;
 
-	/** Where the held prop hovers and leaves, in the owner's frame (cm: forward, right, up from its center); the hands at the release. */
+	/** Where the prop leaves, in the owner's frame (cm: forward, right, up from its center); the hands at the release. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw")
 	FVector ReleaseOffset = FVector(69.f, -3.f, 58.f);
 };

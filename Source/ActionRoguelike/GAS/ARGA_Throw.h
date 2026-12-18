@@ -36,7 +36,7 @@ public:
 
 	virtual void OnAvatarSet(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
 
-	/** Equips Styles[Index] on the avatar's throw component, from the next throw on. False mid-throw or when there is no such style. */
+	/** Equips Styles[Index] on the avatar's throw component, from the next throw on. False mid-aim, mid-throw or when there is no such style. */
 	bool EquipStyle(int32 Index);
 	int32 GetStyleCount() const { return Styles.Num(); }
 
