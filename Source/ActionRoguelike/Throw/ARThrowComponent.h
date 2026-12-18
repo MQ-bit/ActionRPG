@@ -7,6 +7,7 @@
 #include "ARThrowComponent.generated.h"
 
 class AARThrowable;
+class UAnimMontage;
 class UARThrowStyle;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
@@ -32,6 +33,7 @@ public:
 
 	AARThrowable* GetHeld() const { return Held; }
 
+	/** Aiming also plays the equipped style's hold: HoldStartMontage once, then HoldMontage looping until StopAim. */
 	void StartAim();
 	void StopAim();
 	bool IsAiming() const { return bAiming; }
@@ -39,8 +41,11 @@ public:
 	/** Point under the camera's center (a trace of AimTraceDistance), or the trace end when it hits nothing. */
 	FVector GetAimTarget() const;
 
-	/** Where a held prop hovers and leaves the owner: the style's ReleaseOffset in the owner's frame. */
+	/** Where a prop leaves the owner: the style's ReleaseOffset in the owner's frame. */
 	FVector GetReleaseLocation() const;
+
+	/** Where a held prop hovers: at the style's HoldOffset while aiming, else (during the throw) at the release location. */
+	FVector GetHoverLocation() const;
 
 	/** The equipped way to throw (UARGA_Throw equips its first style), or the class defaults while none is. Never null. */
 	const UARThrowStyle* GetStyle() const;
@@ -60,6 +65,8 @@ protected:
 
 	void UpdatePreview();
 	void UpdateTickEnabled();
+	void PlayHold(UAnimMontage* Montage);
+	void OnHoldStartBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 
 	/** How far (cm) from the owner a throwable can be pulled. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
@@ -95,6 +102,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UARThrowStyle> Style;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> PlayingHold;
 
 	bool bAiming = false;
 	FVector PendingTarget = FVector::ZeroVector;

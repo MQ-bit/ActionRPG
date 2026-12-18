@@ -124,9 +124,9 @@ void UARGA_Throw::OnAvatarSet(const FGameplayAbilityActorInfo* ActorInfo, const 
 
 bool UARGA_Throw::EquipStyle(int32 Index)
 {
-	// Mid-throw the montage is fixed but the release point reads the component's style: a swap now would split them.
+	// Mid-aim or mid-throw the montage is fixed but the hover and release points read the component's style: a swap now would split them.
 	UARThrowComponent* Thrower = FindThrower(CurrentActorInfo);
-	if (IsActive() || !Thrower || !Styles.IsValidIndex(Index) || !Styles[Index])
+	if (IsActive() || !Thrower || Thrower->IsAiming() || !Styles.IsValidIndex(Index) || !Styles[Index])
 	{
 		return false;
 	}

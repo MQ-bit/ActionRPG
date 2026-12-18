@@ -99,9 +99,6 @@ Content/__ExternalObjects__/Survival_Character/
 
 # Paragon retargeted to Manny (Fab, not for standalone redistribution): telekinesis throw clip and candidates kept local
 /Content/Animations/Candidates/
-/Content/Animations/Throw/A_Throw_Telekinesis.uasset
-/Content/Animations/Throw/AM_Throw_Telekinesis.uasset
-/Content/Animations/Throw/AM_Throw_Telekinesis_Standing.uasset
-/Content/Animations/Throw/A_Throw_TwoHand.uasset
-/Content/Animations/Throw/AM_Throw_TwoHand.uasset
-/Content/Animations/Throw/AM_Throw_TwoHand_Standing.uasset
+/Content/Animations/Throw/*Telekinesis*.uasset
+/Content/Animations/Throw/*TwoHand*.uasset
+/Content/Animations/Throw/A_Throw_Push_*.uasset

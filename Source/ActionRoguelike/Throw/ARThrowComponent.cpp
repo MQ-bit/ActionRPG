@@ -2,12 +2,15 @@
 
 #include "Throw/ARThrowComponent.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Core/ARThrow.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "GameFramework/Pawn.h"
+#include "GameFramework/Character.h"
 #include "Throw/ARThrowable.h"
 #include "Throw/ARThrowStyle.h"
 #include "UObject/ConstructorHelpers.h"
@@ -17,6 +20,12 @@ namespace
 	// The engine sphere is 100 cm across.
 	constexpr float DotScale = 0.06f;
 	constexpr float LandingScale = 0.25f;
+
+	UAnimInstance* FindAnimInstance(const AActor* Owner)
+	{
+		const ACharacter* Character = Cast<ACharacter>(Owner);
+		return Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	}
 }
 
 UARThrowComponent::UARThrowComponent()
@@ -108,6 +117,35 @@ void UARThrowComponent::StartAim()
 {
 	bAiming = true;
 	UpdateTickEnabled();
+	const UARThrowStyle* Current = GetStyle();
+	PlayHold(Current->HoldStartMontage ? Current->HoldStartMontage : Current->HoldMontage);
+}
+
+void UARThrowComponent::PlayHold(UAnimMontage* Montage)
+{
+	UAnimInstance* Anim = FindAnimInstance(GetOwner());
+	if (!Anim || !Montage || Anim->Montage_Play(Montage) <= 0.f)
+	{
+		return;
+	}
+	PlayingHold = Montage;
+	if (Montage == GetStyle()->HoldMontage)
+	{
+		const FName Section = Montage->GetSectionName(0);
+		Anim->Montage_SetNextSection(Section, Section, Montage);
+		return;
+	}
+	FOnMontageBlendingOutStarted StartEnding = FOnMontageBlendingOutStarted::CreateUObject(this, &UARThrowComponent::OnHoldStartBlendingOut);
+	Anim->Montage_SetBlendingOutDelegate(StartEnding, Montage);
+}
+
+void UARThrowComponent::OnHoldStartBlendingOut(UAnimMontage* Montage, bool bInterrupted)
+{
+	// Interrupted means the aim ended or a throw took the slot: the hold must not come back.
+	if (!bInterrupted && bAiming && Montage == PlayingHold)
+	{
+		PlayHold(GetStyle()->HoldMontage);
+	}
 }
 
 void UARThrowComponent::StopAim()
@@ -117,6 +155,14 @@ void UARThrowComponent::StopAim()
 	if (Preview)
 	{
 		Preview->ClearInstances();
+	}
+	if (PlayingHold)
+	{
+		if (UAnimInstance* Anim = FindAnimInstance(GetOwner()))
+		{
+			Anim->Montage_Stop(PlayingHold->GetDefaultBlendOutTime(), PlayingHold);
+		}
+		PlayingHold = nullptr;
 	}
 }
 
@@ -129,6 +175,13 @@ FVector UARThrowComponent::GetReleaseLocation() const
 {
 	const AActor* Owner = GetOwner();
 	return Owner ? Owner->GetActorTransform().TransformPosition(GetStyle()->ReleaseOffset) : FVector::ZeroVector;
+}
+
+FVector UARThrowComponent::GetHoverLocation() const
+{
+	const AActor* Owner = GetOwner();
+	return !Owner ? FVector::ZeroVector
+		: bAiming ? Owner->GetActorTransform().TransformPosition(GetStyle()->HoldOffset) : GetReleaseLocation();
 }
 
 const UARThrowStyle* UARThrowComponent::GetStyle() const
@@ -182,7 +235,7 @@ void UARThrowComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	if (Held)
 	{
-		Held->SetActorLocation(FMath::VInterpTo(Held->GetActorLocation(), GetReleaseLocation(), DeltaTime, PullInterpSpeed));
+		Held->SetActorLocation(FMath::VInterpTo(Held->GetActorLocation(), GetHoverLocation(), DeltaTime, PullInterpSpeed));
 	}
 	if (bAiming)
 	{
