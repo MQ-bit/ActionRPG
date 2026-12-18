@@ -110,4 +110,13 @@ private:
 	 * pose) and hands it to the proxy, which keeps the head, arms and legs of this frame's pose out of it.
 	 */
 	void UpdateWallClearance(bool bParkourActive, float DeltaSeconds);
+
+	/** 0..1 weight of the smoothed legs while falling fast; see UpdateAirLegs. */
+	float AirLegAlpha = 0.f;
+
+	/**
+	 * Falling faster than a jump lands, or higher above the floor than a jump gets (outside parkour moves): the proxy low-passes the
+	 * leg joints, because GASP's fall loop kicks the feet 80 cm back and forth. Eases out right after landing.
+	 */
+	void UpdateAirLegs(bool bParkourActive, float DeltaSeconds);
 };
