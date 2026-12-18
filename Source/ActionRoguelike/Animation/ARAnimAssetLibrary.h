@@ -42,6 +42,13 @@ public:
 	static bool AddLayeredSlot(UAnimBlueprint* AnimBlueprint, const UAnimBlueprint* Reference, FName SlotName);
 
 	/**
+	 * Points every anim node pin bound through property access to From (a property or function of the anim instance) at To instead,
+	 * and compiles when something changed. Returns how many bindings changed; the caller saves the asset.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static int32 RebindPropertyAccess(UAnimBlueprint* AnimBlueprint, const FString& From, const FString& To);
+
+	/**
 	 * The translation retargeting mode of every bone of the skeleton, in bone order, as "bone=Mode" (the bone tree of the Skeleton
 	 * editor, which Python cannot read). The first entry tells whether the skeleton takes the modes of a compatible skeleton.
 	 */
