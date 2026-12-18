@@ -61,7 +61,7 @@ public:
 	/** Sprint is held and allowed: not locked on (strafing), attacking, aiming a throw or crouched. */
 	bool IsSprinting() const;
 
-	/** Crouches, or stands up if crouched (and there is room); from a sprint it slides into the crouch. Bound to CrouchAction; also an exec command for tests. */
+	/** Crouches, or stands up if crouched (and there is room); from a sprint it slides, then stands up (a low ceiling keeps the crouch). Bound to CrouchAction; also an exec command for tests. */
 	UFUNCTION(Exec)
 	void ARCrouch();
 
