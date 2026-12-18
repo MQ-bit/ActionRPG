@@ -23,8 +23,8 @@
 | 에너지 비용 | 25 | `UARGA_Throw`의 `EnergyCost` |
 | 던지는 속력 | 1500 cm/s | `ThrowSpeed` |
 | 조준 거리 | 5000 cm (카메라 가운데에서 Visibility 선) | `AimTraceDistance` |
-| 뜨는 자리이자 놓는 위치 | 밀기 방식: 몸 중심에서 앞 69, 왼쪽 3, 위 58 cm (놓는 순간 왼손바닥 바로 앞) | 방식 에셋의 `ReleaseOffset` |
-| 놓는 시간 | 밀기 방식: 어빌리티 시작 뒤 0.2초 (손이 가장 앞으로 나간 순간) | 방식 에셋의 `ReleaseDelaySeconds` |
+| 뜨는 자리이자 놓는 위치 | 밀기 방식: 몸 중심에서 앞 69, 왼쪽 3, 위 58 cm (놓는 순간 왼손바닥 바로 앞). 두 손 방식: 앞 78, 위 35 cm (두 손 사이) | 방식 에셋의 `ReleaseOffset` |
+| 놓는 시간 | 밀기 방식: 어빌리티 시작 뒤 0.2초 (손이 가장 앞으로 나간 순간). 두 손 방식: 0.62초 (모았던 양손이 함께 나간 순간) | 방식 에셋의 `ReleaseDelaySeconds` |
 | 미리보기 | 0.05초 간격, 2.5초 앞까지 | `PreviewStepSeconds`, `PreviewSeconds` |
 | 조준 카메라 거리 | 220 cm (평소 400) | `AARPlayerCharacter::AimArmLength` |
 | 조준 카메라 치우침 | 오른쪽 60, 위 15 cm | `AimSocketOffset` |
@@ -54,7 +54,7 @@
 | `Character/ARPlayerCharacter` | 조준 입력(누름, 뗌, 취소), 조준 카메라, 몸 방향(`UpdateFacing`: 락온이나 조준 중이면 카메라 방향), 콘솔 명령 `ARThrowAt X Y Z`, `ARThrowStyle N`(방식 N 장착) |
 | `Tools/DemoMap/build_l_stealth.py` | 잠입 맵의 병 4개와 상자 6개 배치. `crates` 인자를 주면 상자만 다시 놓는다 |
 
-방식 에셋: `/Game/Blueprints/Abilities/ThrowStyles/DA_ThrowStyle_Push`(한 손 밀기). `BP_GA_Throw`의 `Styles`에 들어 있다.
+방식 에셋: `/Game/Blueprints/Abilities/ThrowStyles/`의 `DA_ThrowStyle_Push`(0번, 한 손 밀기)와 `DA_ThrowStyle_TwoHand`(1번, 두 손). `BP_GA_Throw`의 `Styles`에 이 순서로 들어 있다.
 에셋(공개 레포에서 제외): 염력 투척 몽타주 `AM_Throw_Telekinesis`(UpperBody 슬롯)와 서서 던질 때의 `AM_Throw_Telekinesis_Standing`(DefaultSlot, 같은 클립, 원본 Paragon Phase `Primary_Attack_B_Medium`), 데이터 전용 `BP_GA_Throw`. 예전 `AM_Throw_Overhand`는 남아 있지만 쓰지 않는다([ADR-9](decisions.md)).
 맵에 놓인 물건의 위치는 루트 컴포넌트 이름 `Trigger` 아래에 저장돼 있다. 이 이름을 바꾸면 놓인 물건이 모두 원점으로 간다.
 
