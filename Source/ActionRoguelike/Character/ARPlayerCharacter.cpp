@@ -349,11 +349,13 @@ void AARPlayerCharacter::UpdateFacing()
 		return;
 	}
 	// Set from the state every tick: lock-on and aiming overlap, so saved-and-restored flags would go stale.
-	const bool bFaceCamera = LockOn->IsLockedOn() || ThrowComponent->IsAiming();
+	const bool bAiming = ThrowComponent->IsAiming();
+	const bool bFaceCamera = LockOn->IsLockedOn() || bAiming;
 	if (UsesGaspLocomotion())
 	{
-		// The rotation mode sets the movement flags and tells the anim instance to strafe.
-		SetRotationMode(bFaceCamera ? RotationTags::Strafe : RotationTags::OrientToMovement);
+		// The rotation mode sets the movement flags and tells the anim instance to strafe. Only Aim turns the legs in place
+		// when standing (UGASPAnimInstance::ShouldTurnInPlace); under Strafe they keep the old facing and the waist twists.
+		SetRotationMode(bAiming ? RotationTags::Aim : bFaceCamera ? RotationTags::Strafe : RotationTags::OrientToMovement);
 		return;
 	}
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
