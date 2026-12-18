@@ -6,7 +6,7 @@
 ## 하는 일
 
 - 조준 키를 누르면 가까이 있는 물건(병, 상자) 하나가 손 옆으로 날아와 뜬다. 주울 필요가 없고, 들고 다니는 개수도 없다.
-- 누르는 동안 카메라가 오른쪽 어깨 뒤로 다가오고, 몸이 카메라 방향을 본다(조준 카메라).
+- 누르는 동안 카메라가 오른쪽 어깨 뒤로 다가오고, 몸이 카메라 방향을 본다(조준 카메라). 상체는 손을 들어 물건을 잡고 있는 자세를 취한다: 드는 동작을 한 번 재생한 뒤 잡고 있는 동작을 키를 뗄 때까지 반복한다(다리는 이동 애니메이션).
 - 누르는 동안 카메라 가운데가 가리키는 지점까지의 궤적을 작은 구로 보여 준다. 착지점에는 큰 구를 그린다.
 - 키를 떼면 그 지점으로 물건을 날린다. 몸이 던지는 방향으로 돈다. 에너지 25를 쓴다.
 - 물건은 처음 닿은 곳에서 부서지며 소음이 난다. 그 소리를 들은 적이 그 자리로 조사하러 간다([../stealth/](../stealth/)).
@@ -23,8 +23,9 @@
 | 에너지 비용 | 25 | `UARGA_Throw`의 `EnergyCost` |
 | 던지는 속력 | 1500 cm/s | `ThrowSpeed` |
 | 조준 거리 | 5000 cm (카메라 가운데에서 Visibility 선) | `AimTraceDistance` |
-| 뜨는 자리이자 놓는 위치 | 밀기 방식: 몸 중심에서 앞 69, 왼쪽 3, 위 58 cm (놓는 순간 왼손바닥 바로 앞). 두 손 방식: 앞 78, 위 35 cm (두 손 사이) | 방식 에셋의 `ReleaseOffset` |
-| 놓는 시간 | 밀기 방식: 어빌리티 시작 뒤 0.2초 (손이 가장 앞으로 나간 순간). 두 손 방식: 0.62초 (모았던 양손이 함께 나간 순간) | 방식 에셋의 `ReleaseDelaySeconds` |
+| 조준 중 뜨는 자리 | 밀기 방식: 몸 중심에서 앞 45, 왼쪽 30, 위 20 cm (들고 있는 왼손 앞). 두 손 방식: 앞 78, 오른쪽 1, 위 48 cm (뻗은 두 손 사이) | 방식 에셋의 `HoldOffset` |
+| 놓는 위치 | 밀기 방식: 앞 69, 왼쪽 3, 위 58 cm (놓는 순간 왼손바닥 바로 앞). 두 손 방식: 조준 중 자리와 같음 | 방식 에셋의 `ReleaseOffset` |
+| 놓는 시간 | 밀기 방식: 키를 뗀 뒤 0.2초 (손이 가장 앞으로 나간 순간). 두 손 방식: 0.05초 (발사 반동이 시작되는 순간) | 방식 에셋의 `ReleaseDelaySeconds` |
 | 미리보기 | 0.05초 간격, 2.5초 앞까지 | `PreviewStepSeconds`, `PreviewSeconds` |
 | 조준 카메라 거리 | 220 cm (평소 400) | `AARPlayerCharacter::AimArmLength` |
 | 조준 카메라 치우침 | 오른쪽 60, 위 15 cm | `AimSocketOffset` |
@@ -46,16 +47,16 @@
 | 파일 | 역할 |
 |---|---|
 | `Core/ARThrow.h` | 엔진 없이 테스트하는 순수 규칙: `PointAt`, `SolveLaunch`(낮은 포물선), `LaunchToward`(사거리 밖은 45도), `SamplePath` |
-| `Throw/ARThrowComponent` | 가까운 물건 고르기, 손으로 끌어오기, 조준, 궤적 미리보기, 발사. 물건을 들고 있거나 조준 중일 때만 Tick |
+| `Throw/ARThrowComponent` | 가까운 물건 고르기, 손으로 끌어오기, 조준(들기 몽타주 재생·반복·정지), 궤적 미리보기, 발사. 물건을 들고 있거나 조준 중일 때만 Tick |
 | `Throw/ARThrowable` | 물건 하나. 놓여 있음 → 들림 → 날아감 → 부서짐. 부서질 때 소음과 피해 |
-| `Throw/ARThrowStyle` | 던지기 방식 하나(데이터 에셋): 상체·서서 몽타주, 놓는 시간과 위치. 장착이 없으면 클래스 기본값(밀기의 시간과 위치, 애니메이션 없음) |
+| `Throw/ARThrowStyle` | 던지기 방식 하나(데이터 에셋): 들기 시작·들기 유지 몽타주, 놓기 상체·서서 몽타주, 조준 중 위치, 놓는 시간과 위치. 장착이 없으면 클래스 기본값(밀기의 시간과 위치, 애니메이션 없음) |
 | `GAS/ARGA_Throw` | 던지기 어빌리티: 막는 태그, 에너지 비용, 장착한 방식의 몽타주 재생, 놓는 시점에 발사. 방식 목록(`Styles`)을 들고, 주어질 때 첫 방식을 장착한다 |
 | `GAS/ARGameplayAbility` | 어빌리티 공통 에너지 비용(`EnergyCost`): 모자라면 시작 못 함, 확정할 때 차감 |
 | `Character/ARPlayerCharacter` | 조준 입력(누름, 뗌, 취소), 조준 카메라, 몸 방향(`UpdateFacing`: 락온이나 조준 중이면 카메라 방향), 콘솔 명령 `ARThrowAt X Y Z`, `ARThrowStyle N`(방식 N 장착) |
 | `Tools/DemoMap/build_l_stealth.py` | 잠입 맵의 병 4개와 상자 6개 배치. `crates` 인자를 주면 상자만 다시 놓는다 |
 
 방식 에셋: `/Game/Blueprints/Abilities/ThrowStyles/`의 `DA_ThrowStyle_Push`(0번, 한 손 밀기)와 `DA_ThrowStyle_TwoHand`(1번, 두 손). `BP_GA_Throw`의 `Styles`에 이 순서로 들어 있다.
-에셋(공개 레포에서 제외): 염력 투척 몽타주 `AM_Throw_Telekinesis`(UpperBody 슬롯)와 서서 던질 때의 `AM_Throw_Telekinesis_Standing`(DefaultSlot, 같은 클립, 원본 Paragon Phase `Primary_Attack_B_Medium`), 데이터 전용 `BP_GA_Throw`. 예전 `AM_Throw_Overhand`는 남아 있지만 쓰지 않는다([ADR-9](decisions.md)).
+에셋(공개 레포에서 제외, `/Game/Animations/Throw/`): 밀기 방식의 들기 `AM_Throw_Telekinesis_HoldStart`/`_Hold`(Paragon Phase `RMB_Intro`/`RMB_Loop`), 두 손 방식의 들기 `AM_Throw_TwoHand_HoldStart`/`_Hold`와 놓기 `AM_Throw_TwoHand_Fire`/`_Fire_Standing`(TwinBlast `ChargeBlast_Start`/`Idle`/`Fire`). 염력 투척 몽타주 `AM_Throw_Telekinesis`(UpperBody 슬롯)와 서서 던질 때의 `AM_Throw_Telekinesis_Standing`(DefaultSlot, 같은 클립, 원본 Paragon Phase `Primary_Attack_B_Medium`), 데이터 전용 `BP_GA_Throw`. 예전 `AM_Throw_Overhand`는 남아 있지만 쓰지 않는다([ADR-9](decisions.md)).
 맵에 놓인 물건의 위치는 루트 컴포넌트 이름 `Trigger` 아래에 저장돼 있다. 이 이름을 바꾸면 놓인 물건이 모두 원점으로 간다.
 
 ## 검증
