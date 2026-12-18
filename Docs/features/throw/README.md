@@ -12,6 +12,7 @@
 - 물건은 처음 닿은 곳에서 부서지며 소음이 난다. 그 소리를 들은 적이 그 자리로 조사하러 간다([../stealth/](../stealth/)).
 - 적에게 맞으면 피해를 준다(병 40, 상자 60). 같은 편에게는 피해가 없다.
 - 웅크린 채 던질 수 있고, 던져도 일어서지 않는다. 걸으며 던지면 다리는 계속 걷는다(상체에만 재생).
+- 서서 던지면 클립 전체(발 디딤, 골반 회전 포함)를 재생한다. 던지는 중에 이동 입력이 들어오면 같은 위치에서 상체 몽타주로 넘기고, 다리만 0.25초에 걸쳐 이동 애니메이션으로 돌아간다.
 
 ## 규칙과 수치
 
@@ -52,7 +53,7 @@
 | `Character/ARPlayerCharacter` | 조준 입력(누름, 뗌, 취소), 조준 카메라, 몸 방향(`UpdateFacing`: 락온이나 조준 중이면 카메라 방향), 콘솔 명령 `ARThrowAt X Y Z` |
 | `Tools/DemoMap/build_l_stealth.py` | 잠입 맵의 병 4개와 상자 6개 배치. `crates` 인자를 주면 상자만 다시 놓는다 |
 
-에셋(공개 레포에서 제외): 염력 투척 몽타주 `AM_Throw_Telekinesis`(UpperBody 슬롯, 원본 Paragon Phase `Primary_Attack_B_Medium`), 데이터 전용 `BP_GA_Throw`. 예전 `AM_Throw_Overhand`는 남아 있지만 쓰지 않는다([ADR-9](decisions.md)).
+에셋(공개 레포에서 제외): 염력 투척 몽타주 `AM_Throw_Telekinesis`(UpperBody 슬롯)와 서서 던질 때의 `AM_Throw_Telekinesis_Standing`(DefaultSlot, 같은 클립, 원본 Paragon Phase `Primary_Attack_B_Medium`), 데이터 전용 `BP_GA_Throw`. 예전 `AM_Throw_Overhand`는 남아 있지만 쓰지 않는다([ADR-9](decisions.md)).
 맵에 놓인 물건의 위치는 루트 컴포넌트 이름 `Trigger` 아래에 저장돼 있다. 이 이름을 바꾸면 놓인 물건이 모두 원점으로 간다.
 
 ## 검증
@@ -63,6 +64,7 @@
 | 자동 테스트 (테스트 월드) | `PullsNearestInSight`(가장 가까운 것, 거리 밖, 벽 뒤, 내려놓기), `AimMovesCameraAndFacesIt`(조준하면 카메라가 다가오고 몸이 카메라를 봄, 끝나면 복귀), `LaunchCostsEnergyAndKeepsCrouch`(비용 25, 놓는 순간 차감, 에너지 부족), `BottleFollowsArcAndBreaks`, `HitDamagesHostileOnly` | 위와 같은 실행에서 통과 |
 | 헤드리스 PIE (잠입 맵) | 실제 플레이어로 `ARThrowAt` 실행: 물건이 손 쪽으로 오고, 에너지 100 → 75 → 100, 물건 10개 → 9개 | 2026-12-13 확인 |
 | 맵 다시 읽기 | 두 번째 실행에서 병 4개와 상자 6개의 위치, 메시, 반경, 피해를 읽음 | 2026-12-13 확인 |
+| 헤드리스 PIE (서서 / 서다가 걷기 / 걸으며) | 서서: 몸 전체 몽타주만, 왼발이 32 cm 앞. 0.4초에 걷기: 0.41초에 상체 몽타주로 넘어감. 걸으며: 상체 몽타주만. 세 경우 모두 0.2초에 발사 | 2026-12-18 확인 |
 | 헤드리스 PIE (염력 동작) | `ARThrowAt` 3회: 몽타주 재생, 놓는 순간 왼손 (67~68, -4~-6, 53), 물건과 손목 거리 15~16 cm | 2026-12-18 확인 |
 | 눈으로 확인 | 끌려오는 모습, 던지는 동작, 궤적 미리보기 | 개발자 확인이 남음 |
 
