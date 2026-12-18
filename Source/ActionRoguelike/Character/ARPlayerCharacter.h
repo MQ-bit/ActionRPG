@@ -256,6 +256,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Mesh")
 	TArray<FName> ActionHiddenBones;
 
+	/** Material slots of the mesh hidden on every LOD, for parts cut into their own slot but not their own bones (the Survival character's backpack). */
+	UPROPERTY(EditDefaultsOnly, Category = "Mesh")
+	TArray<FName> HiddenMaterialSlots = { TEXT("Backpack1") };
+
 	void OnActionTagChanged(const FGameplayTag Tag, int32 Count);
 
 	/** Post-process anim blueprint with the hand IK (ABP_ParkourIK). Applied to this mesh only, the shared mannequin mesh asset stays untouched. */

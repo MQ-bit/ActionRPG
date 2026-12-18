@@ -545,6 +545,15 @@ void AARPlayerCharacter::BeginPlay()
 	{
 		GetMesh()->HideBoneByName(Bone, PBO_None);
 	}
+	for (const FName Slot : HiddenMaterialSlots)
+	{
+		const int32 Material = GetMesh()->GetMaterialIndex(Slot);
+		for (int32 LOD = 0; Material != INDEX_NONE && LOD < GetMesh()->GetNumLODs(); ++LOD)
+		{
+			// INDEX_NONE as the section: hide by the material index itself, not through a section's LOD material remap.
+			GetMesh()->ShowMaterialSection(Material, INDEX_NONE, false, LOD);
+		}
+	}
 
 	AbilitySystemComponent->RegisterGameplayTagEvent(TAG_State_Parkouring.GetTag(), EGameplayTagEventType::NewOrRemoved).AddUObject(this, &AARPlayerCharacter::OnActionTagChanged);
 	AbilitySystemComponent->RegisterGameplayTagEvent(TAG_State_Attacking.GetTag(), EGameplayTagEventType::NewOrRemoved).AddUObject(this, &AARPlayerCharacter::OnActionTagChanged);
