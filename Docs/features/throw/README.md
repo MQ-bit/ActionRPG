@@ -23,8 +23,9 @@
 | 에너지 비용 | 25 | `UARGA_Throw`의 `EnergyCost` |
 | 던지는 속력 | 1500 cm/s | `ThrowSpeed` |
 | 조준 거리 | 5000 cm (카메라 가운데에서 Visibility 선) | `AimTraceDistance` |
-| 조준 중 뜨는 자리 | 밀기 방식: 몸 중심에서 앞 45, 왼쪽 30, 위 20 cm (들고 있는 왼손 앞). 두 손 방식: 앞 78, 오른쪽 1, 위 48 cm (뻗은 두 손 사이) | 방식 에셋의 `HoldOffset` |
-| 놓는 위치 | 밀기 방식: 앞 69, 왼쪽 3, 위 58 cm (놓는 순간 왼손바닥 바로 앞). 두 손 방식: 조준 중 자리와 같음 | 방식 에셋의 `ReleaseOffset` |
+| 조준 중 뜨는 자리 | 밀기 방식: 몸 중심에서 앞 200, 오른쪽 60, 위 75 cm (머리 높이, 뻗은 왼팔 너머. Control의 Launch처럼 멀리서 붙잡는다). 두 손 방식: 앞 78, 오른쪽 1, 위 48 cm (뻗은 두 손 사이) | 방식 에셋의 `HoldOffset` |
+| 벽 앞 | 뜨는 자리와 놓는 위치까지 몸에서 물건 크기의 구를 쓸어, 벽이 있으면 그 앞에서 멈춘다(든 물건은 충돌이 꺼져 있어 벽 속에서 발사되지 않게) | `UARThrowComponent::OffsetInReach` |
+| 놓는 위치 | 밀기 방식: 조준 중 자리와 같음 (떠 있던 자리에서 그대로 날아간다). 두 손 방식: 조준 중 자리와 같음 | 방식 에셋의 `ReleaseOffset` |
 | 놓는 시간 | 밀기 방식: 키를 뗀 뒤 0.2초 (손이 가장 앞으로 나간 순간). 두 손 방식: 0.05초 (발사 반동이 시작되는 순간) | 방식 에셋의 `ReleaseDelaySeconds` |
 | 미리보기 | 0.05초 간격, 2.5초 앞까지 | `PreviewStepSeconds`, `PreviewSeconds` |
 | 조준 카메라 거리 | 220 cm (평소 400) | `AARPlayerCharacter::AimArmLength` |
@@ -56,7 +57,7 @@
 | `Tools/DemoMap/build_l_stealth.py` | 잠입 맵의 병 4개와 상자 6개 배치. `crates` 인자를 주면 상자만 다시 놓는다 |
 
 방식 에셋: `/Game/Blueprints/Abilities/ThrowStyles/`의 `DA_ThrowStyle_Push`(0번, 한 손 밀기)와 `DA_ThrowStyle_TwoHand`(1번, 두 손). `BP_GA_Throw`의 `Styles`에 이 순서로 들어 있다.
-에셋(공개 레포에서 제외, `/Game/Animations/Throw/`): 밀기 방식의 들기 `AM_Throw_Telekinesis_HoldStart`/`_Hold`(Paragon Phase `RMB_Intro`/`RMB_Loop`), 두 손 방식의 들기 `AM_Throw_TwoHand_HoldStart`/`_Hold`와 놓기 `AM_Throw_TwoHand_Fire`/`_Fire_Standing`(TwinBlast `ChargeBlast_Start`/`Idle`/`Fire`). 염력 투척 몽타주 `AM_Throw_Telekinesis`(UpperBody 슬롯)와 서서 던질 때의 `AM_Throw_Telekinesis_Standing`(DefaultSlot, 같은 클립, 원본 Paragon Phase `Primary_Attack_B_Medium`), 데이터 전용 `BP_GA_Throw`. 예전 `AM_Throw_Overhand`는 남아 있지만 쓰지 않는다([ADR-9](decisions.md)).
+에셋(공개 레포에서 제외, `/Game/Animations/Throw/`): 밀기 방식의 들기 `AM_Throw_Telekinesis_LaunchStart`/`_LaunchHold`(Paragon Yin `Q_Targeting_Intro`/`Q_Targeting_Loop`, [ADR-14](decisions.md); 예전 `AM_Throw_Telekinesis_HoldStart`/`_Hold`는 남아 있지만 쓰지 않는다), 두 손 방식의 들기 `AM_Throw_TwoHand_HoldStart`/`_Hold`와 놓기 `AM_Throw_TwoHand_Fire`/`_Fire_Standing`(TwinBlast `ChargeBlast_Start`/`Idle`/`Fire`). 염력 투척 몽타주 `AM_Throw_Telekinesis`(UpperBody 슬롯)와 서서 던질 때의 `AM_Throw_Telekinesis_Standing`(DefaultSlot, 같은 클립, 원본 Paragon Phase `Primary_Attack_B_Medium`), 데이터 전용 `BP_GA_Throw`. 예전 `AM_Throw_Overhand`는 남아 있지만 쓰지 않는다([ADR-9](decisions.md)).
 맵에 놓인 물건의 위치는 루트 컴포넌트 이름 `Trigger` 아래에 저장돼 있다. 이 이름을 바꾸면 놓인 물건이 모두 원점으로 간다.
 
 ## 검증
@@ -64,7 +65,7 @@
 | 방법 | 내용 | 마지막 결과 |
 |---|---|---|
 | 자동 테스트 (순수 규칙) | `ActionRoguelike.Throw.PointAt`, `SolveLaunch`, `Unreachable`, `StraightUp`, `SamplePath`, `LaunchToward` | 2026-12-13 전체 106/106 통과 |
-| 자동 테스트 (테스트 월드) | `PullsNearestInSight`(가장 가까운 것, 거리 밖, 벽 뒤, 내려놓기), `AimMovesCameraAndFacesIt`(조준하면 카메라가 다가오고 몸이 카메라를 봄, 끝나면 복귀), `LaunchCostsEnergyAndKeepsCrouch`(비용 25, 놓는 순간 차감, 에너지 부족), `BottleFollowsArcAndBreaks`, `HitDamagesHostileOnly` | 위와 같은 실행에서 통과 |
+| 자동 테스트 (테스트 월드) | `PullsNearestInSight`(가장 가까운 것, 거리 밖, 벽 뒤, 내려놓기, 벽 너머의 놓는 위치는 벽 앞으로), `AimMovesCameraAndFacesIt`(조준하면 카메라가 다가오고 몸이 카메라를 봄, 끝나면 복귀), `LaunchCostsEnergyAndKeepsCrouch`(비용 25, 놓는 순간 차감, 에너지 부족), `BottleFollowsArcAndBreaks`, `HitDamagesHostileOnly` | 위와 같은 실행에서 통과 |
 | 헤드리스 PIE (잠입 맵) | 실제 플레이어로 `ARThrowAt` 실행: 물건이 손 쪽으로 오고, 에너지 100 → 75 → 100, 물건 10개 → 9개 | 2026-12-13 확인 |
 | 맵 다시 읽기 | 두 번째 실행에서 병 4개와 상자 6개의 위치, 메시, 반경, 피해를 읽음 | 2026-12-13 확인 |
 | 헤드리스 PIE (서서 / 서다가 걷기 / 걸으며) | 서서: 몸 전체 몽타주만, 왼발이 32 cm 앞. 0.4초에 걷기: 0.41초에 상체 몽타주로 넘어감. 걸으며: 상체 몽타주만. 세 경우 모두 0.2초에 발사 | 2026-12-18 확인 |

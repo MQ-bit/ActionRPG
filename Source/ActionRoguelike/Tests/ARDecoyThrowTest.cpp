@@ -116,6 +116,11 @@ bool FARThrowPullTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("aiming: the prop hovers at the hold point"), Hand->GetHoverLocation().Equals(Body.TransformPosition(TwoHand->HoldOffset), 0.1));
 	Hand->StopAim();
 	TestTrue(TEXT("throwing: the prop hovers at the release point"), Hand->GetHoverLocation().Equals(Hand->GetReleaseLocation(), 0.1));
+
+	// A point past the wall (its face at x = 140) is pulled back short of it.
+	TwoHand->ReleaseOffset = FVector(300.f, 0.f, 0.f);
+	const double ReleaseX = Hand->GetReleaseLocation().X;
+	TestTrue(FString::Printf(TEXT("release point stops before the wall (x %.1f)"), ReleaseX), ReleaseX > 100.0 && ReleaseX < 140.0);
 	return true;
 }
 

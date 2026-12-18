@@ -41,7 +41,7 @@ public:
 	/** Point under the camera's center (a trace of AimTraceDistance), or the trace end when it hits nothing. */
 	FVector GetAimTarget() const;
 
-	/** Where a prop leaves the owner: the style's ReleaseOffset in the owner's frame. */
+	/** Where a prop leaves the owner: the style's ReleaseOffset in the owner's frame, pulled back short of anything in between. */
 	FVector GetReleaseLocation() const;
 
 	/** Where a held prop hovers: at the style's HoldOffset while aiming, else (during the throw) at the release location. */
@@ -65,6 +65,8 @@ protected:
 
 	void UpdatePreview();
 	void UpdateTickEnabled();
+	/** Offset in the owner's frame, or where a sphere the held prop's size, swept to it from the owner, first touches the world. */
+	FVector OffsetInReach(const FVector& Offset) const;
 	void PlayHold(UAnimMontage* Montage);
 	void OnHoldStartBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 
