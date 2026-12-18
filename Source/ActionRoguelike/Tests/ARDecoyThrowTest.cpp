@@ -111,6 +111,11 @@ bool FARThrowPullTest::RunTest(const FString& Parameters)
 	TwoHand->ReleaseOffset = FVector(55.f, 10.f, 40.f);
 	Hand->SetStyle(TwoHand);
 	TestTrue(TEXT("equipped style: its release point"), Hand->GetReleaseLocation().Equals(Body.TransformPosition(TwoHand->ReleaseOffset), 0.1));
+	TwoHand->HoldOffset = FVector(40.f, -30.f, 20.f);
+	Hand->StartAim();
+	TestTrue(TEXT("aiming: the prop hovers at the hold point"), Hand->GetHoverLocation().Equals(Body.TransformPosition(TwoHand->HoldOffset), 0.1));
+	Hand->StopAim();
+	TestTrue(TEXT("throwing: the prop hovers at the release point"), Hand->GetHoverLocation().Equals(Hand->GetReleaseLocation(), 0.1));
 	return true;
 }
 

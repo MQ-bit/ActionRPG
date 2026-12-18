@@ -794,6 +794,8 @@ void AARPlayerCharacter::OnAimStarted()
 	if (Ability && AttributeSet->GetEnergy() >= Ability->GetEnergyCost()
 		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
 		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
+		// Mid-throw the prop is still held; aiming again would play the hold over the throw montage and cancel the launch.
+		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Throwing.GetTag())
 		&& ThrowComponent->GrabNearest())
 	{
 		StopCrouchAnimations();
