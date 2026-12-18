@@ -80,6 +80,10 @@ public:
 	UFUNCTION(Exec)
 	void ARThrowAt(float X, float Y, float Z);
 
+	/** Console command `ARThrowStyle N`: equips the throw ability's style N (0 = first) from the next throw on. */
+	UFUNCTION(Exec)
+	void ARThrowStyle(int32 Index);
+
 	/** Tells hostile listeners (enemy hearing) about a noise of RadiusCm at the feet. 0 or less does nothing. `ar.Noise.Debug 1` draws it. */
 	void ReportNoise(float RadiusCm);
 

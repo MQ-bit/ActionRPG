@@ -22,6 +22,7 @@
 #include "GAS/ARGE_Energy.h"
 #include "Throw/ARThrowable.h"
 #include "Throw/ARThrowComponent.h"
+#include "Throw/ARThrowStyle.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -101,6 +102,15 @@ bool FARThrowPullTest::RunTest(const FString& Parameters)
 	SpawnBlock(World, FVector(150.f, 0.f, 150.f), FVector(0.2f, 3.f, 3.f));
 	TestTrue(TEXT("pulls one past the wall"), Hand->GrabNearest());
 	TestTrue(TEXT("the one in sight, not the one behind the wall"), Hand->GetHeld() == Side);
+
+	// The equipped style sets where the prop hovers and leaves; none equipped means the class defaults.
+	const FTransform& Body = Player->GetActorTransform();
+	TestTrue(TEXT("no style: the default release point"),
+		Hand->GetReleaseLocation().Equals(Body.TransformPosition(GetDefault<UARThrowStyle>()->ReleaseOffset), 0.1));
+	UARThrowStyle* TwoHand = NewObject<UARThrowStyle>();
+	TwoHand->ReleaseOffset = FVector(55.f, 10.f, 40.f);
+	Hand->SetStyle(TwoHand);
+	TestTrue(TEXT("equipped style: its release point"), Hand->GetReleaseLocation().Equals(Body.TransformPosition(TwoHand->ReleaseOffset), 0.1));
 	return true;
 }
 

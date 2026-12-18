@@ -11,7 +11,9 @@ $Log = Join-Path $Root "Saved\Logs\MotionRegression.log"
 . "$PSScriptRoot\..\engine_root.ps1"
 $Editor = Join-Path (Get-ProjectEngineRoot) "Engine\Binaries\Win64\UnrealEditor.exe"
 
-if (Get-Process UnrealEditor -ErrorAction SilentlyContinue) {
+# Only an editor on this project locks its files; editors of other projects may stay open.
+$ProjectName = Split-Path $Project -Leaf
+if (Get-CimInstance Win32_Process -Filter "Name = 'UnrealEditor.exe'" | Where-Object { $_.CommandLine -like "*$ProjectName*" }) {
     Write-Output "could-not-run: close the Unreal Editor first"
     exit 2
 }

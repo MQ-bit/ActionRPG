@@ -36,6 +36,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Perception/AISense_Hearing.h"
 #include "Throw/ARThrowComponent.h"
+#include "Throw/ARThrowStyle.h"
 #include "Types/TagTypes.h"
 
 static TAutoConsoleVariable<int32> CVarNoiseDebug(TEXT("ar.Noise.Debug"), 0, TEXT("1: draw every player noise as a sphere of its hearing radius for 2 s."));
@@ -838,6 +839,19 @@ void AARPlayerCharacter::ARThrowAt(float X, float Y, float Z)
 		if (!Flat.IsNearlyZero())
 		{
 			SetActorRotation(Flat.Rotation());
+		}
+	}
+}
+
+void AARPlayerCharacter::ARThrowStyle(int32 Index)
+{
+	for (const FGameplayAbilitySpec& Spec : AbilitySystemComponent->GetActivatableAbilities())
+	{
+		if (UARGA_Throw* Throw = Cast<UARGA_Throw>(Spec.GetPrimaryInstance()))
+		{
+			const FString Result = Throw->EquipStyle(Index) ? GetNameSafe(ThrowComponent->GetStyle()) : TEXT("mid-throw or no such style");
+			UE_LOG(LogTemp, Log, TEXT("ARThrowStyle %d of %d: %s"), Index, Throw->GetStyleCount(), *Result);
+			return;
 		}
 	}
 }

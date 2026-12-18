@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "Throw/ARThrowable.h"
+#include "Throw/ARThrowStyle.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -127,7 +128,12 @@ void UARThrowComponent::UpdateTickEnabled()
 FVector UARThrowComponent::GetReleaseLocation() const
 {
 	const AActor* Owner = GetOwner();
-	return Owner ? Owner->GetActorTransform().TransformPosition(ReleaseOffset) : FVector::ZeroVector;
+	return Owner ? Owner->GetActorTransform().TransformPosition(GetStyle()->ReleaseOffset) : FVector::ZeroVector;
+}
+
+const UARThrowStyle* UARThrowComponent::GetStyle() const
+{
+	return Style ? Style.Get() : GetDefault<UARThrowStyle>();
 }
 
 FVector UARThrowComponent::GetLaunchVelocity(const FVector& Target) const
