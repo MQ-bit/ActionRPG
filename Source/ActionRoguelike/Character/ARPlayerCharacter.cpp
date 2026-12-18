@@ -228,12 +228,9 @@ void AARPlayerCharacter::BeginSlideGetUp()
 	SlideGetUpEndTime = GetWorld()->GetTimeSeconds() + SlideGetUpSeconds;
 	SlideGetUpStartSpeed = GetVelocity().Size2D();
 	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->SetSlidePhase(EARSlidePhase::GetUp, SlideStopDeceleration);
-	if (bSprintHeld)
-	{
-		// Now, not on the next movement update, so a held direction runs on at the sprint speed from this frame. A low ceiling keeps the crouch.
-		UnCrouch();
-		GetCharacterMovement()->UnCrouch(false);
-	}
+	// Now, not on the next movement update, so a held direction runs on from this frame. A low ceiling keeps the crouch.
+	UnCrouch();
+	GetCharacterMovement()->UnCrouch(false);
 	// The movement component ticks before the actor: without the cap now, the next move would run uncapped.
 	UpdateSlideGetUpCap();
 	RefreshSlideStance();
@@ -760,13 +757,10 @@ void AARPlayerCharacter::ARCrouch()
 		}
 		else if (bSlide && SlideMontage && PlayAnimMontage(SlideMontage) > 0.f)
 		{
-			// The clip ends in a crouch; a sprint still held then gets up and runs on.
+			// The clip ends in a crouch; the slide still ends standing.
 			FOnMontageBlendingOutStarted OnBlendOut = FOnMontageBlendingOutStarted::CreateWeakLambda(this, [this](UAnimMontage*, bool)
 			{
-				if (bSprintHeld)
-				{
-					UnCrouch();
-				}
+				UnCrouch();
 			});
 			GetMesh()->GetAnimInstance()->Montage_SetBlendingOutDelegate(OnBlendOut, SlideMontage);
 		}
