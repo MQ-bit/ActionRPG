@@ -18,7 +18,19 @@ EOffsetRootBoneMode UARGaspAnimInstance::GetOffsetRootRotationModeWithAimLock() 
 		return EOffsetRootBoneMode::Release;
 	}
 	const float YawDifference = FRotator::NormalizeAxis(CharacterInfo.ActorTransform.Rotator().Yaw - CharacterInfo.RootTransform.Rotator().Yaw);
-	return !IsMoving() && RotationMode == RotationTags::Aim && FMath::Abs(YawDifference) >= AimRootLockAngle
+	return !IsMoving() && RotationMode == RotationTags::Aim && FMath::Abs(YawDifference) >= AimMaxLegLag
 		? EOffsetRootBoneMode::LockOffsetAndConsumeAnimation
 		: EOffsetRootBoneMode::Accumulate;
+}
+
+float UARGaspAnimInstance::GetOffsetRootMaxRotationError() const
+{
+	return RotationMode == RotationTags::Aim ? AimMaxLegLag : -1.f;
+}
+
+void UARGaspAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
+{
+	Super::NativeThreadSafeUpdateAnimation(DeltaSeconds);
+	// The plugin never writes this field, so the struct default is its value outside the aim.
+	CharacterInfo.MaxTurnInPlaceAngle = RotationMode == RotationTags::Aim ? AimTurnInPlaceAngle : FCharacterInfo().MaxTurnInPlaceAngle;
 }
