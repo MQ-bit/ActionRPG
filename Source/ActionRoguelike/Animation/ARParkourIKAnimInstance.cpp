@@ -80,6 +80,19 @@ namespace
 	const FName UpperArmBone[2] = {TEXT("upperarm_l"), TEXT("upperarm_r")};
 	const FName LowerArmBone[2] = {TEXT("lowerarm_l"), TEXT("lowerarm_r")};
 	const FName HeadBone = TEXT("head");
+
+	TAutoConsoleVariable<bool> CVarAirLegSmoothing(TEXT("ar.Movement.AirLegSmoothing"), true,
+		TEXT("Low-passes the legs while falling fast (0 = off, for A/B measurements)."));
+	// Time constant of the leg low-pass: the fall loop kicks at about 1.2 Hz, which this cuts to about 40%; slow pose changes pass.
+	constexpr float AirLegSmoothSeconds = 0.3f;
+	// A jump from flat ground lands at about 420 cm/s; the smoothing fades in from just above that, so jumps keep their legs.
+	constexpr float AirLegStartFallSpeed = 500.f;
+	constexpr float AirLegFullFallSpeed = 800.f;
+	// Feet this far above the floor (cm): higher than a jump from flat ground gets, so only drops turn it on early.
+	constexpr float AirLegStartFloorGapCm = 150.f;
+	constexpr float AirLegFullFloorGapCm = 250.f;
+	constexpr float AirLegReleaseSeconds = 0.1f;
+	const FName AirLegBone[2][4] = {{TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), TEXT("ball_l")}, {TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), TEXT("ball_r")}};
 	// The head bone sits at the jaw; the head body's centre is this far from it in bone space (10 cm up, 3 cm forward).
 	const FVector HeadCentreOffset(10.1, 3.3, 0.0);
 	FVector HeadCentre(const FTransform& HeadTransform) { return HeadTransform.TransformPosition(HeadCentreOffset); }
@@ -196,6 +209,10 @@ namespace
 		FVector TouchElbow[2] = {FVector::ZeroVector, FVector::ZeroVector};
 		float HandAlpha[2] = {0.f, 0.f};
 		float LeanAngle = 0.f;
+		/** Weight of the smoothed legs (set on the game thread), and the low-passed local rotations of AirLegBone. */
+		float AirLegAlpha = 0.f;
+		FQuat AirLeg[2][4];
+		bool bHasAirLeg = false;
 
 		virtual bool Evaluate_WithRoot(FPoseContext& Output, FAnimNode_Base* InRootNode) override
 		{
@@ -207,11 +224,13 @@ namespace
 			if (!LedgeBox.IsValid)
 			{
 				const bool bClear = WallAlpha > 0.f && !WallNormal.IsNearlyZero();
-				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f)
+				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f)
 				{
+					bHasAirLeg = false;
 					return false;
 				}
 				EvaluateAnimationNode_WithRoot(Output, InRootNode);
+				SmoothAirLegs(Output.Pose);
 				// The lean into the wall first, so the clearance can still take the head back out of it.
 				LeanIntoWall(Output.Pose);
 				if (bClear)
@@ -222,6 +241,7 @@ namespace
 				return true;
 			}
 			EvaluateAnimationNode_WithRoot(Output, InRootNode);
+			bHasAirLeg = false;
 			// A parkour move started with the hands on the wall: they ease out into it instead of snapping.
 			LeanIntoWall(Output.Pose);
 			TouchWall(Output.Pose);
@@ -233,6 +253,34 @@ namespace
 				ClearChain(Output.Pose, Pose, BallBone[Side], &FootDelta[Side]);
 			}
 			return true;
+		}
+
+		void SmoothAirLegs(FCompactPose& Local)
+		{
+			if (AirLegAlpha <= 0.f)
+			{
+				bHasAirLeg = false;
+				return;
+			}
+			const FBoneContainer& Bones = Local.GetBoneContainer();
+			const float Follow = 1.f - FMath::Exp(-GetDeltaSeconds() / AirLegSmoothSeconds);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				for (int32 Joint = 0; Joint < 4; ++Joint)
+				{
+					const int32 Index = Bones.GetPoseBoneIndexForBoneName(AirLegBone[Side][Joint]);
+					const FCompactPoseBoneIndex Bone = Index != INDEX_NONE ? Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index)) : FCompactPoseBoneIndex(INDEX_NONE);
+					if (!Bone.IsValid())
+					{
+						continue;
+					}
+					const FQuat Animated = Local[Bone].GetRotation();
+					FQuat& Smoothed = AirLeg[Side][Joint];
+					Smoothed = bHasAirLeg ? FQuat::Slerp(Smoothed, Animated, Follow).GetNormalized() : Animated;
+					Local[Bone].SetRotation(FQuat::Slerp(Animated, Smoothed, AirLegAlpha).GetNormalized());
+				}
+			}
+			bHasAirLeg = true;
 		}
 
 		void ClearChain(FCompactPose& Local, FCSPose<FCompactPose>& Pose, FName TipName, FVector* OutFootDelta) const
@@ -538,6 +586,32 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		UpdateHandPush(Side, bActive ? IK : nullptr, DeltaSeconds);
 	}
 	UpdateWallClearance(bActive, DeltaSeconds);
+	UpdateAirLegs(bActive, DeltaSeconds);
+}
+
+void UARParkourIKAnimInstance::UpdateAirLegs(bool bParkourActive, float DeltaSeconds)
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwningActor());
+	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	if (CVarAirLegSmoothing.GetValueOnGameThread() && !bParkourActive && Movement && Movement->IsFalling() && GetWorld())
+	{
+		// A drop is still slow in its first half second, when the fall loop kicks hardest: the floor far below tells it apart early.
+		const float HalfHeight = Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const FVector Start = Character->GetActorLocation();
+		const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARAirLegs), false, Character);
+		FHitResult Hit;
+		const float FloorGap = GetWorld()->LineTraceSingleByChannel(Hit, Start, Start - FVector(0.0, 0.0, HalfHeight + AirLegFullFloorGapCm), ECC_Visibility, Params)
+			? Hit.Distance - HalfHeight : AirLegFullFloorGapCm;
+		const float BySpeed = FMath::GetMappedRangeValueClamped(FVector2f(AirLegStartFallSpeed, AirLegFullFallSpeed), FVector2f(0.f, 1.f), -Movement->Velocity.Z);
+		const float ByHeight = FMath::GetMappedRangeValueClamped(FVector2f(AirLegStartFloorGapCm, AirLegFullFloorGapCm), FVector2f(0.f, 1.f), FloorGap);
+		// Never eased out mid-fall: the floor coming close would bring the kicking back just before the landing.
+		AirLegAlpha = FMath::Max(AirLegAlpha, FMath::Max(BySpeed, ByHeight));
+	}
+	else
+	{
+		AirLegAlpha = FMath::FInterpConstantTo(AirLegAlpha, 0.f, DeltaSeconds, 1.f / AirLegReleaseSeconds);
+	}
+	GetProxyOnGameThread<FParkourIKProxy>().AirLegAlpha = AirLegAlpha;
 }
 
 void UARParkourIKAnimInstance::UpdateWallClearance(bool bParkourActive, float DeltaSeconds)
