@@ -171,17 +171,32 @@ void UARThrowComponent::UpdateTickEnabled()
 	SetComponentTickEnabled(bAiming || Held);
 }
 
-FVector UARThrowComponent::GetReleaseLocation() const
+FVector UARThrowComponent::OffsetInReach(const FVector& Offset) const
 {
 	const AActor* Owner = GetOwner();
-	return Owner ? Owner->GetActorTransform().TransformPosition(GetStyle()->ReleaseOffset) : FVector::ZeroVector;
+	const UWorld* World = GetWorld();
+	if (!Owner)
+	{
+		return FVector::ZeroVector;
+	}
+	const FVector Point = Owner->GetActorTransform().TransformPosition(Offset);
+	// A held prop has no collision: a far hold point would otherwise park it inside a wall and launch it from there.
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ARThrowReach), false, Owner);
+	Params.AddIgnoredActor(Held);
+	const FCollisionShape Shape = FCollisionShape::MakeSphere(Held ? Held->GetCollisionRadius() : 5.f);
+	return World && World->SweepSingleByChannel(Hit, Owner->GetActorLocation(), Point, FQuat::Identity, ECC_WorldDynamic, Shape, Params)
+		? Hit.Location : Point;
+}
+
+FVector UARThrowComponent::GetReleaseLocation() const
+{
+	return OffsetInReach(GetStyle()->ReleaseOffset);
 }
 
 FVector UARThrowComponent::GetHoverLocation() const
 {
-	const AActor* Owner = GetOwner();
-	return !Owner ? FVector::ZeroVector
-		: bAiming ? Owner->GetActorTransform().TransformPosition(GetStyle()->HoldOffset) : GetReleaseLocation();
+	return bAiming ? OffsetInReach(GetStyle()->HoldOffset) : GetReleaseLocation();
 }
 
 const UARThrowStyle* UARThrowComponent::GetStyle() const
@@ -222,11 +237,14 @@ AARThrowable* UARThrowComponent::Throw(const FVector& Target)
 	{
 		return nullptr;
 	}
+	// The previewed arc starts at the release point, wherever the pull has brought the prop by now. Both are found while the prop
+	// is still held: the wall check sweeps its size.
+	const FVector Start = GetReleaseLocation();
+	const FVector Velocity = GetLaunchVelocity(Target);
 	Held = nullptr;
 	UpdateTickEnabled();
-	// The previewed arc starts at the release point, wherever the pull has brought the prop by now.
-	Thrown->SetActorLocation(GetReleaseLocation());
-	Thrown->Launch(GetLaunchVelocity(Target));
+	Thrown->SetActorLocation(Start);
+	Thrown->Launch(Velocity);
 	return Thrown;
 }
 
