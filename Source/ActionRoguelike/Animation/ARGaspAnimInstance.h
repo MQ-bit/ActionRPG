@@ -20,17 +20,27 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BlendStack", meta = (BlueprintThreadSafe))
 	float GetMatchingBlendTimeWithLanding() const;
 
-	/** The plugin's GetOffsetRootRotationMode, but a standing aim locks the legs' lag at AimRootLockAngle instead of 90 degrees. */
+	/** The plugin's GetOffsetRootRotationMode, but a standing aim locks the legs' lag at AimMaxLegLag instead of 90 degrees. */
 	UFUNCTION(BlueprintPure, Category = "RootOffset", meta = (BlueprintThreadSafe))
 	EOffsetRootBoneMode GetOffsetRootRotationModeWithAimLock() const;
 
+	/** The root offset node's MaxRotationError: AimMaxLegLag while aiming, otherwise -1 (no limit, as the plugin leaves it). */
+	UFUNCTION(BlueprintPure, Category = "RootOffset", meta = (BlueprintThreadSafe))
+	float GetOffsetRootMaxRotationError() const;
+
 protected:
+	virtual void NativeThreadSafeUpdateAnimation(float DeltaSeconds) override;
+
 	/**
-	 * How far the legs may lag the aim while standing before they are dragged along. The upper body covers the rest, so a fast camera
-	 * turn twisted the waist past 100 degrees at 90. Keep it above FCharacterInfo::MaxTurnInPlaceAngle, or the legs never turn in place.
+	 * How far the legs may lag the aim. The upper body covers the lag, so a fast camera turn twisted the waist past 100 degrees at the
+	 * plugin's 90; a person twists about 40. Clamped every frame, so a flick cannot outrun it.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "RootOffset", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
-	float AimRootLockAngle = 60.f;
+	float AimMaxLegLag = 25.f;
+
+	/** Lag at which the legs turn in place while aiming. Keep it below AimMaxLegLag, or the clamped legs never step and only slide. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "RootOffset", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float AimTurnInPlaceAngle = 15.f;
 
 	/** Blend into the landing pick. The plugin's 0.2 s lets the legs scissor when the land clip leads with the other foot. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BlendStack", meta = (ClampMin = 0, Units = "s"))

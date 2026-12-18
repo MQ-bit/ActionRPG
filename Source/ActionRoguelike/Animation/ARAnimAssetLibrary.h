@@ -49,6 +49,14 @@ public:
 	static int32 RebindPropertyAccess(UAnimBlueprint* AnimBlueprint, const FString& From, const FString& To);
 
 	/**
+	 * Binds the property PropertyName of the anim node that already has a property access binding to NodeAnchor (for example
+	 * MaxRotationError of the offset root node bound to GetOffsetRootRotationMode) to the anim instance function Function, replacing
+	 * any binding it had. The pin may stay hidden. Compiles; the caller saves the asset. False when no node or function matches.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AR|Animation|Editor")
+	static bool BindNodePropertyToFunction(UAnimBlueprint* AnimBlueprint, const FString& NodeAnchor, FName PropertyName, FName Function);
+
+	/**
 	 * The translation retargeting mode of every bone of the skeleton, in bone order, as "bone=Mode" (the bone tree of the Skeleton
 	 * editor, which Python cannot read). The first entry tells whether the skeleton takes the modes of a compatible skeleton.
 	 */
