@@ -7,6 +7,7 @@
 #include "ARThrowComponent.generated.h"
 
 class AARThrowable;
+class UARThrowStyle;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 
@@ -38,8 +39,12 @@ public:
 	/** Point under the camera's center (a trace of AimTraceDistance), or the trace end when it hits nothing. */
 	FVector GetAimTarget() const;
 
-	/** Where a held prop hovers and leaves the owner: ReleaseOffset in the owner's frame (the hand at the throw clip's release). */
+	/** Where a held prop hovers and leaves the owner: the style's ReleaseOffset in the owner's frame. */
 	FVector GetReleaseLocation() const;
+
+	/** The equipped way to throw (UARGA_Throw equips its first style), or the class defaults while none is. Never null. */
+	const UARThrowStyle* GetStyle() const;
+	void SetStyle(const UARThrowStyle* NewStyle) { Style = NewStyle; }
 	FVector GetLaunchVelocity(const FVector& Target) const;
 
 	void SetPendingTarget(const FVector& Target) { PendingTarget = Target; }
@@ -71,10 +76,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
 	float AimTraceDistance = 5000.f;
 
-	/** Release point in the owner's frame (cm: forward, right, up from its center); just ahead of the left palm at UARGA_Throw's release time (PIE: wrist 5-6 cm behind). */
-	UPROPERTY(EditDefaultsOnly, Category = "Throw")
-	FVector ReleaseOffset = FVector(69.f, -3.f, 58.f);
-
 	/** Mesh of the arc dots and the landing marker (engine sphere by default). */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw|Preview")
 	TObjectPtr<UStaticMesh> PreviewMesh;
@@ -91,6 +92,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AARThrowable> Held;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UARThrowStyle> Style;
 
 	bool bAiming = false;
 	FVector PendingTarget = FVector::ZeroVector;
