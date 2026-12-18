@@ -14,7 +14,9 @@
 #include "AnimGraphNode_Slot.h"
 #include "AnimGraphNode_UseCachedPose.h"
 #include "Chooser.h"
+#include "Algo/AnyOf.h"
 #include "EdGraph/EdGraph.h"
+#include "EdGraphSchema_K2.h"
 #include "FloatRangeColumn.h"
 #include "GameplayTagColumn.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -97,6 +99,18 @@ namespace
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(AnimBlueprint);
 		FKismetEditorUtilities::CompileBlueprint(AnimBlueprint);
 		return AnimBlueprint->Status != BS_Error;
+	}
+
+	/** The node's property access bindings, or null. Reached by reflection: the binding object's class is in a private AnimGraph header. */
+	TMap<FName, FAnimGraphNodePropertyBinding>* GetPropertyBindings(UAnimGraphNode_Base* Node, UObject*& OutBinding)
+	{
+		const FObjectProperty* BindingProperty = FindFProperty<FObjectProperty>(Node->GetClass(), TEXT("Binding"));
+		OutBinding = BindingProperty ? BindingProperty->GetObjectPropertyValue_InContainer(Node) : nullptr;
+		const FMapProperty* Map = OutBinding ? FindFProperty<FMapProperty>(OutBinding->GetClass(), TEXT("PropertyBindings")) : nullptr;
+		const FStructProperty* Value = Map ? CastField<FStructProperty>(Map->ValueProp) : nullptr;
+		return Value && Value->Struct == FAnimGraphNodePropertyBinding::StaticStruct()
+			? Map->ContainerPtrToValuePtr<TMap<FName, FAnimGraphNodePropertyBinding>>(OutBinding)
+			: nullptr;
 	}
 }
 #endif
@@ -232,19 +246,15 @@ int32 UARAnimAssetLibrary::RebindPropertyAccess(UAnimBlueprint* AnimBlueprint, c
 	int32 Changed = 0;
 	for (UAnimGraphNode_Base* Node : Nodes)
 	{
-		// The binding object's class lives in a private AnimGraph header, so its map is reached through reflection.
-		const FObjectProperty* BindingProperty = FindFProperty<FObjectProperty>(Node->GetClass(), TEXT("Binding"));
-		UObject* Binding = BindingProperty ? BindingProperty->GetObjectPropertyValue_InContainer(Node) : nullptr;
-		const FMapProperty* Map = Binding ? FindFProperty<FMapProperty>(Binding->GetClass(), TEXT("PropertyBindings")) : nullptr;
-		const FStructProperty* Value = Map ? CastField<FStructProperty>(Map->ValueProp) : nullptr;
-		if (!Value || Value->Struct != FAnimGraphNodePropertyBinding::StaticStruct())
+		UObject* Binding = nullptr;
+		TMap<FName, FAnimGraphNodePropertyBinding>* Bindings = GetPropertyBindings(Node, Binding);
+		if (!Bindings)
 		{
 			continue;
 		}
-		FScriptMapHelper Helper(Map, Map->ContainerPtrToValuePtr<void>(Binding));
-		for (FScriptMapHelper::FIterator It(Helper); It; ++It)
+		for (TPair<FName, FAnimGraphNodePropertyBinding>& Pair : *Bindings)
 		{
-			FAnimGraphNodePropertyBinding& Bound = *reinterpret_cast<FAnimGraphNodePropertyBinding*>(Helper.GetValuePtr(It));
+			FAnimGraphNodePropertyBinding& Bound = Pair.Value;
 			for (FString& Segment : Bound.PropertyPath)
 			{
 				if (Segment == From)
@@ -265,6 +275,50 @@ int32 UARAnimAssetLibrary::RebindPropertyAccess(UAnimBlueprint* AnimBlueprint, c
 	return Changed;
 #else
 	return 0;
+#endif
+}
+
+bool UARAnimAssetLibrary::BindNodePropertyToFunction(UAnimBlueprint* AnimBlueprint, const FString& NodeAnchor, FName PropertyName, FName Function)
+{
+#if WITH_EDITOR
+	const UClass* Class = AnimBlueprint ? AnimBlueprint->SkeletonGeneratedClass.Get() : nullptr;
+	const UFunction* Getter = Class ? Class->FindFunctionByName(Function) : nullptr;
+	if (!Getter || !Getter->GetReturnProperty())
+	{
+		return false;
+	}
+	TArray<UAnimGraphNode_Base*> Nodes;
+	FBlueprintEditorUtils::GetAllNodesOfClass(AnimBlueprint, Nodes);
+	for (UAnimGraphNode_Base* Node : Nodes)
+	{
+		UObject* Binding = nullptr;
+		TMap<FName, FAnimGraphNodePropertyBinding>* Bindings = GetPropertyBindings(Node, Binding);
+		const bool bAnchored = Bindings && Algo::AnyOf(*Bindings, [&NodeAnchor](const TPair<FName, FAnimGraphNodePropertyBinding>& Pair)
+		{
+			return Pair.Value.PropertyPath.Contains(NodeAnchor);
+		});
+		if (!bAnchored || !Node->GetFNodeType() || !FindFProperty<FProperty>(Node->GetFNodeType(), PropertyName))
+		{
+			continue;
+		}
+		// Filled as the editor's binding widget fills it when a function is picked for a pin.
+		FAnimGraphNodePropertyBinding Bound;
+		Bound.PropertyName = PropertyName;
+		Bound.PropertyPath = {Function.ToString()};
+		Bound.PathAsText = FText::FromName(Function);
+		Bound.Type = EAnimGraphNodePropertyBindingType::Function;
+		Bound.bIsBound = true;
+		GetDefault<UEdGraphSchema_K2>()->ConvertPropertyToPinType(Getter->GetReturnProperty(), Bound.PinType);
+		Bound.PromotedPinType = Bound.PinType;
+		Node->Modify();
+		Binding->Modify();
+		Bindings->Add(PropertyName, Bound);
+		Node->ReconstructNode();
+		return Compile(AnimBlueprint);
+	}
+	return false;
+#else
+	return false;
 #endif
 }
 
