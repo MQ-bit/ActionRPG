@@ -220,6 +220,54 @@ bool UARAnimAssetLibrary::AddLayeredSlot(UAnimBlueprint* AnimBlueprint, const UA
 #endif
 }
 
+int32 UARAnimAssetLibrary::RebindPropertyAccess(UAnimBlueprint* AnimBlueprint, const FString& From, const FString& To)
+{
+#if WITH_EDITOR
+	if (!AnimBlueprint || From.IsEmpty() || To.IsEmpty())
+	{
+		return 0;
+	}
+	TArray<UAnimGraphNode_Base*> Nodes;
+	FBlueprintEditorUtils::GetAllNodesOfClass(AnimBlueprint, Nodes);
+	int32 Changed = 0;
+	for (UAnimGraphNode_Base* Node : Nodes)
+	{
+		// The binding object's class lives in a private AnimGraph header, so its map is reached through reflection.
+		const FObjectProperty* BindingProperty = FindFProperty<FObjectProperty>(Node->GetClass(), TEXT("Binding"));
+		UObject* Binding = BindingProperty ? BindingProperty->GetObjectPropertyValue_InContainer(Node) : nullptr;
+		const FMapProperty* Map = Binding ? FindFProperty<FMapProperty>(Binding->GetClass(), TEXT("PropertyBindings")) : nullptr;
+		const FStructProperty* Value = Map ? CastField<FStructProperty>(Map->ValueProp) : nullptr;
+		if (!Value || Value->Struct != FAnimGraphNodePropertyBinding::StaticStruct())
+		{
+			continue;
+		}
+		FScriptMapHelper Helper(Map, Map->ContainerPtrToValuePtr<void>(Binding));
+		for (FScriptMapHelper::FIterator It(Helper); It; ++It)
+		{
+			FAnimGraphNodePropertyBinding& Bound = *reinterpret_cast<FAnimGraphNodePropertyBinding*>(Helper.GetValuePtr(It));
+			for (FString& Segment : Bound.PropertyPath)
+			{
+				if (Segment == From)
+				{
+					Node->Modify();
+					Binding->Modify();
+					Segment = To;
+					Bound.PathAsText = FText::FromString(Bound.PathAsText.ToString().Replace(*From, *To));
+					++Changed;
+				}
+			}
+		}
+	}
+	if (Changed > 0)
+	{
+		Compile(AnimBlueprint);
+	}
+	return Changed;
+#else
+	return 0;
+#endif
+}
+
 TArray<FString> UARAnimAssetLibrary::GetTranslationRetargeting(const USkeleton* Skeleton)
 {
 	TArray<FString> Lines;
