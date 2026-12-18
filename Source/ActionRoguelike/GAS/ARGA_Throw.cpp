@@ -10,6 +10,7 @@
 #include "TimerManager.h"
 #include "GAS/ARGameplayTags.h"
 #include "Throw/ARThrowComponent.h"
+#include "Throw/ARThrowStyle.h"
 
 namespace
 {
@@ -52,12 +53,13 @@ void UARGA_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const
 	Target = Thrower->GetPendingTarget();
 	bReleased = false;
 	PlayingMontage = nullptr;
+	ActiveStyle = Thrower->GetStyle();
 
 	UAnimInstance* Anim = ActorInfo->GetAnimInstance();
-	if (ThrowMontage && Anim)
+	if (ActiveStyle->UpperBodyMontage && Anim)
 	{
-		const bool bStanding = StandingThrowMontage && IsStandingStill();
-		UAnimMontage* Montage = bStanding ? StandingThrowMontage.Get() : ThrowMontage.Get();
+		const bool bStanding = ActiveStyle->StandingMontage && IsStandingStill();
+		UAnimMontage* Montage = bStanding ? ActiveStyle->StandingMontage.Get() : ActiveStyle->UpperBodyMontage.Get();
 		if (Anim->Montage_Play(Montage) > 0.f)
 		{
 			WatchMontage(*Anim, Montage);
@@ -69,7 +71,7 @@ void UARGA_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const
 		}
 	}
 
-	UAbilityTask_WaitDelay* ReleaseTask = UAbilityTask_WaitDelay::WaitDelay(this, ReleaseDelaySeconds);
+	UAbilityTask_WaitDelay* ReleaseTask = UAbilityTask_WaitDelay::WaitDelay(this, ActiveStyle->ReleaseDelaySeconds);
 	ReleaseTask->OnFinish.AddDynamic(this, &UARGA_Throw::OnRelease);
 	ReleaseTask->ReadyForActivation();
 }
@@ -109,6 +111,29 @@ void UARGA_Throw::OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted,
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, !bReleased);
 }
 
+void UARGA_Throw::OnAvatarSet(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec)
+{
+	Super::OnAvatarSet(ActorInfo, Spec);
+	// The ActorInfo passed here, not CurrentActorInfo: it may not be set yet. A style already equipped (a new avatar) stays.
+	UARThrowComponent* Thrower = FindThrower(ActorInfo);
+	if (Thrower && Thrower->GetStyle() == GetDefault<UARThrowStyle>() && Styles.Num() > 0)
+	{
+		Thrower->SetStyle(Styles[0]);
+	}
+}
+
+bool UARGA_Throw::EquipStyle(int32 Index)
+{
+	// Mid-throw the montage is fixed but the release point reads the component's style: a swap now would split them.
+	UARThrowComponent* Thrower = FindThrower(CurrentActorInfo);
+	if (IsActive() || !Thrower || !Styles.IsValidIndex(Index) || !Styles[Index])
+	{
+		return false;
+	}
+	Thrower->SetStyle(Styles[Index]);
+	return true;
+}
+
 bool UARGA_Throw::IsStandingStill() const
 {
 	const ACharacter* Character = CurrentActorInfo ? Cast<ACharacter>(CurrentActorInfo->AvatarActor.Get()) : nullptr;
@@ -125,18 +150,20 @@ void UARGA_Throw::UpdateStandingLegs()
 	}
 	GetWorld()->GetTimerManager().ClearTimer(StandingLegsTimer);
 	UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
-	if (!Anim || PlayingMontage != StandingThrowMontage)
+	UAnimMontage* Standing = ActiveStyle ? ActiveStyle->StandingMontage.Get() : nullptr;
+	if (!Anim || !Standing || PlayingMontage != Standing)
 	{
 		return;
 	}
 	// Same pose on the upper body from this frame; only the legs blend back to the locomotion. Stopped first: a play over an active
 	// montage of the same slot group would cut it at the new montage's blend-in time.
-	const float Position = Anim->Montage_GetPosition(StandingThrowMontage);
+	UAnimMontage* UpperBody = ActiveStyle->UpperBodyMontage;
+	const float Position = Anim->Montage_GetPosition(Standing);
 	PlayingMontage = nullptr;
-	Anim->Montage_Stop(LegsBlendOutSeconds, StandingThrowMontage);
-	if (Anim->Montage_PlayWithBlendSettings(ThrowMontage, FMontageBlendSettings(0.f), 1.f, EMontagePlayReturnType::MontageLength, Position) > 0.f)
+	Anim->Montage_Stop(LegsBlendOutSeconds, Standing);
+	if (Anim->Montage_PlayWithBlendSettings(UpperBody, FMontageBlendSettings(0.f), 1.f, EMontagePlayReturnType::MontageLength, Position) > 0.f)
 	{
-		WatchMontage(*Anim, ThrowMontage);
+		WatchMontage(*Anim, UpperBody);
 	}
 	else if (bReleased)
 	{
