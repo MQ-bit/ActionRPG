@@ -365,7 +365,8 @@ void AARPlayerCharacter::UpdateFacing()
 
 void AARPlayerCharacter::UpdateAimCamera(float DeltaSeconds)
 {
-	const bool bAiming = ThrowComponent->IsAiming();
+	// The throw keeps the prop until its release frame: the view stays close through the windup and pulls back as it flies.
+	const bool bAiming = ThrowComponent->IsAiming() || ThrowComponent->GetHeld();
 	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, bAiming ? AimArmLength : FollowArmLength,
 		DeltaSeconds, AimCameraInterpSpeed);
 	CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, bAiming ? AimSocketOffset : FollowSocketOffset,

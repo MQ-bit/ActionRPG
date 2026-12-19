@@ -193,6 +193,30 @@ bool FARAimCameraTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("turned mid-aim: the throw stays on the upper body"), Hand->ThrowMayStand());
 	Hand->StopAim();
 	TestFalse(TEXT("aim turned past the tolerance: the throw stays on the upper body"), Hand->ThrowMayStand());
+
+	// A throw keeps the prop until its release frame: the camera stays close until the prop leaves.
+	SpawnThrowTestActor<AARThrowable>(World, FVector(200.f, 0.f, 15.f));
+	if (!TestTrue(TEXT("pulls the prop"), Hand->GrabNearest()))
+	{
+		return false;
+	}
+	Hand->StartAim();
+	for (int32 i = 0; i < 60; ++i)
+	{
+		WorldWrapper.TickTestWorld(1.f / 60.f);
+	}
+	Hand->StopAim();
+	for (int32 i = 0; i < 30; ++i)
+	{
+		WorldWrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestTrue(TEXT("aim over, prop not released yet: the camera stays close"), Boom->TargetArmLength < FollowLength - 100.f);
+	Hand->DropHeld();
+	for (int32 i = 0; i < 60; ++i)
+	{
+		WorldWrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestTrue(TEXT("prop gone: the camera is back at the follow distance"), FMath::IsNearlyEqual(Boom->TargetArmLength, FollowLength, 1.f));
 	return true;
 }
 
