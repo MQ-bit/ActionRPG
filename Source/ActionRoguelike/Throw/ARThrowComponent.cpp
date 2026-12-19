@@ -205,6 +205,10 @@ void UARThrowComponent::UpdateStandingHold()
 
 void UARThrowComponent::StopAim()
 {
+	if (bAiming)
+	{
+		bLastAimStanding = bStandingHold;
+	}
 	bAiming = false;
 	bStandingHold = false;
 	UpdateTickEnabled();

@@ -56,7 +56,7 @@ void UARGA_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const
 	UAnimInstance* Anim = ActorInfo->GetAnimInstance();
 	if (ActiveStyle->UpperBodyMontage && Anim)
 	{
-		const bool bStanding = ActiveStyle->StandingMontage && IsStandingStill();
+		const bool bStanding = ActiveStyle->StandingMontage && Thrower->ThrowMayStand() && IsStandingStill();
 		UAnimMontage* Montage = bStanding ? ActiveStyle->StandingMontage.Get() : ActiveStyle->UpperBodyMontage.Get();
 		if (Anim->Montage_Play(Montage) > 0.f)
 		{
