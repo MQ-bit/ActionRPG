@@ -41,6 +41,8 @@ public:
 	void StartAim();
 	void StopAim();
 	bool IsAiming() const { return bAiming; }
+	/** False while (or after) an aim is on the upper-body hold (it moved or turned): a throw then must not snap the legs back to the stance. */
+	bool ThrowMayStand() const { return bAiming ? bStandingHold : bLastAimStanding; }
 
 	/** Point under the camera's center (a trace of AimTraceDistance), or the trace end when it hits nothing. */
 	FVector GetAimTarget() const;
@@ -132,6 +134,7 @@ protected:
 
 	bool bAiming = false;
 	bool bStandingHold = false;
+	bool bLastAimStanding = true;
 	double StandingHoldYaw = 0.0;
 	FVector PendingTarget = FVector::ZeroVector;
 };
