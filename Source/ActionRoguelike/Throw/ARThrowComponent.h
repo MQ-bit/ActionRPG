@@ -33,7 +33,11 @@ public:
 
 	AARThrowable* GetHeld() const { return Held; }
 
-	/** Aiming also plays the equipped style's hold: HoldStartMontage once, then HoldMontage looping until StopAim. */
+	/**
+	 * Aiming also plays the equipped style's hold: HoldStartMontage once, then HoldMontage looping until StopAim. An aim begun standing
+	 * still uses the style's full-body (standing) hold montages where it has them; a move, or a turn past StandingTurnToleranceDegrees,
+	 * hands the hold over to its upper-body montage at the same position and blends the legs back to the locomotion.
+	 */
 	void StartAim();
 	void StopAim();
 	bool IsAiming() const { return bAiming; }
@@ -55,6 +59,9 @@ public:
 	void SetPendingTarget(const FVector& Target) { PendingTarget = Target; }
 	const FVector& GetPendingTarget() const { return PendingTarget; }
 
+	/** On the ground, not crouched, no move input and slower than MaxSpeed (cm/s). */
+	static bool IsStandingStill(const AActor* Owner, float MaxSpeed);
+
 	/** Launches the held throwable at Target from GetReleaseLocation. Null when nothing is held. */
 	AARThrowable* Throw(const FVector& Target);
 
@@ -67,7 +74,10 @@ protected:
 	void UpdateTickEnabled();
 	/** Offset in the owner's frame, or where a sphere the held prop's size, swept to it from the owner, first touches the world. */
 	FVector OffsetInReach(const FVector& Offset) const;
-	void PlayHold(UAnimMontage* Montage);
+	void PlayHold(UAnimMontage* Montage, float Position = 0.f);
+	/** The hold montage to play next: the start or the loop, standing while bStandingHold. */
+	UAnimMontage* GetHoldMontage(bool bStart) const;
+	void UpdateStandingHold();
 	void OnHoldStartBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 
 	/** How far (cm) from the owner a throwable can be pulled. */
@@ -84,6 +94,18 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
 	float AimTraceDistance = 5000.f;
+
+	/** Above this speed (cm/s) an aim does not count as standing still. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Standing", meta = (ClampMin = "0"))
+	float StandingMaxSpeed = 10.f;
+
+	/** Turn (deg) from the aim's start yaw that ends a standing hold; kept at or under the aim turn-in-place threshold. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Standing", meta = (ClampMin = "0"))
+	float StandingTurnToleranceDegrees = 15.f;
+
+	/** Seconds the legs take to blend back to the locomotion when a standing hold hands over. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Standing", meta = (ClampMin = "0"))
+	float LegsBlendOutSeconds = 0.25f;
 
 	/** Mesh of the arc dots and the landing marker (engine sphere by default). */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw|Preview")
@@ -109,5 +131,7 @@ protected:
 	TObjectPtr<UAnimMontage> PlayingHold;
 
 	bool bAiming = false;
+	bool bStandingHold = false;
+	double StandingHoldYaw = 0.0;
 	FVector PendingTarget = FVector::ZeroVector;
 };

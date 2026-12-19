@@ -4,7 +4,9 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Animation/AnimMontage.h"
 #include "Core/ARThrow.h"
+#include "Throw/ARThrowStyle.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -168,6 +170,38 @@ bool FARThrowLaunchTowardTest::RunTest(const FString& Parameters)
 
 	// Out of reach straight above: straight up.
 	TestTrue(TEXT("unreachable point straight above: straight up"), ARThrow::LaunchToward(Start, FVector(0.0, 0.0, 1e6), Speed, Gravity).Equals(FVector(0.0, 0.0, Speed), 1e-6));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowKeepsStandingPoseTest, "ActionRoguelike.Throw.KeepsStandingPose", AR_TEST_FLAGS)
+bool FARThrowKeepsStandingPoseTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("still and not turned"), ARThrow::KeepsStandingPose(true, 30.0, 30.0, 15.0));
+	TestTrue(TEXT("turned up to the tolerance"), ARThrow::KeepsStandingPose(true, 30.0, 45.0, 15.0));
+	TestFalse(TEXT("turned past the tolerance"), ARThrow::KeepsStandingPose(true, 30.0, 46.0, 15.0));
+	TestFalse(TEXT("moving"), ARThrow::KeepsStandingPose(false, 30.0, 30.0, 15.0));
+	// 179 to -179 is a 2 degree turn across the wrap, not 358.
+	TestTrue(TEXT("turn across +-180"), ARThrow::KeepsStandingPose(true, 179.0, -179.0, 15.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowStyleUpperBodyForTest, "ActionRoguelike.Throw.StyleUpperBodyFor", AR_TEST_FLAGS)
+bool FARThrowStyleUpperBodyForTest::RunTest(const FString& Parameters)
+{
+	UARThrowStyle* Style = NewObject<UARThrowStyle>();
+	auto Make = [](const TCHAR* Name) { return NewObject<UAnimMontage>(GetTransientPackage(), Name); };
+	Style->HoldStartMontage = Make(TEXT("HoldStart"));
+	Style->HoldMontage = Make(TEXT("Hold"));
+	Style->UpperBodyMontage = Make(TEXT("Throw"));
+	Style->HoldStartStandingMontage = Make(TEXT("HoldStartStanding"));
+	Style->HoldStandingMontage = Make(TEXT("HoldStanding"));
+	Style->StandingMontage = Make(TEXT("ThrowStanding"));
+
+	TestTrue(TEXT("standing hold start -> hold start"), Style->GetUpperBodyFor(Style->HoldStartStandingMontage) == Style->HoldStartMontage);
+	TestTrue(TEXT("standing hold -> hold"), Style->GetUpperBodyFor(Style->HoldStandingMontage) == Style->HoldMontage);
+	TestTrue(TEXT("standing throw -> throw"), Style->GetUpperBodyFor(Style->StandingMontage) == Style->UpperBodyMontage);
+	TestNull(TEXT("an upper-body montage has no counterpart"), Style->GetUpperBodyFor(Style->HoldMontage));
+	TestNull(TEXT("null"), Style->GetUpperBodyFor(nullptr));
 	return true;
 }
 
