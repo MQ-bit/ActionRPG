@@ -5,8 +5,6 @@
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
-#include "GameFramework/Character.h"
-#include "GameFramework/CharacterMovementComponent.h"
 #include "TimerManager.h"
 #include "GAS/ARGameplayTags.h"
 #include "Throw/ARThrowComponent.h"
@@ -136,10 +134,7 @@ bool UARGA_Throw::EquipStyle(int32 Index)
 
 bool UARGA_Throw::IsStandingStill() const
 {
-	const ACharacter* Character = CurrentActorInfo ? Cast<ACharacter>(CurrentActorInfo->AvatarActor.Get()) : nullptr;
-	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	return Movement && Movement->IsMovingOnGround() && !Character->bIsCrouched && Movement->GetCurrentAcceleration().IsNearlyZero()
-		&& Movement->Velocity.SizeSquared2D() <= FMath::Square(StandingMaxSpeed);
+	return UARThrowComponent::IsStandingStill(CurrentActorInfo ? CurrentActorInfo->AvatarActor.Get() : nullptr, StandingMaxSpeed);
 }
 
 void UARGA_Throw::UpdateStandingLegs()
@@ -155,13 +150,13 @@ void UARGA_Throw::UpdateStandingLegs()
 	{
 		return;
 	}
-	// Same pose on the upper body from this frame; only the legs blend back to the locomotion. Stopped first: a play over an active
-	// montage of the same slot group would cut it at the new montage's blend-in time.
+	// Same pose on the upper body from this frame; only the legs blend back to the locomotion. Stopped first and the play told not to
+	// stop the group: that would cut the standing montage's blend out to the new montage's zero blend in.
 	UAnimMontage* UpperBody = ActiveStyle->UpperBodyMontage;
 	const float Position = Anim->Montage_GetPosition(Standing);
 	PlayingMontage = nullptr;
 	Anim->Montage_Stop(LegsBlendOutSeconds, Standing);
-	if (Anim->Montage_PlayWithBlendSettings(UpperBody, FMontageBlendSettings(0.f), 1.f, EMontagePlayReturnType::MontageLength, Position) > 0.f)
+	if (Anim->Montage_PlayWithBlendSettings(UpperBody, FMontageBlendSettings(0.f), 1.f, EMontagePlayReturnType::MontageLength, Position, false) > 0.f)
 	{
 		WatchMontage(*Anim, UpperBody);
 	}

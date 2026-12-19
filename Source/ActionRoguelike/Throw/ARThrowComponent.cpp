@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Throw/ARThrowable.h"
 #include "Throw/ARThrowStyle.h"
 #include "UObject/ConstructorHelpers.h"
@@ -117,19 +118,44 @@ void UARThrowComponent::StartAim()
 {
 	bAiming = true;
 	UpdateTickEnabled();
-	const UARThrowStyle* Current = GetStyle();
-	PlayHold(Current->HoldStartMontage ? Current->HoldStartMontage : Current->HoldMontage);
+	const AActor* Owner = GetOwner();
+	bStandingHold = GetStyle()->HoldStandingMontage && IsStandingStill(Owner, StandingMaxSpeed);
+	StandingHoldYaw = Owner ? Owner->GetActorRotation().Yaw : 0.0;
+	PlayHold(GetHoldMontage(GetStyle()->HoldStartMontage != nullptr));
 }
 
-void UARThrowComponent::PlayHold(UAnimMontage* Montage)
+UAnimMontage* UARThrowComponent::GetHoldMontage(bool bStart) const
+{
+	const UARThrowStyle* Current = GetStyle();
+	if (bStart)
+	{
+		return bStandingHold && Current->HoldStartStandingMontage ? Current->HoldStartStandingMontage.Get() : Current->HoldStartMontage.Get();
+	}
+	return bStandingHold ? Current->HoldStandingMontage.Get() : Current->HoldMontage.Get();
+}
+
+bool UARThrowComponent::IsStandingStill(const AActor* Owner, float MaxSpeed)
+{
+	const ACharacter* Character = Cast<ACharacter>(Owner);
+	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	return Movement && Movement->IsMovingOnGround() && !Character->bIsCrouched && Movement->GetCurrentAcceleration().IsNearlyZero()
+		&& Movement->Velocity.SizeSquared2D() <= FMath::Square(MaxSpeed);
+}
+
+void UARThrowComponent::PlayHold(UAnimMontage* Montage, float Position)
 {
 	UAnimInstance* Anim = FindAnimInstance(GetOwner());
-	if (!Anim || !Montage || Anim->Montage_Play(Montage) <= 0.f)
+	// A hand-over starts mid-clip with no blend in, and leaves the outgoing montage alone: stopping the group again would cut its
+	// blend out to this blend in (FAnimMontageInstance::Stop shortens a running blend out).
+	const float Played = !Anim || !Montage ? 0.f
+		: Position > 0.f ? Anim->Montage_PlayWithBlendSettings(Montage, FMontageBlendSettings(0.f), 1.f, EMontagePlayReturnType::MontageLength, Position, false)
+		: Anim->Montage_Play(Montage);
+	if (Played <= 0.f)
 	{
 		return;
 	}
 	PlayingHold = Montage;
-	if (Montage == GetStyle()->HoldMontage)
+	if (Montage == GetStyle()->HoldMontage || Montage == GetStyle()->HoldStandingMontage)
 	{
 		const FName Section = Montage->GetSectionName(0);
 		Anim->Montage_SetNextSection(Section, Section, Montage);
@@ -144,13 +170,43 @@ void UARThrowComponent::OnHoldStartBlendingOut(UAnimMontage* Montage, bool bInte
 	// Interrupted means the aim ended or a throw took the slot: the hold must not come back.
 	if (!bInterrupted && bAiming && Montage == PlayingHold)
 	{
-		PlayHold(GetStyle()->HoldMontage);
+		PlayHold(GetHoldMontage(false));
 	}
+}
+
+void UARThrowComponent::UpdateStandingHold()
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner || ARThrow::KeepsStandingPose(IsStandingStill(Owner, StandingMaxSpeed), StandingHoldYaw, Owner->GetActorRotation().Yaw,
+		StandingTurnToleranceDegrees))
+	{
+		return;
+	}
+	bStandingHold = false;
+	UAnimInstance* Anim = FindAnimInstance(Owner);
+	UAnimMontage* Standing = PlayingHold;
+	if (Anim && Standing && !Anim->Montage_IsActive(Standing))
+	{
+		// Something else (an attack) took the slot: the hold must not come back over it.
+		PlayingHold = nullptr;
+		return;
+	}
+	UAnimMontage* UpperBody = GetStyle()->GetUpperBodyFor(Standing);
+	// An upper-body start still playing needs nothing: the loop after it reads bStandingHold.
+	if (!Anim || !UpperBody)
+	{
+		return;
+	}
+	const float Position = Anim->Montage_GetPosition(Standing);
+	PlayingHold = nullptr;
+	Anim->Montage_Stop(LegsBlendOutSeconds, Standing);
+	PlayHold(UpperBody, FMath::Max(Position, KINDA_SMALL_NUMBER));
 }
 
 void UARThrowComponent::StopAim()
 {
 	bAiming = false;
+	bStandingHold = false;
 	UpdateTickEnabled();
 	if (Preview)
 	{
@@ -258,6 +314,10 @@ void UARThrowComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	if (bAiming)
 	{
 		UpdatePreview();
+		if (bStandingHold)
+		{
+			UpdateStandingHold();
+		}
 	}
 }
 

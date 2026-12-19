@@ -35,6 +35,26 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw")
 	TObjectPtr<UAnimMontage> HoldMontage;
 
+	/** HoldStartMontage's clip on the full-body slot, for an aim begun standing still (see UARThrowComponent). Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw")
+	TObjectPtr<UAnimMontage> HoldStartStandingMontage;
+
+	/** HoldMontage's clip on the full-body slot; its first section loops. Without it every hold is upper body only. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw")
+	TObjectPtr<UAnimMontage> HoldStandingMontage;
+
+	/** The upper-body montage that takes over from a standing one (hold start, hold or throw) at the same position; null for any other. */
+	UAnimMontage* GetUpperBodyFor(const UAnimMontage* Standing) const
+	{
+		if (!Standing)
+		{
+			return nullptr;
+		}
+		return Standing == HoldStartStandingMontage ? HoldStartMontage.Get()
+			: Standing == HoldStandingMontage ? HoldMontage.Get()
+			: Standing == StandingMontage ? UpperBodyMontage.Get() : nullptr;
+	}
+
 	/** Where the prop hovers while aiming, in the owner's frame: the hands of the hold pose. During the throw it moves to ReleaseOffset. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw")
 	FVector HoldOffset = FVector(69.f, -3.f, 58.f);
