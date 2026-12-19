@@ -6,6 +6,7 @@
 #include "Tests/AutomationCommon.h"
 
 #include "AbilitySystemComponent.h"
+#include "Animation/AnimMontage.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ARThrow.h"
@@ -170,6 +171,28 @@ bool FARAimCameraTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("aim over: the camera offset is back"), Boom->SocketOffset.Equals(FollowOffset, 1.f));
 	TestTrue(TEXT("aim over: the body follows the move direction again"),
 		Movement->bOrientRotationToMovement && !Movement->bUseControllerDesiredRotation);
+
+	// A throw may stand only while (or after) an aim stays on its standing hold.
+	UARThrowStyle* Standing = NewObject<UARThrowStyle>();
+	Standing->HoldStandingMontage = NewObject<UAnimMontage>();
+	Hand->SetStyle(Standing);
+	// No controller drives this pawn, so its movement never enters walking by itself.
+	Player->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	if (!TestTrue(TEXT("player stands still on the ground"), UARThrowComponent::IsStandingStill(Player, 10.f)))
+	{
+		return false;
+	}
+	Hand->StartAim();
+	WorldWrapper.TickTestWorld(1.f / 60.f);
+	TestTrue(TEXT("standing still mid-aim: the throw may stand"), Hand->ThrowMayStand());
+	Hand->StopAim();
+	TestTrue(TEXT("aim stood still to the end: the throw may stand"), Hand->ThrowMayStand());
+	Hand->StartAim();
+	Player->SetActorRotation(Player->GetActorRotation() + FRotator(0.f, 30.f, 0.f));
+	WorldWrapper.TickTestWorld(1.f / 60.f);
+	TestFalse(TEXT("turned mid-aim: the throw stays on the upper body"), Hand->ThrowMayStand());
+	Hand->StopAim();
+	TestFalse(TEXT("aim turned past the tolerance: the throw stays on the upper body"), Hand->ThrowMayStand());
 	return true;
 }
 
