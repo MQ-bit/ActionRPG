@@ -69,6 +69,15 @@ namespace ARThrow
 		return (Dir + FVector::UpVector) * (Speed / FMath::Sqrt(2.0));
 	}
 
+	/**
+	 * A full-body (standing) pose may stay only while its owner stands still and has turned at most ToleranceDegrees from the yaw it
+	 * began at: past that the feet, locked in the pose, would pivot on the floor.
+	 */
+	inline bool KeepsStandingPose(bool bStandingStill, double StartYaw, double Yaw, double ToleranceDegrees)
+	{
+		return bStandingStill && FMath::Abs(FMath::FindDeltaAngleDegrees(StartYaw, Yaw)) <= ToleranceDegrees;
+	}
+
 	/** Up to Count points every Step seconds, starting at Start; the last one is cut to GroundZ where the path crosses it (straight chord, so slightly short of the true landing). */
 	inline void SamplePath(const FVector& Start, const FVector& Velocity, double GravityZ, int32 Count, double Step, double GroundZ, TArray<FVector>& OutPoints)
 	{
