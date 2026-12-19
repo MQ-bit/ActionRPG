@@ -439,7 +439,7 @@ protected:
 	bool bHoldingPistol = false;
 	TWeakObjectPtr<UAnimMontage> PistolHoldMontage;
 
-	/** Camera distance (cm) while aiming. */
+	/** Camera distance (cm) while aiming, kept through a throw until the prop leaves the hand. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
 	float AimArmLength = 220.f;
 
