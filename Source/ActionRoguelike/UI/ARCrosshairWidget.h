@@ -6,12 +6,9 @@
 #include "Blueprint/UserWidget.h"
 #include "ARCrosshairWidget.generated.h"
 
-class UImage;
-
 /**
- * Reticle at the screen centre: a dot, always shown (a pull takes the prop nearest it), and four short ticks while aiming. The throw
- * traces from the view centre (UARThrowComponent::GetAimTarget), so the prop lands where the dot points. Built in code, so it needs no
- * widget asset.
+ * Reticle at the screen centre, shown only while aiming: a dot and four short ticks. The throw traces from the view centre
+ * (UARThrowComponent::GetAimTarget), so the prop lands where the dot points. Built in code, so it needs no widget asset.
  */
 UCLASS()
 class ACTIONROGUELIKE_API UARCrosshairWidget : public UUserWidget
@@ -19,7 +16,7 @@ class ACTIONROGUELIKE_API UARCrosshairWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** Shows the ticks while aiming and hides them otherwise; the dot stays. */
+	/** Shows the reticle while aiming and hides it otherwise. */
 	void SetAiming(bool bAiming);
 
 protected:
@@ -27,7 +24,4 @@ protected:
 
 private:
 	void BuildTree();
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UImage>> Ticks;
 };
