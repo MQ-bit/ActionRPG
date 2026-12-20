@@ -30,8 +30,14 @@ class ACTIONROGUELIKE_API UARThrowComponent : public UActorComponent
 public:
 	UARThrowComponent();
 
-	/** Takes the nearest resting throwable within PullRange that the owner can see; it then flies to the hand. False when there is none. */
-	bool GrabNearest();
+	/** Takes FindGrabTarget's throwable; it then flies to the hand. False when there is none. */
+	bool GrabTarget();
+
+	/**
+	 * The resting throwable a pull would take now: within PullRange, in the owner's sight, best by ARThrow::GrabScore from the view (the
+	 * camera for a player), so the one nearest the screen centre. Null when there is none. While nothing is held or aimed, it is highlighted.
+	 */
+	AARThrowable* FindGrabTarget() const;
 
 	/** A held throwable goes back to where it lay. */
 	void DropHeld();
@@ -79,12 +85,18 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	void UpdatePreview();
+	void UpdateHighlight();
+	void SetHighlighted(AARThrowable* Prop);
 	void UpdateTickEnabled();
 	/** Moves the held prop: the pull, then the hover (drift and slow spin), or the wind-up of a throw. */
 	void UpdateHeld(float DeltaTime);
-	/** Offset in the owner's frame, or where a sphere the held prop's size, swept to it from the owner, first touches the world. */
+	/**
+	 * Offset in the owner's frame, pushed forward by the held prop's radius so a bulky prop clears the hands, or where a sphere the held
+	 * prop's size, swept to it from the owner, first touches the world.
+	 */
 	FVector OffsetInReach(const FVector& Offset) const;
 	void PlayHold(UAnimMontage* Montage, float Position = 0.f);
 	/** The hold montage to play next: the start or the loop, standing while bStandingHold. */
@@ -96,6 +108,14 @@ protected:
 	/** How far (cm) from the owner a throwable can be pulled. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
 	float PullRange = 1200.f;
+
+	/** Choosing what to pull (ARThrow::GrabScore): each meter of distance counts as this many degrees off the screen centre. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
+	float GrabDegreesPerMeter = 3.f;
+
+	/** How often (s) the highlight moves to the current FindGrabTarget. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0.02"))
+	float HighlightIntervalSeconds = 0.1f;
 
 	/** How fast a held throwable follows its hover point once the pull is over (FMath::VInterpTo speed). */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0.1"))
@@ -200,6 +220,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> PlayingHold;
+
+	TWeakObjectPtr<AARThrowable> Highlighted;
+	FTimerHandle HighlightTimer;
 
 	bool bAiming = false;
 	bool bStandingHold = false;
