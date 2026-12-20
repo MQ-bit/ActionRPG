@@ -124,7 +124,7 @@ protected:
 	/** True while a jump or attack stands the character up: their own clips follow at once, so no stand-up clip. */
 	bool bSuppressCrouchTransition = false;
 
-	/** Attacking, vaulting, aiming a throw or landing hard: those animate the body themselves. */
+	/** Attacking, vaulting, aiming, holding or throwing a prop, or landing hard: those animate the body themselves. */
 	bool IsBodyBusy() const;
 
 	/**
