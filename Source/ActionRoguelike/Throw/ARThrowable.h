@@ -7,6 +7,7 @@
 #include "ARThrowable.generated.h"
 
 class UCameraShakeBase;
+class USoundBase;
 class UProjectileMovementComponent;
 class USphereComponent;
 class UStaticMeshComponent;
@@ -113,6 +114,16 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0"))
 	float StunSeconds = 1.f;
+
+	/** Played where it breaks (any flight hit), additionally on a hostile it damages, and where a dropped prop first lands. */
+	UPROPERTY(EditAnywhere, Category = "Sound")
+	TObjectPtr<USoundBase> BreakSound;
+
+	UPROPERTY(EditAnywhere, Category = "Sound")
+	TObjectPtr<USoundBase> EnemyHitSound;
+
+	UPROPERTY(EditAnywhere, Category = "Sound")
+	TObjectPtr<USoundBase> DropSound;
 
 private:
 	enum class EState : uint8 { Resting, Held, Flying, Falling, Broken };
