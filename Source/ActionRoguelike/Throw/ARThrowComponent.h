@@ -173,9 +173,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel")
 	TObjectPtr<UNiagaraSystem> HoldEffect;
 
-	/** Launch speed (cm/s). The arc to a target is the lower one at this speed; farther targets get a 45-degree throw. */
+	/**
+	 * Launch speed (cm/s). The arc to a target is the lower one at this speed; farther targets are thrown straight at. Fast enough
+	 * (range about 160 m) that the arc to anything within AimTraceDistance stays close to the crosshair's line.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "1"))
-	float ThrowSpeed = 1500.f;
+	float ThrowSpeed = 4000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
 	float AimTraceDistance = 5000.f;

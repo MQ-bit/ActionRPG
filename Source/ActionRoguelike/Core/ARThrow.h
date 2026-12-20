@@ -53,7 +53,10 @@ namespace ARThrow
 		return true;
 	}
 
-	/** SolveLaunch's velocity, or, when Target is out of reach, a 45-degree throw in Target's direction (the farthest a throw at Speed goes). */
+	/**
+	 * SolveLaunch's velocity, or, when Target is out of reach, straight at it: the throw follows the aim and falls short below it
+	 * (a lob would fly far off the crosshair).
+	 */
 	inline FVector LaunchToward(const FVector& Start, const FVector& Target, double Speed, double GravityZ)
 	{
 		FVector Velocity;
@@ -61,12 +64,8 @@ namespace ARThrow
 		{
 			return Velocity;
 		}
-		const FVector Dir = FVector(Target.X - Start.X, Target.Y - Start.Y, 0.0).GetSafeNormal();
-		if (Dir.IsZero())
-		{
-			return FVector(0.0, 0.0, Speed);
-		}
-		return (Dir + FVector::UpVector) * (Speed / FMath::Sqrt(2.0));
+		const FVector Dir = (Target - Start).GetSafeNormal();
+		return Dir.IsZero() ? FVector(0.0, 0.0, Speed) : Dir * Speed;
 	}
 
 	/**
