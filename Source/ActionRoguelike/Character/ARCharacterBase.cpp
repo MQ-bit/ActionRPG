@@ -5,6 +5,7 @@
 #include "AIController.h"
 #include "Character/ARCharacterMovementComponent.h"
 #include "Animation/AnimMontage.h"
+#include "BrainComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -69,6 +70,7 @@ void AARCharacterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		AttributeSet->OnEnergyChanged.RemoveAll(this);
 	}
 	StopEnergyRegen();
+	GetWorldTimerManager().ClearTimer(StunTimer);
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -129,6 +131,13 @@ void AARCharacterBase::Die()
 		return;
 	}
 	bDead = true;
+	GetWorldTimerManager().ClearTimer(StunTimer);
+	if (IsStunned())
+	{
+		// Ends the stun without restarting the tree of a dying AI.
+		bStunStoppedBrain = false;
+		EndStun();
+	}
 
 	AbilitySystemComponent->AddLooseGameplayTag(TAG_State_Dead.GetTag());
 	AbilitySystemComponent->CancelAllAbilities();
@@ -156,4 +165,64 @@ void AARCharacterBase::Die()
 
 	OnDeath();
 	OnDied.Broadcast(this);
+}
+
+void AARCharacterBase::Stagger(const FVector& LaunchVelocity, float StunSeconds)
+{
+	if (bDead)
+	{
+		return;
+	}
+	AAIController* AIController = Cast<AAIController>(GetController());
+	// Before the launch: ending a path move can zero the velocity.
+	if (AIController && StunSeconds > 0.f)
+	{
+		AIController->StopMovement();
+	}
+	LaunchCharacter(LaunchVelocity, true, true);
+	if (StunSeconds <= 0.f)
+	{
+		return;
+	}
+
+	if (!IsStunned())
+	{
+		AbilitySystemComponent->AddLooseGameplayTag(TAG_State_Stunned.GetTag());
+	}
+	AbilitySystemComponent->CancelAllAbilities();
+	UBrainComponent* Brain = AIController ? AIController->GetBrainComponent() : nullptr;
+	if (Brain && Brain->IsRunning())
+	{
+		Brain->StopLogic(TEXT("Stunned"));
+		bStunStoppedBrain = true;
+	}
+	if (StunMontage)
+	{
+		PlayAnimMontage(StunMontage);
+	}
+	GetWorldTimerManager().SetTimer(StunTimer, this, &AARCharacterBase::EndStun, StunSeconds, false);
+}
+
+bool AARCharacterBase::IsStunned() const
+{
+	return AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Stunned.GetTag());
+}
+
+void AARCharacterBase::EndStun()
+{
+	AbilitySystemComponent->RemoveLooseGameplayTag(TAG_State_Stunned.GetTag());
+	if (StunMontage)
+	{
+		StopAnimMontage(StunMontage);
+	}
+	if (bStunStoppedBrain)
+	{
+		bStunStoppedBrain = false;
+		const AAIController* AIController = Cast<AAIController>(GetController());
+		// Restarted from the root, so the tree acts on what the blackboard learned during the stun (e.g. where the hit came from).
+		if (UBrainComponent* Brain = AIController ? AIController->GetBrainComponent() : nullptr)
+		{
+			Brain->RestartLogic();
+		}
+	}
 }

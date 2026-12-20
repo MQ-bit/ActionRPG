@@ -58,6 +58,9 @@ public:
 	/** Sight of Actor began (bSensed) or ended at Location. Public for tests; perception calls it. */
 	void HandleSight(AActor* Actor, bool bSensed, const FVector& Location);
 
+	/** Damaged by an attacker at FromLocation (damage sense): unless hunting, it searches there with a full alert gauge. Public for tests. */
+	void HandleDamaged(const FVector& FromLocation);
+
 	/** Advances the alert gauge by Dt and applies the result (target, spot to investigate, speed). Runs on a timer; public for tests. */
 	void UpdateAlert(float Dt);
 
@@ -111,4 +114,8 @@ protected:
 	bool bHasHeardNoise = false;
 	/** The spot to investigate came from LastHeardNoise (not from a glimpse), so a new noise must beat that noise to replace it. */
 	bool bInvestigatingNoise = false;
+
+	/** World time of the last HandleDamaged; for HitNoiseIgnoreSeconds after it a noise does not move the search. */
+	double DamagedTime = -1.0e9;
+	static constexpr double HitNoiseIgnoreSeconds = 0.5;
 };

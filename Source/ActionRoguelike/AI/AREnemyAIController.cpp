@@ -11,8 +11,10 @@
 #include "NavigationSystem.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AIPerceptionSystem.h"
+#include "Perception/AISenseConfig_Damage.h"
 #include "Perception/AISenseConfig_Hearing.h"
 #include "Perception/AISenseConfig_Sight.h"
+#include "Perception/AISense_Damage.h"
 #include "Perception/AISense_Hearing.h"
 #include "DrawDebugHelpers.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -45,6 +47,7 @@ AAREnemyAIController::AAREnemyAIController()
 
 	GetPerceptionComponent()->ConfigureSense(*Sight);
 	GetPerceptionComponent()->ConfigureSense(*Hearing);
+	GetPerceptionComponent()->ConfigureSense(*CreateDefaultSubobject<UAISenseConfig_Damage>(TEXT("DamageConfig")));
 	GetPerceptionComponent()->SetDominantSense(Sight->GetSenseImplementation());
 }
 
@@ -101,6 +104,14 @@ void AAREnemyAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus 
 		if (Stimulus.WasSuccessfullySensed())
 		{
 			HandleHeardNoise(Stimulus.StimulusLocation, ARNoise::RadiusForLoudness(Stimulus.Strength));
+		}
+		return;
+	}
+	if (Sense == UAISense_Damage::StaticClass())
+	{
+		if (Stimulus.WasSuccessfullySensed())
+		{
+			HandleDamaged(Stimulus.StimulusLocation);
 		}
 		return;
 	}
@@ -255,6 +266,11 @@ void AAREnemyAIController::HandleHeardNoise(const FVector& Location, float Radiu
 	// Searching: the noise is a better lead than the old spot, search there.
 	if (BlackboardComp && BlackboardComp->IsVectorValueSet(ARBlackboard::LastKnownLocation))
 	{
+		// The hit's own impact noise arrives in the same perception update and must not pull the search off the attacker.
+		if (World->GetTimeSeconds() - DamagedTime < HitNoiseIgnoreSeconds)
+		{
+			return;
+		}
 		BlackboardComp->SetValueAsVector(ARBlackboard::LastKnownLocation, ToNavigable(Location));
 		return;
 	}
@@ -290,4 +306,21 @@ bool AAREnemyAIController::GetLastHeardNoise(ARNoise::FARNoiseEvent& OutNoise) c
 {
 	OutNoise = LastHeardNoise;
 	return bHasHeardNoise;
+}
+
+void AAREnemyAIController::HandleDamaged(const FVector& FromLocation)
+{
+	UBlackboardComponent* BlackboardComp = GetBlackboardComponent();
+	if (!BlackboardComp || BlackboardComp->GetValueAsObject(ARBlackboard::TargetActor))
+	{
+		return;
+	}
+	// A full gauge: once the search there shows the attacker, the hunt starts at once.
+	AlertGauge = 1.f;
+	SecondsUnseen = 0.f;
+	DamagedTime = GetWorld()->GetTimeSeconds();
+	bInvestigatingNoise = false;
+	BlackboardComp->ClearValue(ARBlackboard::InvestigateLocation);
+	BlackboardComp->SetValueAsVector(ARBlackboard::LastKnownLocation, ToNavigable(FromLocation));
+	UE_LOG(LogAR, Verbose, TEXT("[Damage] %s was hit from %s"), *GetNameSafe(GetPawn()), *FromLocation.ToCompactString());
 }
