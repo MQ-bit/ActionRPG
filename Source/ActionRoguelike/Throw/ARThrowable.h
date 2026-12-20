@@ -104,6 +104,16 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0.01", ClampMax = "1"))
 	float HitstopDilation = 0.1f;
 
+	/** A hostile character it damages is pushed along the flight (cm/s, plus a small hop) and staggered, see AARCharacterBase::Stagger. */
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0"))
+	float KnockbackSpeed = 450.f;
+
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0"))
+	float KnockbackLiftSpeed = 150.f;
+
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0"))
+	float StunSeconds = 1.f;
+
 private:
 	enum class EState : uint8 { Resting, Held, Flying, Falling, Broken };
 
@@ -113,4 +123,6 @@ private:
 	float FlightRadius = 5.f;
 	float FallSeconds = 0.f;
 	bool bFallHeard = false;
+	/** Where the thrower stood at the launch: what a hit enemy learns. */
+	FVector LaunchOrigin = FVector::ZeroVector;
 };

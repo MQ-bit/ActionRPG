@@ -5,14 +5,20 @@
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
 
+#include "AbilitySystemComponent.h"
 #include "AI/ARAIAssetLibrary.h"
 #include "AI/AREnemyAIController.h"
+#include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BehaviorTree/BlackboardData.h"
 #include "Character/AREnemyCharacter.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Core/ARAlert.h"
+#include "BrainComponent.h"
 #include "Engine/World.h"
+#include "GAS/ARGA_BasicAttack.h"
+#include "GAS/ARGE_Damage.h"
+#include "GAS/ARGameplayTags.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
@@ -244,6 +250,85 @@ bool FARAlertFarTest::RunTest(const FString& Parameters)
 	F.Run(2.f);
 	TestTrue(TEXT("unaware again"), F.Controller->GetAlertState() == ARAlert::EState::Unaware);
 	TestFalse(TEXT("marker hidden again"), F.Enemy->GetAlertMarker().bVisible);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertDamagedTest, "ActionRoguelike.Alert.HitFromOutOfSightSearchesThere", AR_TEST_FLAGS)
+bool FARAlertDamagedTest::RunTest(const FString& Parameters)
+{
+	FARAlertFixture F;
+	if (!F.Init(*this, FVector(-1400.f, 0.f, 0.f)))
+	{
+		return false;
+	}
+	// A noise is pending; the hit replaces it with a search where the attacker stood.
+	F.Controller->HandleHeardNoise(FVector(0.f, 500.f, 0.f), 1500.f);
+	const FVector From = F.Player->GetActorLocation();
+	F.Controller->HandleDamaged(From);
+	F.Run(0.1f);
+	TestTrue(TEXT("searching where the hit came from"), F.Controller->GetAlertState() == ARAlert::EState::Searching
+		&& F.Blackboard->GetValueAsVector(ARBlackboard::LastKnownLocation).Equals(From));
+	TestFalse(TEXT("the noise is dropped"), F.Blackboard->IsVectorValueSet(ARBlackboard::InvestigateLocation));
+	TestNull(TEXT("not hunting without seeing anyone"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor));
+
+	// 1400 cm away would take ~2.8 s to spot; after a hit it is one tick.
+	F.Controller->HandleSight(F.Player, true, From);
+	F.Run(0.1f);
+	TestTrue(TEXT("seen after the hit: hunting at once"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor) == F.Player);
+
+	// Already hunting: a hit changes nothing.
+	F.Controller->HandleDamaged(FVector(0.f, -800.f, 0.f));
+	TestFalse(TEXT("no search while hunting"), F.Blackboard->IsVectorValueSet(ARBlackboard::LastKnownLocation));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertStaggerTest, "ActionRoguelike.Alert.StaggerStopsAndRestartsTheTree", AR_TEST_FLAGS)
+bool FARAlertStaggerTest::RunTest(const FString& Parameters)
+{
+	FARAlertFixture F;
+	if (!F.Init(*this, FVector(-1400.f, 0.f, 0.f)))
+	{
+		return false;
+	}
+	UBlackboardData* Data = NewObject<UBlackboardData>(GetTransientPackage());
+	UARAIAssetLibrary::SetupEnemyBlackboard(Data);
+	UBehaviorTree* Tree = NewObject<UBehaviorTree>(GetTransientPackage());
+	UARAIAssetLibrary::BuildEnemyBehaviorTree(Tree, Data);
+	UBrainComponent* Brain = F.Controller->RunBehaviorTree(Tree) ? F.Controller->GetBrainComponent() : nullptr;
+	if (!TestNotNull(TEXT("the enemy tree runs"), Brain) || !TestTrue(TEXT("running"), Brain->IsRunning()))
+	{
+		return false;
+	}
+
+	UAbilitySystemComponent* ASC = F.Enemy->GetAbilitySystemComponent();
+	ASC->GiveAbility(FGameplayAbilitySpec(UARGA_BasicAttack::StaticClass(), 1));
+	const auto Tick = [&F](int32 Ticks)
+	{
+		for (int32 I = 0; I < Ticks; ++I)
+		{
+			F.WorldWrapper.TickTestWorld(0.02f);
+		}
+	};
+
+	F.Enemy->Stagger(FVector(300.f, 0.f, 0.f), 0.3f);
+	TestTrue(TEXT("staggered"), F.Enemy->IsStunned());
+	TestFalse(TEXT("the tree stops during the stagger"), Brain->IsRunning());
+	TestFalse(TEXT("no attack while staggered"), ASC->TryActivateAbilityByClass(UARGA_BasicAttack::StaticClass()));
+	Tick(25);
+	TestFalse(TEXT("the stagger ended"), F.Enemy->IsStunned());
+	TestTrue(TEXT("the tree runs again"), Brain->IsRunning());
+	TestTrue(TEXT("attacks again after it (control case)"), ASC->TryActivateAbilityByClass(UARGA_BasicAttack::StaticClass()));
+
+	// Killed while staggered: the stun is cleared and the tree stays stopped.
+	F.Enemy->Stagger(FVector::ZeroVector, 0.3f);
+	FGameplayEffectSpecHandle Kill = ASC->MakeOutgoingSpec(UARGE_Damage::StaticClass(), 1.f, ASC->MakeEffectContext());
+	Kill.Data->SetSetByCallerMagnitude(TAG_Data_Damage.GetTag(), -1000.f);
+	ASC->ApplyGameplayEffectSpecToSelf(*Kill.Data.Get());
+	TestTrue(TEXT("dead"), F.Enemy->IsDead());
+	TestFalse(TEXT("a dead enemy is not left staggered"), F.Enemy->IsStunned());
+	const TWeakObjectPtr<UBrainComponent> DeadBrain = Brain;
+	Tick(25);
+	TestFalse(TEXT("nor is its tree restarted"), DeadBrain.IsValid() && DeadBrain->IsRunning());
 	return true;
 }
 
