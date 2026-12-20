@@ -1,7 +1,7 @@
-"""Builds the graybox stealth demo map /Game/Maps/L_Stealth (S6). Rerunning rebuilds it: actors tagged StealthGen are replaced.
+"""Builds the graybox demo map /Game/Maps/L_Demo (S6). Rerunning rebuilds it: actors tagged StealthGen are replaced.
 
 Run headless with the editor closed:
-  UnrealEditor.exe <uproject> -RenderOffScreen -unattended -nosplash -ExecCmds="py Tools/DemoMap/build_l_stealth.py" -ABSLOG=<log>
+  UnrealEditor.exe <uproject> -RenderOffScreen -unattended -nosplash -ExecCmds="py Tools/DemoMap/build_l_demo.py" -ABSLOG=<log>
 Layout (cm, X forward from the start): alley -> street patrolled by enemy A, low walls (120 cm) along both sides to sneak behind ->
 either the gate watched by guard B from inside (lure it out with a bottle), or the container (260 cm, a high mantle) onto the roof,
 where a duct hides the north lane from rooftop patrol C, vault the vent, drop down -> EXIT.
@@ -11,12 +11,12 @@ import random
 import sys
 import unreal
 
-MAP = "/Game/Maps/L_Stealth"
-# `py build_l_stealth.py perf 60`: saves a copy of L_Stealth with patrols added up to 60 enemies as /Game/Maps/Perf/L_StealthPerf_60
-# (the fixed scene for the AI cost measurement in Docs/perf-log). L_Stealth itself is left as it is.
+MAP = "/Game/Maps/L_Demo"
+# `py build_l_demo.py perf 60`: saves a copy of L_Demo with patrols added up to 60 enemies as /Game/Maps/Perf/L_StealthPerf_60
+# (the fixed scene for the AI cost measurement in Docs/perf-log). L_Demo itself is left as it is.
 PERF = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[1] == "perf" else 0
 PERF_MAP = "/Game/Maps/Perf/L_StealthPerf_%d" % PERF
-# `py build_l_stealth.py crates`: only replaces the crates and gas tanks in the saved L_Stealth; every other actor is left as it is.
+# `py build_l_demo.py crates`: only replaces the crates and gas tanks in the saved L_Demo; every other actor is left as it is.
 CRATES_ONLY = len(sys.argv) > 1 and sys.argv[1] == "crates"
 BASE = "/Game/Maps/L_Basic"
 TAG = "StealthGen"
@@ -75,7 +75,7 @@ st = {"phase": "build", "t": 0.0}
 
 
 def log(m):
-    unreal.log_warning("[l_stealth] " + str(m))
+    unreal.log_warning("[l_demo] " + str(m))
 
 
 def tagged(actor, label):

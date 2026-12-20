@@ -54,7 +54,7 @@
 | `GAS/ARGA_Throw` | 던지기 어빌리티: 막는 태그, 에너지 비용, 장착한 방식의 몽타주 재생, 놓는 시점에 발사. 방식 목록(`Styles`)을 들고, 주어질 때 첫 방식을 장착한다 |
 | `GAS/ARGameplayAbility` | 어빌리티 공통 에너지 비용(`EnergyCost`): 모자라면 시작 못 함, 확정할 때 차감 |
 | `Character/ARPlayerCharacter` | 조준 입력(누름, 뗌, 취소), 조준 카메라, 몸 방향(`UpdateFacing`: 락온이나 조준 중이면 카메라 방향), 콘솔 명령 `ARThrowAt X Y Z`, `ARThrowStyle N`(방식 N 장착) |
-| `Tools/DemoMap/build_l_stealth.py` | 잠입 맵의 병 4개와 상자 6개 배치. `crates` 인자를 주면 상자만 다시 놓는다 |
+| `Tools/DemoMap/build_l_demo.py` | 시연 맵(`L_Demo`)의 병 4개와 상자 6개 배치. `crates` 인자를 주면 상자만 다시 놓는다 |
 
 방식 에셋: `/Game/Blueprints/Abilities/ThrowStyles/`의 `DA_ThrowStyle_Push`(0번, 한 손 밀기)와 `DA_ThrowStyle_TwoHand`(1번, 두 손). `BP_GA_Throw`의 `Styles`에 이 순서로 들어 있다.
 에셋(공개 레포에서 제외, `/Game/Animations/Throw/`): 밀기 방식의 들기 `AM_Throw_Telekinesis_LaunchStart`/`_LaunchHold`(Paragon Yin `Q_Targeting_Intro`/`Q_Targeting_Loop`, [ADR-14](decisions.md); 예전 `AM_Throw_Telekinesis_HoldStart`/`_Hold`는 남아 있지만 쓰지 않는다), 두 손 방식의 들기 `AM_Throw_TwoHand_HoldStart`/`_Hold`와 놓기 `AM_Throw_TwoHand_Fire`/`_Fire_Standing`(TwinBlast `ChargeBlast_Start`/`Idle`/`Fire`). 염력 투척 몽타주 `AM_Throw_Telekinesis`(UpperBody 슬롯)와 서서 던질 때의 `AM_Throw_Telekinesis_Standing`(DefaultSlot, 같은 클립, 원본 Paragon Phase `Primary_Attack_B_Medium`), 데이터 전용 `BP_GA_Throw`. 예전 `AM_Throw_Overhand`는 남아 있지만 쓰지 않는다([ADR-9](decisions.md)).
