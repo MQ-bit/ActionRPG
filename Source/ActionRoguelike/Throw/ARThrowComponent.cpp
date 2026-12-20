@@ -15,6 +15,9 @@
 #include "GameFramework/PlayerController.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
 #include "Throw/ARThrowable.h"
 #include "Throw/ARThrowShakes.h"
@@ -51,6 +54,8 @@ UARThrowComponent::UARThrowComponent()
 	PullSound = Pull.Object;
 	HoldLoopSound = HoldLoop.Object;
 	LaunchSound = Launch.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Aura(TEXT("/Game/VFX/Throw/NS_Throw_HoldAura.NS_Throw_HoldAura"));
+	HoldEffect = Aura.Object;
 }
 
 void UARThrowComponent::BeginPlay()
@@ -128,6 +133,8 @@ bool UARThrowComponent::GrabNearest()
 			HoldAudio->FadeIn(0.6f, HoldLoopVolume);
 		}
 	}
+	HoldFx = UNiagaraFunctionLibrary::SpawnSystemAttached(HoldEffect, Best->GetRootComponent(), NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
+		EAttachLocation::KeepRelativeOffset, true);
 	UpdateTickEnabled();
 	return true;
 }
@@ -175,19 +182,25 @@ void UARThrowComponent::UpdateHeld(float DeltaTime)
 		HoverSpinDegreesPerSecond * HeldSeconds, HoverTiltDegrees * FMath::Sin(HeldSeconds * 0.29 * Tau + 0.8)));
 }
 
-void UARThrowComponent::StopHoldSound()
+void UARThrowComponent::StopHoldEffects()
 {
 	if (HoldAudio)
 	{
 		HoldAudio->FadeOut(0.15f, 0.f);
 		HoldAudio = nullptr;
 	}
+	if (HoldFx)
+	{
+		// Lets the live wisps fade out instead of popping.
+		HoldFx->Deactivate();
+		HoldFx = nullptr;
+	}
 }
 void UARThrowComponent::DropHeld()
 {
 	if (Held)
 	{
-		StopHoldSound();
+		StopHoldEffects();
 		Held->Drop();
 		Held = nullptr;
 		UpdateTickEnabled();
@@ -386,7 +399,7 @@ AARThrowable* UARThrowComponent::Throw(const FVector& Target)
 	UpdateTickEnabled();
 	Thrown->SetActorLocation(Start);
 	Thrown->Launch(Velocity);
-	StopHoldSound();
+	StopHoldEffects();
 	UGameplayStatics::PlaySoundAtLocation(this, LaunchSound, Start, 1.f, FMath::FRandRange(0.92f, 1.08f));
 	const APawn* Pawn = Cast<APawn>(GetOwner());
 	if (APlayerController* Controller = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr; Controller && ReleaseShake)

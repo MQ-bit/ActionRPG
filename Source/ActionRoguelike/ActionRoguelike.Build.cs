@@ -13,7 +13,7 @@ public class ActionRoguelike : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "GameplayAbilities", "GameplayTags", "GameplayTasks", "AIModule", "NavigationSystem", "UMG", "GASP" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "EngineCameras", "MotionWarping", "ControlRig", "RigVM", "AnimGraphRuntime", "AnimationCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "EngineCameras", "Niagara", "MotionWarping", "ControlRig", "RigVM", "AnimGraphRuntime", "AnimationCore" });
 
 		// GASPAnimInstance.h (parent of UARGaspAnimInstance) includes foot placement, root offset and pose search node headers.
 		PublicDependencyModuleNames.AddRange(new string[] { "AnimationWarpingRuntime", "PoseSearch" });
