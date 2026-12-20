@@ -18,6 +18,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Materials/MaterialInterface.h"
+#include "Throw/ARThrowPropData.h"
 #include "Throw/ARThrowShakes.h"
 #include "TimerManager.h"
 #include "Perception/AISense_Damage.h"
@@ -91,13 +93,60 @@ AARThrowable::AARThrowable()
 	DropSound = Dropped.Object;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Impact(TEXT("/Game/VFX/Throw/NS_Throw_Impact.NS_Throw_Impact"));
 	ImpactEffect = Impact.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Highlight(TEXT("/Game/VFX/Throw/M_Throw_GrabHighlight.M_Throw_GrabHighlight"));
+	GrabHighlightMaterial = Highlight.Object;
+}
+
+void AARThrowable::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	ApplyProp();
 }
 
 void AARThrowable::BeginPlay()
 {
 	Super::BeginPlay();
+	if (Prop)
+	{
+		StandOnFloor();
+	}
 	MeshRestRotation = Mesh->GetRelativeRotation().Quaternion();
 	FlightRadius = Collision->GetUnscaledSphereRadius();
+}
+
+void AARThrowable::SetProp(UARThrowPropData* NewProp)
+{
+	Prop = NewProp;
+	ApplyProp();
+	if (HasActorBegunPlay())
+	{
+		StandOnFloor();
+		MeshRestRotation = Mesh->GetRelativeRotation().Quaternion();
+		FlightRadius = Collision->GetUnscaledSphereRadius();
+	}
+}
+
+void AARThrowable::ApplyProp()
+{
+	if (!Prop || !Prop->Mesh)
+	{
+		return;
+	}
+	Mesh->SetStaticMesh(Prop->Mesh);
+	Mesh->SetRelativeScale3D(FVector::OneVector);
+	Mesh->SetRelativeRotation(FRotator::ZeroRotator);
+	// Centred on the root: it tumbles about its middle and the flight sphere sits on it.
+	const FBox Box = Prop->Mesh->GetBoundingBox();
+	Mesh->SetRelativeLocation(-Box.GetCenter());
+	const FVector Half = Box.GetExtent();
+	Collision->SetSphereRadius(static_cast<float>(Half.X + Half.Y + Half.Z) / 3.f, false);
+	TumbleDegreesPerSecond = Prop->TumbleDegreesPerSecond;
+}
+
+void AARThrowable::SetHighlighted(bool bOn)
+{
+	bHighlighted = bOn;
+	Mesh->SetOverlayMaterial(bOn ? GrabHighlightMaterial.Get() : nullptr);
 }
 
 void AARThrowable::Tick(float DeltaSeconds)
@@ -108,7 +157,10 @@ void AARThrowable::Tick(float DeltaSeconds)
 		const FVector Axis = FVector::CrossProduct(Movement->Velocity.GetSafeNormal(), FVector::UpVector).GetSafeNormal();
 		if (!Axis.IsNearlyZero())
 		{
-			Mesh->AddWorldRotation(FQuat(Axis, FMath::DegreesToRadians(TumbleDegreesPerSecond * DeltaSeconds)));
+			// About the flight sphere's centre, not the mesh pivot: a prop mesh's pivot is usually at its bottom.
+			const FQuat Turn(Axis, FMath::DegreesToRadians(TumbleDegreesPerSecond * DeltaSeconds));
+			const FVector Centre = Collision->GetComponentLocation();
+			Mesh->SetWorldLocationAndRotation(Centre + Turn.RotateVector(Mesh->GetComponentLocation() - Centre), Turn * Mesh->GetComponentQuat());
 		}
 	}
 	else if (State == EState::Falling && (FallSeconds += DeltaSeconds) > MaxFallSeconds)
@@ -194,7 +246,16 @@ void AARThrowable::Settle()
 	Collision->ClearMoveIgnoreActors();
 	SetActorRotation(RestTransform.GetRotation());
 	Mesh->SetRelativeRotation(MeshRestRotation);
-	// Stood on the floor under it by its mesh's lowest point, so a prop of any mesh neither floats nor sinks.
+	StandOnFloor();
+	RestTransform = GetActorTransform();
+	SetInstigator(nullptr);
+	SetActorTickEnabled(false);
+	State = EState::Resting;
+}
+
+void AARThrowable::StandOnFloor()
+{
+	// By its mesh's lowest point, so a prop of any mesh neither floats nor sinks.
 	FHitResult Floor;
 	const FVector At = GetActorLocation();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ARThrowableSettle), false, this);
@@ -204,10 +265,58 @@ void AARThrowable::Settle()
 	{
 		AddActorWorldOffset(FVector(0.0, 0.0, Floor.ImpactPoint.Z - Mesh->Bounds.GetBox().Min.Z));
 	}
-	RestTransform = GetActorTransform();
-	SetInstigator(nullptr);
-	SetActorTickEnabled(false);
-	State = EState::Resting;
+}
+
+void AARThrowable::BreakIntoPieces(const FHitResult& Hit, const FVector& Velocity) const
+{
+	UWorld* World = GetWorld();
+	if (!Prop || Prop->Pieces.IsEmpty() || !World)
+	{
+		return;
+	}
+	// The flight sphere is rounder than the mesh: at the hit a corner may already be inside the surface, and a piece starting there falls through.
+	FTransform At = Mesh->GetComponentTransform();
+	const FVector Normal = Hit.ImpactNormal.GetSafeNormal();
+	const FVector Extent = Mesh->Bounds.BoxExtent;
+	const double Depth = FVector::DotProduct(Hit.ImpactPoint - Mesh->Bounds.Origin, Normal)
+		+ FMath::Abs(Extent.X * Normal.X) + FMath::Abs(Extent.Y * Normal.Y) + FMath::Abs(Extent.Z * Normal.Z);
+	At.AddToTranslation(Normal * FMath::Max(Depth, 0.0));
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Debris = World->SpawnActor<AActor>(AActor::StaticClass(), At, Params);
+	if (!Debris)
+	{
+		return;
+	}
+	const FVector Middle = Collision->GetComponentLocation() + (At.GetLocation() - Mesh->GetComponentLocation());
+	for (UStaticMesh* PieceMesh : Prop->Pieces)
+	{
+		if (!PieceMesh)
+		{
+			continue;
+		}
+		UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(Debris);
+		Piece->SetMobility(EComponentMobility::Movable);
+		Piece->SetStaticMesh(PieceMesh);
+		Piece->SetWorldTransform(At);
+		Piece->SetCollisionProfileName(UCollisionProfile::PhysicsActor_ProfileName);
+		// Physics only: no trace or sweep (the next throw, its preview, sight, the camera) ever stops on a piece.
+		Piece->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+		// The pieces start fitted together: colliding with each other would blast them apart; with characters, trip them.
+		Piece->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+		Piece->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		if (!Debris->GetRootComponent())
+		{
+			Debris->SetRootComponent(Piece);
+		}
+		Piece->RegisterComponent();
+		Piece->SetSimulatePhysics(true);
+		const FVector Out = (Piece->Bounds.Origin - Middle).GetSafeNormal();
+		Piece->SetPhysicsLinearVelocity(Velocity * PieceCarryShare + (Out + FVector(0.0, 0.0, 0.5)) * PieceBurstSpeed);
+		Piece->SetPhysicsAngularVelocityInDegrees(FMath::VRand() * FMath::FRandRange(90.f, 360.f));
+	}
+	Debris->SetLifeSpan(PieceLifeSeconds);
 }
 
 float AARThrowable::GetCollisionRadius() const
@@ -286,5 +395,6 @@ void AARThrowable::OnHit(UPrimitiveComponent* /*HitComponent*/, AActor* OtherAct
 		const float ShakeInner = bHitEnemy ? EnemyShakeInnerRadius : SurfaceShakeInnerRadius;
 		UGameplayStatics::PlayWorldCameraShake(this, Shake, Hit.ImpactPoint, ShakeInner, ShakeInner * 2.f);
 	}
+	BreakIntoPieces(Hit, Movement->Velocity);
 	Destroy();
 }
