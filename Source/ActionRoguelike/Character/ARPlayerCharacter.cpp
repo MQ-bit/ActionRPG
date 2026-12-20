@@ -26,6 +26,7 @@
 #include "Character/ARGaspTraversalComponent.h"
 #include "Character/ARLockOnComponent.h"
 #include "Character/ARParkourIKComponent.h"
+#include "UI/ARCrosshairWidget.h"
 #include "UI/AREnergyBarWidget.h"
 #include "UI/ARHealthBarWidget.h"
 #include "Core/ARCamera.h"
@@ -365,6 +366,10 @@ void AARPlayerCharacter::UpdateFacing()
 
 void AARPlayerCharacter::UpdateAimCamera(float DeltaSeconds)
 {
+	if (Crosshair)
+	{
+		Crosshair->SetAiming(ThrowComponent->IsAiming());
+	}
 	// The throw keeps the prop until its release frame: the view stays close through the windup and pulls back as it flies.
 	const bool bAiming = ThrowComponent->IsAiming() || ThrowComponent->GetHeld();
 	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, bAiming ? AimArmLength : FollowArmLength,
@@ -580,6 +585,11 @@ void AARPlayerCharacter::BeginPlay()
 		{
 			EnergyBar->BindToCharacter(this);
 			EnergyBar->AddToViewport();
+		}
+		Crosshair = CreateWidget<UARCrosshairWidget>(PC, UARCrosshairWidget::StaticClass());
+		if (Crosshair)
+		{
+			Crosshair->AddToViewport();
 		}
 	}
 
