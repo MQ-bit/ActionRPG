@@ -25,10 +25,13 @@ public:
 
 	bool IsResting() const { return State == EState::Resting; }
 
-	/** Taken off the ground by Holder, who moves it from then on; false when it is already held or flying. */
+	/** Taken off the ground by Holder, who moves it from then on; false when it is already held, flying or falling. */
 	bool Grab(APawn* Holder);
 
-	/** A held prop goes back to where it lay. */
+	/**
+	 * A held prop falls from where it is, makes a noise of DropNoiseRadius where it first lands and rests where it stops (it can be
+	 * pulled again from there). One still at its resting place goes straight back to it.
+	 */
 	void Drop();
 
 	void Launch(const FVector& Velocity);
@@ -39,9 +42,27 @@ public:
 	/** Hearing radius (cm) of the break. */
 	float GetNoiseRadius() const { return NoiseRadius; }
 
+	virtual void Tick(float DeltaSeconds) override;
+
 protected:
+	virtual void BeginPlay() override;
+
 	UFUNCTION()
 	void OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+
+	UFUNCTION()
+	void OnFallStopped(const FHitResult& Hit);
+
+	/** Ends a fall: upright, standing on what is under it, resting. */
+	void Settle();
+
+	/** Hearing radius (cm) of a dropped prop landing. */
+	UPROPERTY(EditAnywhere, Category = "Noise", meta = (ClampMin = "0"))
+	float DropNoiseRadius = 500.f;
+
+	/** How fast a launched prop tumbles (deg/s), about the axis across its flight. */
+	UPROPERTY(EditAnywhere, Category = "Throw", meta = (ClampMin = "0"))
+	float TumbleDegreesPerSecond = 420.f;
 
 	UPROPERTY(VisibleAnywhere, Category = "Throw")
 	TObjectPtr<USphereComponent> Collision;
@@ -60,8 +81,12 @@ protected:
 	float Damage = 40.f;
 
 private:
-	enum class EState : uint8 { Resting, Held, Flying, Broken };
+	enum class EState : uint8 { Resting, Held, Flying, Falling, Broken };
 
 	EState State = EState::Resting;
 	FTransform RestTransform;
+	FQuat MeshRestRotation = FQuat::Identity;
+	float FlightRadius = 5.f;
+	float FallSeconds = 0.f;
+	bool bFallHeard = false;
 };
