@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "ARThrowable.generated.h"
 
+class UCameraShakeBase;
 class UProjectileMovementComponent;
 class USphereComponent;
 class UStaticMeshComponent;
@@ -79,6 +80,29 @@ protected:
 	/** Health taken from a hostile character it hits. */
 	UPROPERTY(EditAnywhere, Category = "Throw", meta = (ClampMin = "0"))
 	float Damage = 40.f;
+
+	/**
+	 * Camera shake where it breaks: heavy on a hostile character it damages, weak on anything else. Full within the inner radius (cm)
+	 * of the camera, fading out to twice that.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Feel")
+	TSubclassOf<UCameraShakeBase> EnemyHitShake;
+
+	UPROPERTY(EditAnywhere, Category = "Feel")
+	TSubclassOf<UCameraShakeBase> SurfaceHitShake;
+
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0"))
+	float EnemyShakeInnerRadius = 2500.f;
+
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0"))
+	float SurfaceShakeInnerRadius = 1500.f;
+
+	/** On a hostile it damages, the whole game runs at HitstopDilation for HitstopSeconds of real time. */
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0"))
+	float HitstopSeconds = 0.05f;
+
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0.01", ClampMax = "1"))
+	float HitstopDilation = 0.1f;
 
 private:
 	enum class EState : uint8 { Resting, Held, Flying, Falling, Broken };

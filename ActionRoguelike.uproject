@@ -47,6 +47,10 @@
 		{
 			"Name": "GASP",
 			"Enabled": true
+		},
+		{
+			"Name": "EngineCameras",
+			"Enabled": true
 		}
 	]
 }

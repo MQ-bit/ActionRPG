@@ -12,7 +12,9 @@
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Throw/ARThrowable.h"
+#include "Throw/ARThrowShakes.h"
 #include "Throw/ARThrowStyle.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -33,6 +35,7 @@ UARThrowComponent::UARThrowComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+	ReleaseShake = UARThrowReleaseShake::StaticClass();
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	if (Sphere.Succeeded())
@@ -356,6 +359,11 @@ AARThrowable* UARThrowComponent::Throw(const FVector& Target)
 	UpdateTickEnabled();
 	Thrown->SetActorLocation(Start);
 	Thrown->Launch(Velocity);
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (APlayerController* Controller = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr; Controller && ReleaseShake)
+	{
+		Controller->ClientStartCameraShake(ReleaseShake);
+	}
 	return Thrown;
 }
 
