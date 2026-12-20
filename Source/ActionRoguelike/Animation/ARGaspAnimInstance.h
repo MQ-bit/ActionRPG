@@ -29,6 +29,7 @@ public:
 	float GetOffsetRootMaxRotationError() const;
 
 protected:
+	virtual void NativeInitializeAnimation() override;
 	virtual void NativeThreadSafeUpdateAnimation(float DeltaSeconds) override;
 
 	/**
@@ -41,6 +42,13 @@ protected:
 	/** Lag at which the legs turn in place while aiming. Keep it below AimMaxLegLag, or the clamped legs never step and only slide. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "RootOffset", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
 	float AimTurnInPlaceAngle = 15.f;
+
+	/**
+	 * Highest stride warping scale (capsule speed / clip root motion speed). The plugin graph sets no limit, so a stop or pivot clip whose
+	 * root motion nearly halts while the capsule still moves throws the feet out within a frame.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StrideWarping", meta = (ClampMin = 1))
+	float MaxStrideScale = 1.5f;
 
 	/** Blend into the landing pick. The plugin's 0.2 s lets the legs scissor when the land clip leads with the other foot. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BlendStack", meta = (ClampMin = 0, Units = "s"))
