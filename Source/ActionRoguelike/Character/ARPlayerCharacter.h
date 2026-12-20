@@ -81,6 +81,10 @@ public:
 	UFUNCTION(Exec)
 	void ARThrowAt(float X, float Y, float Z);
 
+	/** Console command `ARCancelAim`: same path as canceling the aim input (the held prop falls), for testing without a mouse. */
+	UFUNCTION(Exec)
+	void ARCancelAim() { OnAimCanceled(); }
+
 	/** Console command `ARThrowStyle N`: equips the throw ability's style N (0 = first) from the next throw on. */
 	UFUNCTION(Exec)
 	void ARThrowStyle(int32 Index);

@@ -95,14 +95,48 @@ bool FARThrowPullTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("it reaches the hand (%.1f cm away)"), FVector::Dist(Near->GetActorLocation(), Hand->GetReleaseLocation())),
 		FVector::Dist(Near->GetActorLocation(), Hand->GetReleaseLocation()) <= 5.0);
 
+	// A throw's wind-up draws the prop back towards the body, then has it at the release point when the release comes.
+	Hand->BeginWindup(0.2f);
+	WorldWrapper.TickTestWorld(0.05f);
+	WorldWrapper.TickTestWorld(0.05f);
+	const double BackCm = FVector::DotProduct(Hand->GetReleaseLocation() - Near->GetActorLocation(), Player->GetActorForwardVector());
+	TestTrue(FString::Printf(TEXT("wind-up: drawn back (%.1f cm)"), BackCm), BackCm > 10.0);
+	WorldWrapper.TickTestWorld(0.05f);
+	WorldWrapper.TickTestWorld(0.05f);
+	TestTrue(FString::Printf(TEXT("wind-up: at the release point by the release (%.1f cm off)"), FVector::Dist(Near->GetActorLocation(), Hand->GetReleaseLocation())),
+		FVector::Dist(Near->GetActorLocation(), Hand->GetReleaseLocation()) <= 1.0);
+
+	const FVector DroppedAt = Near->GetActorLocation();
 	Hand->DropHeld();
 	TestNull(TEXT("nothing held after the drop"), Hand->GetHeld());
-	TestTrue(TEXT("dropped: back where it lay"), Near->IsResting() && Near->GetActorLocation().Equals(NearSpot, 0.1));
+	TestFalse(TEXT("dropped from the hand: it falls"), Near->IsResting());
+	for (int32 Tick = 0; Tick < 80 && !Near->IsResting(); ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	const FVector Landed = Near->GetActorLocation();
+	TestTrue(TEXT("the fall ends at rest"), Near->IsResting());
+	TestTrue(FString::Printf(TEXT("lands under where it was dropped (%.1f cm off)"), FVector::Dist2D(Landed, DroppedAt)), FVector::Dist2D(Landed, DroppedAt) <= 20.0);
+	// The engine cylinder of the default prop is 25 cm tall about its center: resting on the floor puts the center 12.5 cm up.
+	TestTrue(FString::Printf(TEXT("stands on the floor (center at %.1f cm)"), Landed.Z), FMath::IsNearlyEqual(Landed.Z, 12.5, 1.0));
+	TestTrue(TEXT("pulled again from where it fell"), Hand->GrabNearest() && Hand->GetHeld() == Near);
+	Hand->DropHeld();
+	TestTrue(TEXT("still at its new resting place: put straight back"), Near->IsResting() && Near->GetActorLocation().Equals(Landed, 0.1));
+	Near->SetActorLocation(NearSpot);
 
 	// A wall between the player and the nearest prop: the next one in sight is taken.
 	SpawnBlock(World, FVector(150.f, 0.f, 150.f), FVector(0.2f, 3.f, 3.f));
 	TestTrue(TEXT("pulls one past the wall"), Hand->GrabNearest());
 	TestTrue(TEXT("the one in sight, not the one behind the wall"), Hand->GetHeld() == Side);
+	// Let go inside the wall (a pull passes through things): it cannot fall, so it goes back to where it lay.
+	Side->SetActorLocation(FVector(150.f, 0.f, 150.f));
+	Hand->DropHeld();
+	TestTrue(TEXT("dropped inside a wall: back where it lay"), Side->IsResting() && Side->GetActorLocation().Equals(FVector(0.f, 800.f, 15.f), 0.1));
+	// Only touching the wall's face (x = 140), as a hold point pulled in short of it leaves it: it falls.
+	TestTrue(TEXT("pulled again"), Hand->GrabNearest() && Hand->GetHeld() == Side);
+	Side->SetActorLocation(FVector(135.f, 0.f, 150.f));
+	Hand->DropHeld();
+	TestFalse(TEXT("dropped touching a wall: it falls"), Side->IsResting());
 
 	// The equipped style sets where the prop hovers and leaves; none equipped means the class defaults.
 	const FTransform& Body = Player->GetActorTransform();
