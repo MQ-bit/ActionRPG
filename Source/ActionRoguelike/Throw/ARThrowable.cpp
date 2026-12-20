@@ -4,6 +4,7 @@
 
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+#include "Character/ARCharacterBase.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ARNoise.h"
@@ -17,6 +18,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Throw/ARThrowShakes.h"
 #include "TimerManager.h"
+#include "Perception/AISense_Damage.h"
 #include "Perception/AISense_Hearing.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -205,9 +207,11 @@ void AARThrowable::Launch(const FVector& Velocity)
 {
 	State = EState::Flying;
 	Collision->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
+	LaunchOrigin = GetActorLocation();
 	if (APawn* Thrower = GetInstigator())
 	{
 		Collision->IgnoreActorWhenMoving(Thrower, true);
+		LaunchOrigin = Thrower->GetActorLocation();
 	}
 	Movement->Velocity = Velocity;
 	Movement->Activate();
@@ -246,6 +250,17 @@ void AARThrowable::OnHit(UPrimitiveComponent* /*HitComponent*/, AActor* OtherAct
 			SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
 		}
 		Hitstop(GetWorld(), HitstopDilation, HitstopSeconds);
+		if (AARCharacterBase* HitCharacter = Cast<AARCharacterBase>(OtherActor))
+		{
+			FVector Push = Movement->Velocity.GetSafeNormal2D();
+			if (Push.IsNearlyZero())
+			{
+				Push = (OtherActor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+			}
+			HitCharacter->Stagger(Push * KnockbackSpeed + FVector(0.0, 0.0, KnockbackLiftSpeed), StunSeconds);
+		}
+		// Only the hit enemy learns where the throw came from (not where the thrower has moved since); the others only hear the impact.
+		UAISense_Damage::ReportDamageEvent(this, OtherActor, Thrower, Damage, LaunchOrigin, Hit.ImpactPoint);
 	}
 	if (const TSubclassOf<UCameraShakeBase> Shake = bHitEnemy ? EnemyHitShake : SurfaceHitShake)
 	{

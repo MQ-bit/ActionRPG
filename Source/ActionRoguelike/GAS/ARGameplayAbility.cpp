@@ -9,8 +9,9 @@
 
 UARGameplayAbility::UARGameplayAbility()
 {
-	// A dead character cannot use abilities.
+	// A dead or staggered character cannot use abilities.
 	ActivationBlockedTags.AddTag(TAG_State_Dead.GetTag());
+	ActivationBlockedTags.AddTag(TAG_State_Stunned.GetTag());
 }
 
 bool UARGameplayAbility::CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

@@ -36,6 +36,13 @@ public:
 
 	bool IsDead() const { return bDead; }
 
+	/**
+	 * Knocked back by LaunchVelocity, then staggered for StunSeconds: abilities are canceled and blocked (State.Stunned), an AI
+	 * controller's behavior tree stops and restarts afterward, StunMontage plays if set. A new hit restarts the stun. Ignored once dead.
+	 */
+	void Stagger(const FVector& LaunchVelocity, float StunSeconds);
+	bool IsStunned() const;
+
 	/** Read access for UI (see UARHealthBarWidget). Change attributes only through Gameplay Effects. */
 	UARAttributeSet* GetAttributeSet() const { return AttributeSet; }
 
@@ -67,6 +74,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Death")
 	TObjectPtr<UAnimMontage> DeathMontage;
 
+	/** Played while staggered (see Stagger) and stopped when it ends. Optional: the stun works without it. */
+	UPROPERTY(EditDefaultsOnly, Category = "Hit Reaction")
+	TObjectPtr<UAnimMontage> StunMontage;
+
 	/** Seconds Energy must stay unspent before it starts to refill. */
 	UPROPERTY(EditDefaultsOnly, Category = "Energy", meta = (ClampMin = "0.05"))
 	float EnergyRegenDelay = 1.5f;
@@ -81,8 +92,12 @@ private:
 	void StartEnergyRegen();
 	void StopEnergyRegen();
 	void Die();
+	void EndStun();
 
 	FTimerHandle EnergyRegenTimer;
+	FTimerHandle StunTimer;
+	/** The stun stopped a running behavior tree, so its end restarts it. */
+	bool bStunStoppedBrain = false;
 	FActiveGameplayEffectHandle EnergyRegenHandle;
 
 	bool bDead = false;
