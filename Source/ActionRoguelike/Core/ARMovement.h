@@ -196,6 +196,26 @@ namespace ARMovement
 		return Wall * Bone.Inverse();
 	}
 
+	/**
+	 * Waist twist (degrees, chest minus hips) kept as it is up to KneeDegrees and eased towards MaxDegrees beyond it, never past it,
+	 * so a limited twist has no corner when it starts.
+	 */
+	inline float LimitTwist(float TwistDegrees, float KneeDegrees, float MaxDegrees)
+	{
+		const float Size = FMath::Abs(TwistDegrees);
+		const float Room = MaxDegrees - KneeDegrees;
+		if (Room <= 0.f)
+		{
+			return FMath::Sign(TwistDegrees) * FMath::Min(Size, FMath::Max(MaxDegrees, 0.f));
+		}
+		if (Size <= KneeDegrees)
+		{
+			return TwistDegrees;
+		}
+		const float Tanh = 1.f - 2.f / (FMath::Exp(2.f * (Size - KneeDegrees) / Room) + 1.f);
+		return FMath::Sign(TwistDegrees) * (KneeDegrees + Room * Tanh);
+	}
+
 	/** Seconds of crouched stillness before the next idle break; Alpha in 0..1 picks the point in MinSeconds..MaxSeconds. */
 	inline float IdleBreakDelay(float MinSeconds, float MaxSeconds, float Alpha)
 	{
