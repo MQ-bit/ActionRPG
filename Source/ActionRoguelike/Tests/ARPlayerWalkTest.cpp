@@ -92,6 +92,22 @@ bool FARMovementWallImpactTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementLimitTwistTest, "ActionRoguelike.Movement.LimitTwist", AR_TEST_FLAGS)
+bool FARMovementLimitTwistTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMovement;
+	TestEqual(TEXT("below the knee: unchanged"), LimitTwist(20.f, 35.f, 45.f), 20.f);
+	TestEqual(TEXT("below the knee, other side: unchanged"), LimitTwist(-35.f, 35.f, 45.f), -35.f);
+	const float Past = LimitTwist(45.f, 35.f, 45.f);
+	TestTrue(TEXT("past the knee: eased, still turning further"), Past > 35.f && Past < 45.f);
+	TestTrue(TEXT("far past: close to the max, never over it"), LimitTwist(120.f, 35.f, 45.f) > 44.5f && LimitTwist(120.f, 35.f, 45.f) <= 45.f);
+	TestTrue(TEXT("symmetric"), FMath::IsNearlyEqual(LimitTwist(-60.f, 35.f, 45.f), -LimitTwist(60.f, 35.f, 45.f)));
+	TestTrue(TEXT("no corner at the knee"), FMath::IsNearlyEqual(LimitTwist(35.1f, 35.f, 45.f) - LimitTwist(35.f, 35.f, 45.f), 0.1f, 0.001f));
+	TestEqual(TEXT("max not above the knee: clamps"), LimitTwist(50.f, 35.f, 30.f), 30.f);
+	TestEqual(TEXT("max not above the knee: clamps below the knee too"), LimitTwist(32.f, 35.f, 30.f), 30.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementChestForwardTest, "ActionRoguelike.Movement.ChestForward", AR_TEST_FLAGS)
 bool FARMovementChestForwardTest::RunTest(const FString& Parameters)
 {
