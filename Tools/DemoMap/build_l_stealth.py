@@ -62,9 +62,9 @@ ENEMIES = [
     ("Enemy_C_Roof", (5300, 900, ROOF_H + ENEMY_Z), 0.0, [(0, 0, 0), (1100, 0, 0)]),
 ]
 BOTTLES = [(1200, 150), (2700, -1320), (3400, 1420), (4200, 400)]
-# Props to pull and launch (AARThrowable with a 30 cm cube): two by the start, one beside each bottle.
+# Props to pull and launch: two by the start, one beside each bottle.
 CRATES = [(300, 120), (300, -120), (1280, 150), (2780, -1320), (3480, 1420), (4280, 400)]
-CRATE_SIZE = 30.0
+PROPS = ["/Game/Props/Throwables/%s/DA_ThrowProp_%s" % (n, n) for n in ("Crate", "CrateLarge", "Barrel")]
 CRATE_DAMAGE = 60.0
 GOAL = (7500, -900, 150)
 st = {"phase": "build", "t": 0.0}
@@ -81,14 +81,14 @@ def tagged(actor, label):
 
 
 def spawn_crates(eas):
-    cube = unreal.load_asset(CUBE)
+    # Heavy wooden props that break into their planks (UARThrowPropData), in turn.
+    props = [unreal.load_asset(p) for p in PROPS]
     for i, (x, y) in enumerate(CRATES):
-        a = eas.spawn_actor_from_class(unreal.ARThrowable, unreal.Vector(x, y, CRATE_SIZE / 2))
-        mesh = a.get_components_by_class(unreal.StaticMeshComponent)[0]
-        mesh.set_static_mesh(cube)
-        mesh.set_relative_scale3d(unreal.Vector(CRATE_SIZE / 100.0, CRATE_SIZE / 100.0, CRATE_SIZE / 100.0))
-        # The flight sweeps the root sphere: a little over half the cube's side.
-        a.root_component.set_sphere_radius(CRATE_SIZE * 0.6)
+        prop = props[i % len(props)]
+        b = prop.get_editor_property("mesh").get_bounding_box()
+        # The prop is centred on its root (AARThrowable::SetProp): half its height up stands it on the floor.
+        a = eas.spawn_actor_from_class(unreal.ARThrowable, unreal.Vector(x, y, (b.max.z - b.min.z) / 2))
+        a.set_prop(prop)
         a.set_editor_property("damage", CRATE_DAMAGE)
         tagged(a, "Crate_%d" % (i + 1))
 

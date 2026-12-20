@@ -21,11 +21,13 @@ namespace
 
 void UARCrosshairWidget::SetAiming(bool bAiming)
 {
-	// Hit-test invisible: the reticle must not take clicks meant for what is under it.
 	const ESlateVisibility Wanted = bAiming ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
-	if (GetVisibility() != Wanted)
+	for (UImage* Tick : Ticks)
 	{
-		SetVisibility(Wanted);
+		if (Tick->GetVisibility() != Wanted)
+		{
+			Tick->SetVisibility(Wanted);
+		}
 	}
 }
 
@@ -56,19 +58,27 @@ void UARCrosshairWidget::BuildTree()
 		ImageSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 		ImageSlot->SetPosition(Offset);
 		ImageSlot->SetSize(Size);
+		return Image;
 	};
-	const auto AddMark = [&AddImage](const FVector2D& Offset, const FVector2D& Size)
+	const auto AddMark = [&AddImage](const FVector2D& Offset, const FVector2D& Size, TArray<TObjectPtr<UImage>>* Into)
 	{
-		AddImage(Offset, Size + FVector2D(2.f * OutlineWidth), OutlineColor);
-		AddImage(Offset, Size, ReticleColor);
+		UImage* Outline = AddImage(Offset, Size + FVector2D(2.f * OutlineWidth), OutlineColor);
+		UImage* Mark = AddImage(Offset, Size, ReticleColor);
+		if (Into)
+		{
+			Into->Add(Outline);
+			Into->Add(Mark);
+		}
 	};
 
 	const float TickCentre = TickGap + TickLength * 0.5f;
-	AddMark(FVector2D::ZeroVector, FVector2D(DotSize));
-	AddMark(FVector2D(-TickCentre, 0.f), FVector2D(TickLength, TickWidth));
-	AddMark(FVector2D(TickCentre, 0.f), FVector2D(TickLength, TickWidth));
-	AddMark(FVector2D(0.f, -TickCentre), FVector2D(TickWidth, TickLength));
-	AddMark(FVector2D(0.f, TickCentre), FVector2D(TickWidth, TickLength));
+	AddMark(FVector2D::ZeroVector, FVector2D(DotSize), nullptr);
+	AddMark(FVector2D(-TickCentre, 0.f), FVector2D(TickLength, TickWidth), &Ticks);
+	AddMark(FVector2D(TickCentre, 0.f), FVector2D(TickLength, TickWidth), &Ticks);
+	AddMark(FVector2D(0.f, -TickCentre), FVector2D(TickWidth, TickLength), &Ticks);
+	AddMark(FVector2D(0.f, TickCentre), FVector2D(TickWidth, TickLength), &Ticks);
 	WidgetTree->RootWidget = Canvas;
+	// Hit-test invisible: the reticle must not take clicks meant for what is under it.
+	SetVisibility(ESlateVisibility::HitTestInvisible);
 	SetAiming(false);
 }

@@ -18,6 +18,7 @@ class UARGaspTraversalComponent;
 class UARParkourIKComponent;
 class UARLockOnComponent;
 class UARCrosshairWidget;
+class UAREnergyBarWidget;
 class UARHealthBarWidget;
 class UARThrowComponent;
 class UARGA_Throw;
@@ -474,6 +475,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UARCrosshairWidget> Crosshair;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAREnergyBarWidget> EnergyBar;
 
 private:
 	EARSlidePhase GetSlidePhase() const;

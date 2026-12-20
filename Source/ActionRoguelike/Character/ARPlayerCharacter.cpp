@@ -583,7 +583,8 @@ void AARPlayerCharacter::BeginPlay()
 	}
 	if (PC->IsLocalController())
 	{
-		if (UAREnergyBarWidget* EnergyBar = CreateWidget<UAREnergyBarWidget>(PC, UAREnergyBarWidget::StaticClass()))
+		EnergyBar = CreateWidget<UAREnergyBarWidget>(PC, UAREnergyBarWidget::StaticClass());
+		if (EnergyBar)
 		{
 			EnergyBar->BindToCharacter(this);
 			EnergyBar->AddToViewport();
@@ -815,12 +816,23 @@ void AARPlayerCharacter::OnLockOnInput()
 void AARPlayerCharacter::OnAimStarted()
 {
 	const UARGA_Throw* Ability = ThrowAbilityClass ? ThrowAbilityClass.GetDefaultObject() : nullptr;
-	if (Ability && AttributeSet->GetEnergy() >= Ability->GetEnergyCost()
-		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
-		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
+	if (!Ability || AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
+		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
 		// Mid-throw the prop is still held; aiming again would play the hold over the throw montage and cancel the launch.
-		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Throwing.GetTag())
-		&& ThrowComponent->GrabNearest())
+		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Throwing.GetTag()))
+	{
+		return;
+	}
+	if (AttributeSet->GetEnergy() < Ability->GetEnergyCost())
+	{
+		// Only when a prop was there to pull: then the energy is what stopped it.
+		if (EnergyBar && ThrowComponent->FindGrabTarget())
+		{
+			EnergyBar->FlashInsufficient();
+		}
+		return;
+	}
+	if (ThrowComponent->GrabTarget())
 	{
 		StopCrouchAnimations();
 		ThrowComponent->StartAim();
@@ -852,7 +864,7 @@ void AARPlayerCharacter::OnDeath()
 void AARPlayerCharacter::ARThrowAt(float X, float Y, float Z)
 {
 	const FVector Target(X, Y, Z);
-	ThrowComponent->GrabNearest();
+	ThrowComponent->GrabTarget();
 	ThrowComponent->SetPendingTarget(Target);
 	if (!AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Throw.GetTag())))
 	{

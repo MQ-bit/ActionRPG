@@ -26,3 +26,13 @@ Kenney Particle Pack(https://kenney.nl/assets/particle-pack)의 CC0 자산입니
 | `T_Throw_Aura` | `twirl_02.png` |
 
 Niagara 시스템(`NS_Throw_Impact`, `NS_Throw_HoldAura`)은 엔진 기본 템플릿(DefaultSystem, OmnidirectionalBurst, Fountain)에서 만들었습니다.
+
+## 던지는 물건 (`Content/Props/Throwables`)
+
+Poly Haven(https://polyhaven.com)의 CC0(퍼블릭 도메인) 모델입니다. 1k glTF를 받아 Blender에서 메시를 하나로 합치고, 부서질 조각(가까운 판자·통널끼리 묶은 덩어리)을 만든 뒤 가져왔습니다. 텍스처는 원본 그대로입니다.
+
+| 자산 | 원본 모델 | 조각 수 |
+|---|---|---|
+| `SM_Throw_Crate` | Wooden Crate 01 (https://polyhaven.com/a/wooden_crate_01) | 6 |
+| `SM_Throw_CrateLarge` | Wooden Crate 02 (https://polyhaven.com/a/wooden_crate_02) | 8 |
+| `SM_Throw_Barrel` | Wine Barrel 01 (https://polyhaven.com/a/wine_barrel_01) | 10 |

@@ -12,9 +12,11 @@ class USoundBase;
 class UProjectileMovementComponent;
 class USphereComponent;
 class UStaticMeshComponent;
+class UMaterialInterface;
+class UARThrowPropData;
 
 /**
- * A small prop the player pulls to the hand and launches (UARThrowComponent). It rests without collision and follows the hand while held.
+ * A prop (see Prop) the player pulls to the hand and launches (UARThrowComponent). It rests without collision and follows the hand while held.
  * Launched, it flies under world gravity (the arc the component previews) and breaks on the first thing it hits: a noise of NoiseRadius
  * at that point, reported for its Instigator so enemies hear it as the thrower's noise, and Damage to a character hostile to the thrower.
  */
@@ -45,10 +47,27 @@ public:
 	/** Hearing radius (cm) of the break. */
 	float GetNoiseRadius() const { return NoiseRadius; }
 
+	/**
+	 * Makes this the prop NewProp describes: its mesh unscaled and centred on the root, a flight sphere about as big as the mesh, standing
+	 * on the floor under it, breaking into its pieces. Placed props get it through the Prop property.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Throw")
+	void SetProp(UARThrowPropData* NewProp);
+
+	/** Marks it as what a pull would take (UARThrowComponent::FindGrabTarget): GrabHighlightMaterial drawn over its mesh. */
+	void SetHighlighted(bool bOn);
+	bool IsHighlighted() const { return bHighlighted; }
+
 	virtual void Tick(float DeltaSeconds) override;
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+
+	void ApplyProp();
+
+	/** Prop's pieces, where its mesh is (pushed out of the hit surface), flying apart from its middle and carried along Velocity. */
+	void BreakIntoPieces(const FHitResult& Hit, const FVector& Velocity) const;
 
 	UFUNCTION()
 	void OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
@@ -58,6 +77,24 @@ protected:
 
 	/** Ends a fall: upright, standing on what is under it, resting. */
 	void Settle();
+
+	/** Moves it up or down so its mesh's lowest point is on the floor under it (if any within 2 m). */
+	void StandOnFloor();
+
+	/** Null: the stand-in bottle (an engine cylinder) that vanishes where it breaks. */
+	UPROPERTY(EditAnywhere, Category = "Throw")
+	TObjectPtr<UARThrowPropData> Prop;
+
+	/** Pieces fly off at this speed (cm/s) from the middle, plus PieceCarryShare of the prop's own velocity. */
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0"))
+	float PieceBurstSpeed = 350.f;
+
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0", ClampMax = "1"))
+	float PieceCarryShare = 0.3f;
+
+	/** Pieces are removed this long (s) after the break. */
+	UPROPERTY(EditAnywhere, Category = "Feel", meta = (ClampMin = "0.1"))
+	float PieceLifeSeconds = 6.f;
 
 	/** Hearing radius (cm) of a dropped prop landing. */
 	UPROPERTY(EditAnywhere, Category = "Noise", meta = (ClampMin = "0"))
@@ -130,6 +167,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Feel")
 	TObjectPtr<UNiagaraSystem> ImpactEffect;
 
+	/** Overlay material while it is highlighted. */
+	UPROPERTY(EditDefaultsOnly, Category = "Feel")
+	TObjectPtr<UMaterialInterface> GrabHighlightMaterial;
+
 private:
 	enum class EState : uint8 { Resting, Held, Flying, Falling, Broken };
 
@@ -139,6 +180,7 @@ private:
 	float FlightRadius = 5.f;
 	float FallSeconds = 0.f;
 	bool bFallHeard = false;
+	bool bHighlighted = false;
 	/** Where the thrower stood at the launch: what a hit enemy learns. */
 	FVector LaunchOrigin = FVector::ZeroVector;
 };
