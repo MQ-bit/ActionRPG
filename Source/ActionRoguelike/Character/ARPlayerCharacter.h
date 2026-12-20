@@ -447,11 +447,14 @@ protected:
 
 	/** Camera distance (cm) while aiming, kept through a throw until the prop leaves the hand. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
-	float AimArmLength = 220.f;
+	float AimArmLength = 200.f;
 
-	/** Camera offset (cm) while aiming: Y moves it over the right shoulder. */
+	/**
+	 * Camera offset (cm) while aiming: Y moves it right of the shoulder, Z up to head height, so the body stands left of the
+	 * reticle and does not cover it.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim")
-	FVector AimSocketOffset = FVector(0.f, 60.f, 15.f);
+	FVector AimSocketOffset = FVector(0.f, 90.f, 55.f);
 
 	/** How fast the camera moves between the follow view and the aim view; 0 switches at once. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
