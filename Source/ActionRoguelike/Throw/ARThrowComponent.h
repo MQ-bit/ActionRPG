@@ -253,6 +253,8 @@ protected:
 	FVector PullFrom = FVector::ZeroVector;
 	float PullSeconds = 0.f;
 	float PullDuration = 0.f;
+	/** How fast the pull runs; above 1 when a throw is released before the pull is done. */
+	float PullRate = 1.f;
 	float HoverSeconds = 0.f;
 	float HeldSeconds = 0.f;
 	FRotator HeldRestRotation = FRotator::ZeroRotator;

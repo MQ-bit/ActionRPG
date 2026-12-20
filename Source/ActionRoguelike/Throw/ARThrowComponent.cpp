@@ -179,6 +179,7 @@ bool UARThrowComponent::GrabTarget()
 	Held = Best;
 	PullFrom = Best->GetActorLocation();
 	PullSeconds = 0.f;
+	PullRate = 1.f;
 	PullDuration = FMath::Clamp(static_cast<float>(FVector::Dist(PullFrom, Pawn->GetActorLocation())) / PullSpeed, MinPullSeconds, MaxPullSeconds);
 	HoverSeconds = 0.f;
 	HeldSeconds = 0.f;
@@ -206,6 +207,10 @@ void UARThrowComponent::BeginWindup(float SecondsToRelease)
 		WindupFrom = Held->GetActorLocation();
 		WindupSeconds = 0.f;
 		WindupDuration = SecondsToRelease;
+		// Released mid-pull: the rest of the pull speeds up, at most twice (faster reads as a jump), and the throw leaves from
+		// wherever the prop then is (Throw).
+		const float PullLeft = PullDuration - PullSeconds;
+		PullRate = FMath::Clamp(PullLeft / (SecondsToRelease * 0.8f), 1.f, 2.f);
 	}
 }
 
@@ -213,11 +218,13 @@ void UARThrowComponent::UpdateHeld(float DeltaTime)
 {
 	const FVector Hover = GetHoverLocation();
 	HeldSeconds += DeltaTime;
-	// A throw begun mid-pull lets the pull finish its path; the release then takes the prop from wherever it is.
+	// A throw begun mid-pull lets the pull finish its path, sped up (BeginWindup) to end at the release point in time.
 	if (PullSeconds < PullDuration)
 	{
-		PullSeconds += DeltaTime;
+		PullSeconds = FMath::Min(PullSeconds + DeltaTime * PullRate, PullDuration);
 		Held->SetActorLocation(ARThrow::PullPoint(PullFrom, Hover, PullSeconds / PullDuration, PullLiftCm, PullOvershootCm));
+		// A windup begun mid-pull starts from where the pull ends, not from where the prop was when it began.
+		WindupFrom = Held->GetActorLocation();
 	}
 	else if (WindupSeconds >= 0.f)
 	{
@@ -457,14 +464,14 @@ AARThrowable* UARThrowComponent::Throw(const FVector& Target)
 	{
 		return nullptr;
 	}
-	// The previewed arc starts at the release point, wherever the pull has brought the prop by now. Both are found while the prop
-	// is still held: the wall check sweeps its size.
-	const FVector Start = GetReleaseLocation();
-	const FVector Velocity = GetLaunchVelocity(Target);
+	// From where the prop is: a throw released mid-pull leaves from there instead of jumping to the hand. Normally the windup has
+	// brought it to the release point by now.
+	const FVector Start = Thrown->GetActorLocation();
+	const UWorld* World = GetWorld();
+	const FVector Velocity = ARThrow::LaunchToward(Start, Target, ThrowSpeed, (World ? World->GetGravityZ() : -980.0) * FlightGravityScale);
 	Held = nullptr;
 	WindupSeconds = -1.f;
 	UpdateTickEnabled();
-	Thrown->SetActorLocation(Start);
 	Thrown->Launch(Velocity, FlightGravityScale);
 	StopHoldEffects();
 	UGameplayStatics::PlaySoundAtLocation(this, LaunchSound, Start, 1.f, FMath::FRandRange(0.92f, 1.08f));

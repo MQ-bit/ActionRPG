@@ -202,6 +202,8 @@ bool AARPlayerCharacter::IsBodyBusy() const
 	return AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
 		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
 		|| ThrowComponent->IsAiming()
+		|| ThrowComponent->GetHeld()
+		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Throwing.GetTag())
 		|| IsSliding()
 		|| (HardLandingMontage && Anim && Anim->Montage_IsPlaying(HardLandingMontage));
 }
@@ -368,12 +370,13 @@ void AARPlayerCharacter::UpdateFacing()
 
 void AARPlayerCharacter::UpdateAimCamera(float DeltaSeconds)
 {
+	// The throw keeps the prop until its release frame: the view stays close through the windup and pulls back as it flies. The
+	// reticle stays as long: the throw goes where it points at the release (GetReleaseTarget).
+	const bool bAiming = ThrowComponent->IsAiming() || ThrowComponent->GetHeld();
 	if (Crosshair)
 	{
-		Crosshair->SetAiming(ThrowComponent->IsAiming());
+		Crosshair->SetAiming(bAiming);
 	}
-	// The throw keeps the prop until its release frame: the view stays close through the windup and pulls back as it flies.
-	const bool bAiming = ThrowComponent->IsAiming() || ThrowComponent->GetHeld();
 	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, bAiming ? AimArmLength : FollowArmLength,
 		DeltaSeconds, AimCameraInterpSpeed);
 	CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, bAiming ? AimSocketOffset : FollowSocketOffset,
