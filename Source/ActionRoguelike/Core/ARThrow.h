@@ -128,6 +128,17 @@ namespace ARThrow
 		return FVector(FMath::Sin(Seconds * 0.53 * Tau), FMath::Sin(Seconds * 0.41 * Tau + 1.3), FMath::Sin(Seconds * 0.67 * Tau + 2.1)) * AmplitudeCm;
 	}
 
+	/**
+	 * How well a prop suits a pull, lower is better: degrees between the view direction and the prop, plus DegreesPerMeter for each meter
+	 * between the puller and the prop. The prop nearest the screen centre wins unless it is much farther away.
+	 */
+	inline double GrabScore(const FVector& ViewLocation, const FVector& ViewDirection, const FVector& PullerLocation, const FVector& PropLocation,
+		double DegreesPerMeter)
+	{
+		const double Cos = FVector::DotProduct((PropLocation - ViewLocation).GetSafeNormal(), ViewDirection.GetSafeNormal());
+		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Cos, -1.0, 1.0))) + DegreesPerMeter * FVector::Dist(PullerLocation, PropLocation) / 100.0;
+	}
+
 	/** Up to Count points every Step seconds, starting at Start; the last one is cut to GroundZ where the path crosses it (straight chord, so slightly short of the true landing). */
 	inline void SamplePath(const FVector& Start, const FVector& Velocity, double GravityZ, int32 Count, double Step, double GroundZ, TArray<FVector>& OutPoints)
 	{

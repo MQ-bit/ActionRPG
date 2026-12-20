@@ -28,6 +28,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Throw/ARThrowable.h"
 #include "Throw/ARThrowComponent.h"
+#include "Throw/ARThrowPropData.h"
 #include "Throw/ARThrowStyle.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
@@ -83,14 +84,14 @@ bool FARThrowPullTest::RunTest(const FString& Parameters)
 	}
 
 	AARThrowable* Far = SpawnThrowTestActor<AARThrowable>(World, FVector(0.f, 5000.f, 15.f));
-	TestFalse(TEXT("out of reach: nothing pulled"), Hand->GrabNearest());
+	TestFalse(TEXT("out of reach: nothing pulled"), Hand->GrabTarget());
 	TestTrue(TEXT("the far prop stays"), Far->IsResting());
 
 	const FVector NearSpot(300.f, 0.f, 15.f);
 	AARThrowable* Near = SpawnThrowTestActor<AARThrowable>(World, NearSpot);
 	AARThrowable* Side = SpawnThrowTestActor<AARThrowable>(World, FVector(0.f, 800.f, 15.f));
-	TestTrue(TEXT("pulls one"), Hand->GrabNearest());
-	TestTrue(TEXT("the nearest"), Hand->GetHeld() == Near);
+	TestTrue(TEXT("pulls one"), Hand->GrabTarget());
+	TestTrue(TEXT("the near one in front, not the far one at the side"), Hand->GetHeld() == Near);
 	TestFalse(TEXT("a held prop is not resting"), Near->IsResting());
 
 	for (int32 Tick = 0; Tick < 20; ++Tick)
@@ -124,21 +125,21 @@ bool FARThrowPullTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("lands under where it was dropped (%.1f cm off)"), FVector::Dist2D(Landed, DroppedAt)), FVector::Dist2D(Landed, DroppedAt) <= 20.0);
 	// The engine cylinder of the default prop is 25 cm tall about its center: resting on the floor puts the center 12.5 cm up.
 	TestTrue(FString::Printf(TEXT("stands on the floor (center at %.1f cm)"), Landed.Z), FMath::IsNearlyEqual(Landed.Z, 12.5, 1.0));
-	TestTrue(TEXT("pulled again from where it fell"), Hand->GrabNearest() && Hand->GetHeld() == Near);
+	TestTrue(TEXT("pulled again from where it fell"), Hand->GrabTarget() && Hand->GetHeld() == Near);
 	Hand->DropHeld();
 	TestTrue(TEXT("still at its new resting place: put straight back"), Near->IsResting() && Near->GetActorLocation().Equals(Landed, 0.1));
 	Near->SetActorLocation(NearSpot);
 
 	// A wall between the player and the nearest prop: the next one in sight is taken.
 	SpawnBlock(World, FVector(150.f, 0.f, 150.f), FVector(0.2f, 3.f, 3.f));
-	TestTrue(TEXT("pulls one past the wall"), Hand->GrabNearest());
+	TestTrue(TEXT("pulls one past the wall"), Hand->GrabTarget());
 	TestTrue(TEXT("the one in sight, not the one behind the wall"), Hand->GetHeld() == Side);
 	// Let go inside the wall (a pull passes through things): it cannot fall, so it goes back to where it lay.
 	Side->SetActorLocation(FVector(150.f, 0.f, 150.f));
 	Hand->DropHeld();
 	TestTrue(TEXT("dropped inside a wall: back where it lay"), Side->IsResting() && Side->GetActorLocation().Equals(FVector(0.f, 800.f, 15.f), 0.1));
 	// Only touching the wall's face (x = 140), as a hold point pulled in short of it leaves it: it falls.
-	TestTrue(TEXT("pulled again"), Hand->GrabNearest() && Hand->GetHeld() == Side);
+	TestTrue(TEXT("pulled again"), Hand->GrabTarget() && Hand->GetHeld() == Side);
 	Side->SetActorLocation(FVector(135.f, 0.f, 150.f));
 	Hand->DropHeld();
 	TestFalse(TEXT("dropped touching a wall: it falls"), Side->IsResting());
@@ -161,6 +162,143 @@ bool FARThrowPullTest::RunTest(const FString& Parameters)
 	TwoHand->ReleaseOffset = FVector(300.f, 0.f, 0.f);
 	const double ReleaseX = Hand->GetReleaseLocation().X;
 	TestTrue(FString::Printf(TEXT("release point stops before the wall (x %.1f)"), ReleaseX), ReleaseX > 100.0 && ReleaseX < 140.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowViewCentreTest, "ActionRoguelike.Throw.PullPrefersViewCentreAndHighlightsIt", AR_TEST_FLAGS)
+bool FARThrowViewCentreTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	SpawnFloor(World);
+	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
+	UARThrowComponent* Hand = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
+	if (!TestNotNull(TEXT("throw component"), Hand))
+	{
+		return false;
+	}
+
+	// Facing +X: one 9 m straight ahead, one 3 m off to the side.
+	AARThrowable* Ahead = SpawnThrowTestActor<AARThrowable>(World, FVector(900.f, 0.f, 15.f));
+	AARThrowable* Side = SpawnThrowTestActor<AARThrowable>(World, FVector(0.f, 300.f, 15.f));
+	TestTrue(TEXT("the one ahead, though the other is nearer"), Hand->FindGrabTarget() == Ahead);
+	for (int32 Tick = 0; Tick < 6; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestTrue(TEXT("it is highlighted"), Ahead->IsHighlighted());
+	TestFalse(TEXT("the other is not"), Side->IsHighlighted());
+
+	TestTrue(TEXT("the pull takes it"), Hand->GrabTarget() && Hand->GetHeld() == Ahead);
+	for (int32 Tick = 0; Tick < 6; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestFalse(TEXT("held: its highlight is gone"), Ahead->IsHighlighted());
+	TestFalse(TEXT("holding: nothing else is highlighted"), Side->IsHighlighted());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowPropPiecesTest, "ActionRoguelike.Throw.PropSizesItselfAndBreaksIntoPieces", AR_TEST_FLAGS)
+bool FARThrowPropPiecesTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	SpawnFloor(World);
+	// The engine cube (100 cm, box collision) as the prop and as each of its two pieces.
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UARThrowPropData* Data = NewObject<UARThrowPropData>();
+	Data->Mesh = Cube;
+	Data->Pieces = { Cube, Cube };
+	AARThrowable* Prop = SpawnThrowTestActor<AARThrowable>(World, FVector(0.f, 0.f, 150.f));
+	if (!TestNotNull(TEXT("cube"), Cube) || !TestNotNull(TEXT("prop"), Prop))
+	{
+		return false;
+	}
+	Prop->SetProp(Data);
+	TestTrue(FString::Printf(TEXT("flight sphere as big as the mesh (%.1f cm)"), Prop->GetCollisionRadius()), FMath::IsNearlyEqual(Prop->GetCollisionRadius(), 50.f, 0.5f));
+	TestTrue(FString::Printf(TEXT("stands on the floor (centre at %.1f cm)"), Prop->GetActorLocation().Z), FMath::IsNearlyEqual(Prop->GetActorLocation().Z, 50.0, 1.0));
+
+	const auto SimulatingPieces = [World]()
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			TInlineComponentArray<UStaticMeshComponent*> Meshes(*It);
+			for (const UStaticMeshComponent* Piece : Meshes)
+			{
+				Count += Piece->IsSimulatingPhysics() ? 1 : 0;
+			}
+		}
+		return Count;
+	};
+	Prop->SetActorLocation(FVector(0.f, 0.f, 200.f));
+	Prop->Launch(FVector(300.f, 0.f, -800.f));
+	for (int32 Tick = 0; Tick < 20 && IsValid(Prop); ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	TestFalse(TEXT("breaks on the floor"), IsValid(Prop));
+	TestEqual(TEXT("into its two pieces, simulating"), SimulatingPieces(), 2);
+	for (int32 Tick = 0; Tick < 25; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	double Lowest = TNumericLimits<double>::Max();
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(*It);
+		for (const UStaticMeshComponent* Piece : Meshes)
+		{
+			Lowest = Piece->IsSimulatingPhysics() ? FMath::Min(Lowest, Piece->Bounds.GetBox().Min.Z) : Lowest;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("no piece sinks through the floor (lowest at %.1f cm)"), Lowest), Lowest > -5.0);
+	bool bTraceStopsOnPiece = false;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(*It);
+		for (const UStaticMeshComponent* Piece : Meshes)
+		{
+			FHitResult Hit;
+			const FVector Over = Piece->Bounds.Origin + FVector(0.0, 0.0, 300.0);
+			bTraceStopsOnPiece |= Piece->IsSimulatingPhysics() && World->LineTraceSingleByChannel(Hit, Over, Piece->Bounds.Origin, ECC_WorldDynamic)
+				&& Hit.GetComponent() == Piece;
+		}
+	}
+	TestFalse(TEXT("pieces take no traces or sweeps (a later throw passes them)"), bTraceStopsOnPiece);
+	for (int32 Tick = 0; Tick < 350; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	TestEqual(TEXT("the pieces are gone after their life span"), SimulatingPieces(), 0);
+
+	// A real prop mesh has its pivot at its bottom: tumbling, it must still turn about the flight sphere's centre.
+	UARThrowPropData* Crate = LoadObject<UARThrowPropData>(nullptr, TEXT("/Game/Props/Throwables/Crate/DA_ThrowProp_Crate.DA_ThrowProp_Crate"));
+	if (TestNotNull(TEXT("small crate data"), Crate))
+	{
+		AARThrowable* Flying = SpawnThrowTestActor<AARThrowable>(World, FVector(0.f, 0.f, 3000.f));
+		Flying->SetProp(Crate);
+		Flying->Launch(FVector(800.f, 0.f, 600.f));
+		double WorstCm = 0.0;
+		for (int32 Tick = 0; Tick < 30 && IsValid(Flying); ++Tick)
+		{
+			WorldWrapper.TickTestWorld(0.02f);
+			const UStaticMeshComponent* Shown = Flying->FindComponentByClass<UStaticMeshComponent>();
+			WorstCm = FMath::Max(WorstCm, FVector::Dist(Shown->Bounds.Origin, Flying->GetActorLocation()));
+		}
+		TestTrue(FString::Printf(TEXT("tumbling about its middle (mesh centre at most %.1f cm off)"), WorstCm), WorstCm < 3.0);
+	}
 	return true;
 }
 
@@ -235,7 +373,7 @@ bool FARAimCameraTest::RunTest(const FString& Parameters)
 
 	// A throw keeps the prop until its release frame: the camera stays close until the prop leaves.
 	SpawnThrowTestActor<AARThrowable>(World, FVector(200.f, 0.f, 15.f));
-	if (!TestTrue(TEXT("pulls the prop"), Hand->GrabNearest()))
+	if (!TestTrue(TEXT("pulls the prop"), Hand->GrabTarget()))
 	{
 		return false;
 	}
