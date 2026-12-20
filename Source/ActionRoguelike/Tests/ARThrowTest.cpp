@@ -160,13 +160,10 @@ bool FARThrowLaunchTowardTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("near target is in reach"), ARThrow::SolveLaunch(Start, Near, Speed, Gravity, Solved));
 	TestTrue(TEXT("in reach: the solved velocity"), ARThrow::LaunchToward(Start, Near, Speed, Gravity).Equals(Solved, 1e-6));
 
-	// Out of reach (max flat range is Speed^2 / g = 2250 cm): 45 degrees up, in the target's direction, at full speed.
+	// Out of reach (max flat range is Speed^2 / g = 2250 cm): straight at the target, at full speed, falling short below it.
 	const FVector Far(6000.0, -8000.0, 0.0);
 	const FVector Velocity = ARThrow::LaunchToward(Start, Far, Speed, Gravity);
-	TestEqual(TEXT("out of reach: full speed"), Velocity.Size(), Speed, 1e-6);
-	const double Flat = FVector(Velocity.X, Velocity.Y, 0.0).Size();
-	TestEqual(TEXT("out of reach: 45 degrees"), Velocity.Z, Flat, 1e-6);
-	TestTrue(TEXT("out of reach: toward the target"), FVector(Velocity.X, Velocity.Y, 0.0).GetSafeNormal().Equals(FVector(0.6, -0.8, 0.0), 1e-6));
+	TestTrue(TEXT("out of reach: straight at the target, full speed"), Velocity.Equals((Far - Start).GetSafeNormal() * Speed, 1e-6));
 
 	// Out of reach straight above: straight up.
 	TestTrue(TEXT("unreachable point straight above: straight up"), ARThrow::LaunchToward(Start, FVector(0.0, 0.0, 1e6), Speed, Gravity).Equals(FVector(0.0, 0.0, Speed), 1e-6));
