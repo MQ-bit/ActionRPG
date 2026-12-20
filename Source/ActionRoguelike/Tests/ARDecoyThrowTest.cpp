@@ -459,7 +459,7 @@ bool FARThrowAbilityTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowLandsWhereAimedTest, "ActionRoguelike.Throw.LandsWhereAimedOnANearlyStraightLine", AR_TEST_FLAGS)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowLandsWhereAimedTest, "ActionRoguelike.Throw.LandsWhereAimedOnAStraightLine", AR_TEST_FLAGS)
 bool FARThrowLandsWhereAimedTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper WorldWrapper;
@@ -490,7 +490,7 @@ bool FARThrowLandsWhereAimedTest::RunTest(const FString& Parameters)
 		TOptional<FVector> Start;
 		FVector Last = Prop->GetActorLocation();
 		double Above = 0.0;
-		// Short ticks: at 40 m/s a 0.02 s tick would leave the last seen position up to 80 cm short of the hit.
+		// Short ticks: at 60 m/s a 0.02 s tick would leave the last seen position up to 120 cm short of the hit.
 		for (int32 Tick = 0; Tick < 800 && IsValid(Prop); ++Tick)
 		{
 			WorldWrapper.TickTestWorld(0.005f);
@@ -505,14 +505,14 @@ bool FARThrowLandsWhereAimedTest::RunTest(const FString& Parameters)
 			}
 			if (Start)
 			{
-				// Height over the straight line from the release to the target, where the prop is now.
+				// Height off the straight line from the release to the target, where the prop is now.
 				const double Along = FMath::Clamp((Last.X - Start->X) / (Target.X - Start->X), 0.0, 1.0);
-				Above = FMath::Max(Above, Last.Z - FMath::Lerp(Start->Z, static_cast<double>(Target.Z), Along));
+				Above = FMath::Max(Above, FMath::Abs(Last.Z - FMath::Lerp(Start->Z, static_cast<double>(Target.Z), Along)));
 			}
 		}
 		TestFalse(FString::Printf(TEXT("%.0f m: it breaks"), Ahead / 100.f), IsValid(Prop));
 		TestTrue(FString::Printf(TEXT("%.0f m: lands where aimed (%.0f cm off)"), Ahead / 100.f, FVector::Dist2D(Last, Spot)), FVector::Dist2D(Last, Spot) < 60.0);
-		TestTrue(FString::Printf(TEXT("%.0f m: flies close to the aim line (at most %.0f cm above it)"), Ahead / 100.f, Above), Above < Ahead * 0.012);
+		TestTrue(FString::Printf(TEXT("%.0f m: flies on the straight line like a bullet (at most %.1f cm off it)"), Ahead / 100.f, Above), Above < 5.0);
 		for (int32 Tick = 0; Tick < 30; ++Tick)
 		{
 			WorldWrapper.TickTestWorld(0.05f);
