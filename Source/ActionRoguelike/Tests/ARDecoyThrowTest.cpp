@@ -653,6 +653,59 @@ bool FARThrowFollowsReticleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowEarlyReleaseTest, "ActionRoguelike.Throw.ReleasedMidPullDoesNotJumpToTheHand", AR_TEST_FLAGS)
+bool FARThrowEarlyReleaseTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	SpawnBlock(World, FVector(1000.f, 0.f, -50.f), FVector(30.f, 30.f, 1.f));
+	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
+	UARThrowComponent* Hand = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
+	// 8 m away: a 0.8 s pull, thrown at once, so the 0.2 s release comes long before the pull would end.
+	AARThrowable* Prop = SpawnThrowTestActor<AARThrowable>(World, FVector(800.f, 0.f, 15.f));
+	if (!TestNotNull(TEXT("player with a throw component"), Hand) || !Prop)
+	{
+		return false;
+	}
+	Player->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	Player->ARThrowAt(2000.f, 0.f, 0.f);
+	if (!TestTrue(TEXT("pulls the prop"), Hand->GetHeld() == Prop))
+	{
+		return false;
+	}
+	FVector LastHeld = Prop->GetActorLocation();
+	double BiggestStep = 0.0;
+	TOptional<double> ReleaseStep;
+	for (int32 Tick = 0; Tick < 200 && !ReleaseStep && IsValid(Prop); ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.005f);
+		const double Step = FVector::Dist(Prop->GetActorLocation(), LastHeld);
+		if (Hand->GetHeld())
+		{
+			BiggestStep = FMath::Max(BiggestStep, Step);
+			LastHeld = Prop->GetActorLocation();
+		}
+		else
+		{
+			ReleaseStep = Step;
+		}
+	}
+	if (!TestTrue(TEXT("it is thrown"), ReleaseStep.IsSet()))
+	{
+		return false;
+	}
+	// A 5 ms tick moves the launched prop 30 cm; a jump from halfway along the pull would be metres.
+	TestTrue(FString::Printf(TEXT("no jump at the release (%.0f cm from the last held spot)"), *ReleaseStep), *ReleaseStep < 80.0);
+	// The normal pull peaks near 31 cm a tick here; sped up at most twice.
+	TestTrue(FString::Printf(TEXT("the sped-up pull moves smoothly (at most %.0f cm a tick)"), BiggestStep), BiggestStep < 70.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrownBottleTest, "ActionRoguelike.Throw.BottleFollowsArcAndBreaks", AR_TEST_FLAGS)
 bool FARThrownBottleTest::RunTest(const FString& Parameters)
 {
