@@ -6,6 +6,7 @@
 #include "Tests/AutomationCommon.h"
 
 #include "AbilitySystemComponent.h"
+#include "AIController.h"
 #include "AI/ARAIAssetLibrary.h"
 #include "AI/AREnemyAIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
@@ -516,6 +517,73 @@ bool FARThrowLandsWhereAimedTest::RunTest(const FString& Parameters)
 			WorldWrapper.TickTestWorld(0.05f);
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowSideMeetsReticleTest, "ActionRoguelike.Throw.BigPropTouchesDownAtTheReticlePoint", AR_TEST_FLAGS)
+bool FARThrowSideMeetsReticleTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	SpawnBlock(World, FVector(2500.f, 0.f, -50.f), FVector(60.f, 20.f, 1.f));
+	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
+	UARThrowComponent* Hand = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
+	AAIController* Brain = World->SpawnActor<AAIController>();
+	// The 100 cm engine cube (50 cm flight sphere): aimed by its centre at a shallow angle it would touch down metres short.
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	AARThrowable* Prop = SpawnThrowTestActor<AARThrowable>(World, FVector(200.f, 0.f, 50.f));
+	if (!TestNotNull(TEXT("player with a throw component"), Hand) || !Brain || !Cube || !Prop)
+	{
+		return false;
+	}
+	// A controller gives the pawn a view point (its eyes) for the aim trace.
+	Brain->Possess(Player);
+	Player->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	UARThrowPropData* Data = NewObject<UARThrowPropData>();
+	Data->Mesh = Cube;
+	Prop->SetProp(Data);
+	if (!TestTrue(TEXT("pulls the cube"), Hand->GrabTarget()))
+	{
+		return false;
+	}
+	for (int32 Tick = 0; Tick < 20; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+
+	Brain->SetControlRotation(FRotator(-6.f, 0.f, 0.f));
+	FVector Eye;
+	FRotator View;
+	Brain->GetPlayerViewPoint(Eye, View);
+	FHitResult Under;
+	FCollisionQueryParams Params(NAME_None, false, Player);
+	Params.AddIgnoredActor(Prop);
+	if (!TestTrue(TEXT("the reticle points at the floor"), World->LineTraceSingleByChannel(Under, Eye, Eye + View.Vector() * 5000.f, ECC_Visibility, Params)))
+	{
+		return false;
+	}
+	const FVector Target = Hand->GetAimTarget();
+	TestTrue(TEXT("aims the centre one radius above the reticle point"), Target.Equals(Under.ImpactPoint + FVector(0.f, 0.f, Prop->GetCollisionRadius()), 1.0));
+
+	Player->ARThrowAt(Target.X, Target.Y, Target.Z);
+	FVector Last = Prop->GetActorLocation();
+	// Short ticks: at 40 m/s the last position seen before the hit stays within 20 cm of it.
+	for (int32 Tick = 0; Tick < 1000 && IsValid(Prop); ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.005f);
+		if (IsValid(Prop))
+		{
+			Last = Prop->GetActorLocation();
+		}
+	}
+	TestFalse(TEXT("it breaks"), IsValid(Prop));
+	const double Off = FVector::Dist2D(Last, Under.ImpactPoint);
+	TestTrue(FString::Printf(TEXT("touches down at the reticle point (%.0f cm off, %.0f m away)"), Off, FVector::Dist2D(Eye, Under.ImpactPoint) / 100.0), Off < 60.0);
 	return true;
 }
 
