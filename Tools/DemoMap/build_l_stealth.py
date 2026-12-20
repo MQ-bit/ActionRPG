@@ -16,7 +16,7 @@ MAP = "/Game/Maps/L_Stealth"
 # (the fixed scene for the AI cost measurement in Docs/perf-log). L_Stealth itself is left as it is.
 PERF = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[1] == "perf" else 0
 PERF_MAP = "/Game/Maps/Perf/L_StealthPerf_%d" % PERF
-# `py build_l_stealth.py crates`: only replaces the crates in the saved L_Stealth; every other actor is left as it is.
+# `py build_l_stealth.py crates`: only replaces the crates and gas tanks in the saved L_Stealth; every other actor is left as it is.
 CRATES_ONLY = len(sys.argv) > 1 and sys.argv[1] == "crates"
 BASE = "/Game/Maps/L_Basic"
 TAG = "StealthGen"
@@ -65,6 +65,10 @@ BOTTLES = [(1200, 150), (2700, -1320), (3400, 1420), (4200, 400)]
 # Props to pull and launch: two by the start, one beside each bottle.
 CRATES = [(300, 120), (300, -120), (1280, 150), (2780, -1320), (3480, 1420), (4280, 400)]
 PROPS = ["/Game/Props/Throwables/%s/DA_ThrowProp_%s" % (n, n) for n in ("Crate", "CrateLarge", "Barrel")]
+# Gas tanks explode and set each other off (within 3 m): three round the gate guard, two by the street patrol's path.
+GAS_TANKS = [(5550, -950), (5650, -750), (5550, -550), (3200, 280), (3400, 320)]
+GAS_TANK = "/Game/Props/Throwables/GasTank/DA_ThrowProp_GasTank"
+SPAWNED_PROPS = ("Crate_", "GasTank_")
 CRATE_DAMAGE = 60.0
 GOAL = (7500, -900, 150)
 st = {"phase": "build", "t": 0.0}
@@ -91,6 +95,12 @@ def spawn_crates(eas):
         a.set_prop(prop)
         a.set_editor_property("damage", CRATE_DAMAGE)
         tagged(a, "Crate_%d" % (i + 1))
+    tank = unreal.load_asset(GAS_TANK)
+    b = tank.get_editor_property("mesh").get_bounding_box()
+    for i, (x, y) in enumerate(GAS_TANKS):
+        a = eas.spawn_actor_from_class(unreal.ARThrowable, unreal.Vector(x, y, (b.max.z - b.min.z) / 2))
+        a.set_prop(tank)
+        tagged(a, "GasTank_%d" % (i + 1))
 
 
 def build_perf():
@@ -130,11 +140,11 @@ def build():
     eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     if CRATES_ONLY:
         les.load_level(MAP)
-        old = [a for a in eas.get_all_level_actors() if TAG in [str(t) for t in a.tags] and a.get_actor_label().startswith("Crate_")]
+        old = [a for a in eas.get_all_level_actors() if TAG in [str(t) for t in a.tags] and a.get_actor_label().startswith(SPAWNED_PROPS)]
         for a in old:
             eas.destroy_actor(a)
         spawn_crates(eas)
-        log("crates only: removed %d, spawned %d" % (len(old), len(CRATES)))
+        log("crates only: removed %d, spawned %d" % (len(old), len(CRATES) + len(GAS_TANKS)))
         return
     if unreal.EditorAssetLibrary.does_asset_exist(MAP):
         les.load_level(MAP)
