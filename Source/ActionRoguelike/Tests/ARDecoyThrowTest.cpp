@@ -6,6 +6,10 @@
 #include "Tests/AutomationCommon.h"
 
 #include "AbilitySystemComponent.h"
+#include "AI/ARAIAssetLibrary.h"
+#include "AI/AREnemyAIController.h"
+#include "BehaviorTree/BlackboardComponent.h"
+#include "BehaviorTree/BlackboardData.h"
 #include "Animation/AnimMontage.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/StaticMeshComponent.h"
@@ -369,6 +373,7 @@ bool FARThrowDamageTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	UWorld* World = WorldWrapper.GetTestWorld();
+	World->CreateAISystem();
 	SpawnFloor(World);
 	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
 	AAREnemyCharacter* Enemy = SpawnThrowTestActor<AAREnemyCharacter>(World, FVector(400.f, 0.f, 96.f));
@@ -377,6 +382,20 @@ bool FARThrowDamageTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	AAREnemyAIController* EnemyAI = Cast<AAREnemyAIController>(Enemy->GetController());
+	UBlackboardData* BlackboardData = NewObject<UBlackboardData>(GetTransientPackage());
+	UARAIAssetLibrary::SetupEnemyBlackboard(BlackboardData);
+	UBlackboardComponent* Blackboard = nullptr;
+	if (!TestNotNull(TEXT("enemy AI"), EnemyAI) || !TestTrue(TEXT("blackboard in use"), EnemyAI->UseBlackboard(BlackboardData, Blackboard)))
+	{
+		return false;
+	}
+	// Grounded before the hit, so the push is measured from rest.
+	for (int32 Tick = 0; Tick < 10; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	const FVector EnemyStart = Enemy->GetActorLocation();
 	const auto Health = [](const AARCharacterBase* Character) { return Character->GetAttributeSet()->GetHealth(); };
 	const auto FlyUntilGone = [&WorldWrapper](const AARThrowable* Prop)
 	{
@@ -401,12 +420,30 @@ bool FARThrowDamageTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("then back to full speed"), UGameplayStatics::GetGlobalTimeDilation(World), 1.f);
 
+	TestTrue(TEXT("the hit staggers the enemy"), Enemy->IsStunned());
+	for (int32 Tick = 0; Tick < 25; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	const FVector Pushed = Enemy->GetActorLocation() - EnemyStart;
+	TestTrue(FString::Printf(TEXT("pushed along the flight (%.0f cm forward, %.0f cm sideways)"), Pushed.X, Pushed.Y), Pushed.X > 30.f && Pushed.X < 250.f && FMath::Abs(Pushed.Y) < 5.f);
+	TestTrue(TEXT("still staggered at 0.6 s"), Enemy->IsStunned());
+	const FVector HitFrom = Blackboard->GetValueAsVector(ARBlackboard::LastKnownLocation);
+	TestTrue(FString::Printf(TEXT("the hit enemy searches where the throw came from (%s)"), *HitFrom.ToCompactString()),
+		Blackboard->IsVectorValueSet(ARBlackboard::LastKnownLocation) && FVector::Dist2D(HitFrom, Player->GetActorLocation()) < 1.f);
+	for (int32 Tick = 0; Tick < 30; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	TestFalse(TEXT("the stagger ends after a second"), Enemy->IsStunned());
+
 	// One enemy's prop does not hurt another enemy.
 	AARThrowable* Friendly = SpawnThrowTestActor<AARThrowable>(World, FVector(400.f, 150.f, 96.f));
 	Friendly->Grab(Enemy);
 	Friendly->Launch(FVector(0.f, 1500.f, 0.f));
 	TestTrue(TEXT("breaks on the second enemy"), FlyUntilGone(Friendly));
 	TestEqual(TEXT("no damage inside a team"), Health(Other), 100.f);
+	TestFalse(TEXT("nor a stagger"), Other->IsStunned());
 	TestEqual(TEXT("no slow-down without an enemy hit"), UGameplayStatics::GetGlobalTimeDilation(World), 1.f);
 	return true;
 }
