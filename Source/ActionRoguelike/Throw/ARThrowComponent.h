@@ -8,9 +8,11 @@
 
 class AARThrowable;
 class UAnimMontage;
+class UAudioComponent;
 class UARThrowStyle;
 class UCameraShakeBase;
 class UInstancedStaticMeshComponent;
+class USoundBase;
 class UStaticMesh;
 
 /**
@@ -87,6 +89,7 @@ protected:
 	UAnimMontage* GetHoldMontage(bool bStart) const;
 	void UpdateStandingHold();
 	void OnHoldStartBlendingOut(UAnimMontage* Montage, bool bInterrupted);
+	void StopHoldSound();
 
 	/** How far (cm) from the owner a throwable can be pulled. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
@@ -131,6 +134,19 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel")
 	TSubclassOf<UCameraShakeBase> ReleaseShake;
 
+	/** Played where a pull starts, looped on the prop while it is held (at HoldLoopVolume, faded in and out), and where it is launched. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Sound")
+	TObjectPtr<USoundBase> PullSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Sound")
+	TObjectPtr<USoundBase> HoldLoopSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Sound", meta = (ClampMin = "0"))
+	float HoldLoopVolume = 0.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Sound")
+	TObjectPtr<USoundBase> LaunchSound;
+
 	/** Launch speed (cm/s). The arc to a target is the lower one at this speed; farther targets get a 45-degree throw. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "1"))
 	float ThrowSpeed = 1500.f;
@@ -166,6 +182,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AARThrowable> Held;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> HoldAudio;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UARThrowStyle> Style;
