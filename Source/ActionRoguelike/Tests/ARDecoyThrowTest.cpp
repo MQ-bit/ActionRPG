@@ -458,6 +458,67 @@ bool FARThrowAbilityTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowLandsWhereAimedTest, "ActionRoguelike.Throw.LandsWhereAimedOnANearlyStraightLine", AR_TEST_FLAGS)
+bool FARThrowLandsWhereAimedTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	// 60 m long: the far target is beyond what the old 1500 cm/s reached (22.5 m).
+	SpawnBlock(World, FVector(2500.f, 0.f, -50.f), FVector(60.f, 20.f, 1.f));
+	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
+	UARThrowComponent* Hand = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
+	if (!TestNotNull(TEXT("player with a throw component"), Hand))
+	{
+		return false;
+	}
+	Player->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	// Where the crosshair points (GetAimTarget): on the floor 10, 20 and 40 m ahead.
+	for (const float Ahead : {1000.f, 2000.f, 4000.f})
+	{
+		Player->SetActorLocation(FVector(0.f, 0.f, 96.f));
+		Player->SetActorRotation(FRotator::ZeroRotator);
+		AARThrowable* Prop = SpawnThrowTestActor<AARThrowable>(World, FVector(200.f, 0.f, 15.f));
+		const FVector Target(Ahead, 0.f, 0.f);
+		Player->ARThrowAt(Target.X, Target.Y, Target.Z);
+		TOptional<FVector> Start;
+		FVector Last = Prop->GetActorLocation();
+		double Above = 0.0;
+		// Short ticks: at 40 m/s a 0.02 s tick would leave the last seen position up to 80 cm short of the hit.
+		for (int32 Tick = 0; Tick < 800 && IsValid(Prop); ++Tick)
+		{
+			WorldWrapper.TickTestWorld(0.005f);
+			if (!IsValid(Prop))
+			{
+				break;
+			}
+			Last = Prop->GetActorLocation();
+			if (!Start && !Hand->GetHeld())
+			{
+				Start = Last;
+			}
+			if (Start)
+			{
+				// Height over the straight line from the release to the target, where the prop is now.
+				const double Along = FMath::Clamp((Last.X - Start->X) / (Target.X - Start->X), 0.0, 1.0);
+				Above = FMath::Max(Above, Last.Z - FMath::Lerp(Start->Z, static_cast<double>(Target.Z), Along));
+			}
+		}
+		TestFalse(FString::Printf(TEXT("%.0f m: it breaks"), Ahead / 100.f), IsValid(Prop));
+		TestTrue(FString::Printf(TEXT("%.0f m: lands where aimed (%.0f cm off)"), Ahead / 100.f, FVector::Dist2D(Last, Target)), FVector::Dist2D(Last, Target) < 60.0);
+		TestTrue(FString::Printf(TEXT("%.0f m: flies close to the aim line (at most %.0f cm above it)"), Ahead / 100.f, Above), Above < Ahead * 0.035);
+		for (int32 Tick = 0; Tick < 30; ++Tick)
+		{
+			WorldWrapper.TickTestWorld(0.05f);
+		}
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrownBottleTest, "ActionRoguelike.Throw.BottleFollowsArcAndBreaks", AR_TEST_FLAGS)
 bool FARThrownBottleTest::RunTest(const FString& Parameters)
 {
