@@ -50,6 +50,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StrideWarping", meta = (ClampMin = 1))
 	float MaxStrideScale = 1.5f;
 
+	/**
+	 * Foot lock release distance while a pivot clip plays. The stride scale moves the animated foot under a planted one, and at the anim
+	 * blueprint's 20 cm the lock lets go mid-turn and the foot slides along the ground.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "FootPlacement", meta = (ClampMin = 0, Units = "cm"))
+	float PivotUnplantRadius = 50.f;
+
 	/** Blend into the landing pick. The plugin's 0.2 s lets the legs scissor when the land clip leads with the other foot. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BlendStack", meta = (ClampMin = 0, Units = "s"))
 	float LandingBlendTime = 0.35f;

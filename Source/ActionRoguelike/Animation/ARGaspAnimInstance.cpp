@@ -62,4 +62,7 @@ void UARGaspAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 	const bool bInAir = MovementMode == MovementModeTags::InAir;
 	PlantSettings_Default.LockType = bInAir ? EFootPlacementLockType::Unlocked : Authored->PlantSettings_Default.LockType;
 	PlantSettings_Stops.LockType = bInAir ? EFootPlacementLockType::Unlocked : Authored->PlantSettings_Stops.LockType;
+
+	const bool bPivotClip = BlendStack.DatabaseTags.Contains(AnimNames.PivotsTag);
+	PlantSettings_Default.UnplantRadius = bPivotClip ? PivotUnplantRadius : Authored->PlantSettings_Default.UnplantRadius;
 }
