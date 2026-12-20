@@ -12,6 +12,8 @@ class UAudioComponent;
 class UARThrowStyle;
 class UCameraShakeBase;
 class UInstancedStaticMeshComponent;
+class UNiagaraComponent;
+class UNiagaraSystem;
 class USoundBase;
 class UStaticMesh;
 
@@ -89,7 +91,7 @@ protected:
 	UAnimMontage* GetHoldMontage(bool bStart) const;
 	void UpdateStandingHold();
 	void OnHoldStartBlendingOut(UAnimMontage* Montage, bool bInterrupted);
-	void StopHoldSound();
+	void StopHoldEffects();
 
 	/** How far (cm) from the owner a throwable can be pulled. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
@@ -147,6 +149,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw|Sound")
 	TObjectPtr<USoundBase> LaunchSound;
 
+	/** Effect attached to a held prop until it is thrown or dropped. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel")
+	TObjectPtr<UNiagaraSystem> HoldEffect;
+
 	/** Launch speed (cm/s). The arc to a target is the lower one at this speed; farther targets get a 45-degree throw. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "1"))
 	float ThrowSpeed = 1500.f;
@@ -185,6 +191,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> HoldAudio;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> HoldFx;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UARThrowStyle> Style;

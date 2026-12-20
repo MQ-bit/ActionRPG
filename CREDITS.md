@@ -14,3 +14,15 @@
 | `S_Throw_Break` | `impactPlate_heavy_000.ogg` | Impact Sounds 1.0 (https://kenney.nl/assets/impact-sounds) |
 | `S_Throw_HitEnemy` | `impactPunch_heavy_000.ogg` | Impact Sounds 1.0 |
 | `S_Throw_Drop` | `impactGeneric_light_000.ogg` | Impact Sounds 1.0 |
+
+## 이펙트 텍스처 (`Content/VFX/Throw/Textures`)
+
+Kenney Particle Pack(https://kenney.nl/assets/particle-pack)의 CC0 자산입니다. "PNG (Transparent)" 폴더의 512x512 이미지를 그대로 가져왔습니다.
+
+| 자산 | 원본 파일 |
+|---|---|
+| `T_Throw_Dust` | `smoke_02.png` |
+| `T_Throw_Debris` | `dirt_01.png` |
+| `T_Throw_Aura` | `twirl_02.png` |
+
+Niagara 시스템(`NS_Throw_Impact`, `NS_Throw_HoldAura`)은 엔진 기본 템플릿(DefaultSystem, OmnidirectionalBurst, Fountain)에서 만들었습니다.

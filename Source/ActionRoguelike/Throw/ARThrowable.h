@@ -7,6 +7,7 @@
 #include "ARThrowable.generated.h"
 
 class UCameraShakeBase;
+class UNiagaraSystem;
 class USoundBase;
 class UProjectileMovementComponent;
 class USphereComponent;
@@ -124,6 +125,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Sound")
 	TObjectPtr<USoundBase> DropSound;
+
+	/** Spawned where it breaks. */
+	UPROPERTY(EditAnywhere, Category = "Feel")
+	TObjectPtr<UNiagaraSystem> ImpactEffect;
 
 private:
 	enum class EState : uint8 { Resting, Held, Flying, Falling, Broken };
