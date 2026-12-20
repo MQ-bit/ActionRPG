@@ -185,6 +185,40 @@ bool FARThrowKeepsStandingPoseTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowPullPointTest, "ActionRoguelike.Throw.PullPoint", AR_TEST_FLAGS)
+bool FARThrowPullPointTest::RunTest(const FString& Parameters)
+{
+	const FVector From(1000.0, 0.0, 10.0);
+	const FVector To(60.0, 0.0, 150.0);
+	TestTrue(TEXT("starts where the prop lay"), ARThrow::PullPoint(From, To, 0.0, 40.0, 8.0).Equals(From, 1e-6));
+	TestTrue(TEXT("lifted straight up first"), ARThrow::PullPoint(From, To, ARThrow::PullLiftShare, 40.0, 8.0).Equals(From + FVector(0.0, 0.0, 40.0), 1e-6));
+	TestTrue(TEXT("ends at the hand"), ARThrow::PullPoint(From, To, 1.0, 40.0, 8.0).Equals(To, 1e-6));
+	// The overshoot peaks at 64% of the flight part.
+	const double Peak = ARThrow::PullLiftShare + 0.636 * (1.0 - ARThrow::PullLiftShare);
+	const FVector Past = ARThrow::PullPoint(From, To, Peak, 40.0, 8.0);
+	TestTrue(FString::Printf(TEXT("passes the hand by about the overshoot (%.2f cm)"), FVector::Dist(Past, To)), FMath::IsNearlyEqual(FVector::Dist(Past, To), 8.0, 0.1));
+	TestTrue(TEXT("past it, towards the body"), Past.X < To.X);
+	TestTrue(TEXT("same overshoot for a short pull"), FMath::IsNearlyEqual(FVector::Dist(ARThrow::PullPoint(FVector(150.0, 0.0, 10.0), To, Peak, 40.0, 8.0), To), 8.0, 0.1));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowWindupPullTest, "ActionRoguelike.Throw.WindupPull", AR_TEST_FLAGS)
+bool FARThrowWindupPullTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("starts at the hold"), ARThrow::WindupPull(0.0), 0.0);
+	TestEqual(TEXT("fully back"), ARThrow::WindupPull(ARThrow::WindupBackShare), 1.0);
+	TestEqual(TEXT("at the release point at the release"), ARThrow::WindupPull(1.0), 0.0);
+	TestTrue(TEXT("forward speed grows towards the release"), ARThrow::WindupPull(0.95) - ARThrow::WindupPull(1.0) > ARThrow::WindupPull(0.6) - ARThrow::WindupPull(0.65));
+	double MaxDrift = 0.0;
+	for (int32 Step = 0; Step < 400; ++Step)
+	{
+		const FVector Drift = ARThrow::HoverDrift(Step * 0.05, 1.5);
+		MaxDrift = FMath::Max(MaxDrift, Drift.GetAbsMax());
+	}
+	TestTrue(FString::Printf(TEXT("hover drift stays within its amplitude (%.2f)"), MaxDrift), MaxDrift <= 1.5 + 1e-9 && MaxDrift > 1.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowStyleUpperBodyForTest, "ActionRoguelike.Throw.StyleUpperBodyFor", AR_TEST_FLAGS)
 bool FARThrowStyleUpperBodyForTest::RunTest(const FString& Parameters)
 {

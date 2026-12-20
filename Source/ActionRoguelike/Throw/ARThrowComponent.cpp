@@ -100,8 +100,58 @@ bool UARThrowComponent::GrabNearest()
 		return false;
 	}
 	Held = Best;
+	PullFrom = Best->GetActorLocation();
+	PullSeconds = 0.f;
+	PullDuration = FMath::Clamp(FMath::Sqrt(static_cast<float>(BestDistSq)) / PullSpeed, MinPullSeconds, MaxPullSeconds);
+	HoverSeconds = 0.f;
+	HeldSeconds = 0.f;
+	HeldRestRotation = Best->GetActorRotation();
+	WindupSeconds = -1.f;
 	UpdateTickEnabled();
 	return true;
+}
+
+void UARThrowComponent::BeginWindup(float SecondsToRelease)
+{
+	if (Held && SecondsToRelease > 0.f)
+	{
+		WindupFrom = Held->GetActorLocation();
+		WindupSeconds = 0.f;
+		WindupDuration = SecondsToRelease;
+	}
+}
+
+void UARThrowComponent::UpdateHeld(float DeltaTime)
+{
+	const FVector Hover = GetHoverLocation();
+	HeldSeconds += DeltaTime;
+	// A throw begun mid-pull lets the pull finish its path; the release then takes the prop from wherever it is.
+	if (PullSeconds < PullDuration)
+	{
+		PullSeconds += DeltaTime;
+		Held->SetActorLocation(ARThrow::PullPoint(PullFrom, Hover, PullSeconds / PullDuration, PullLiftCm, PullOvershootCm));
+	}
+	else if (WindupSeconds >= 0.f)
+	{
+		WindupSeconds += DeltaTime;
+		const double T = WindupSeconds / WindupDuration;
+		const AActor* Owner = GetOwner();
+		const FVector Back = Owner ? -Owner->GetActorForwardVector() * (WindupPullCm * ARThrow::WindupPull(T)) : FVector::ZeroVector;
+		// From wherever the hover left it, caught up by the time it is fully back.
+		const double Catch = FMath::SmoothStep(0.0, 1.0, FMath::Min(T / ARThrow::WindupBackShare, 1.0));
+		Held->SetActorLocation(FMath::Lerp(WindupFrom, Hover + Back, Catch));
+	}
+	else
+	{
+		HoverSeconds += DeltaTime;
+		// The drift fades in, so the prop does not jump off the point the pull left it on.
+		const double FadeIn = FMath::Min(HoverSeconds / 0.5, 1.0);
+		const FVector Target = Hover + ARThrow::HoverDrift(HoverSeconds, HoverDriftCm) * FadeIn;
+		Held->SetActorLocation(FMath::VInterpTo(Held->GetActorLocation(), Target, DeltaTime, PullInterpSpeed));
+	}
+	const double Tau = 2.0 * UE_DOUBLE_PI;
+	Held->SetActorRotation(HeldRestRotation + FRotator(HoverTiltDegrees * FMath::Sin(HeldSeconds * 0.37 * Tau),
+		HoverSpinDegreesPerSecond * HeldSeconds, HoverTiltDegrees * FMath::Sin(HeldSeconds * 0.29 * Tau + 0.8)));
 }
 
 void UARThrowComponent::DropHeld()
@@ -302,6 +352,7 @@ AARThrowable* UARThrowComponent::Throw(const FVector& Target)
 	const FVector Start = GetReleaseLocation();
 	const FVector Velocity = GetLaunchVelocity(Target);
 	Held = nullptr;
+	WindupSeconds = -1.f;
 	UpdateTickEnabled();
 	Thrown->SetActorLocation(Start);
 	Thrown->Launch(Velocity);
@@ -313,7 +364,7 @@ void UARThrowComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	if (Held)
 	{
-		Held->SetActorLocation(FMath::VInterpTo(Held->GetActorLocation(), GetHoverLocation(), DeltaTime, PullInterpSpeed));
+		UpdateHeld(DeltaTime);
 	}
 	if (bAiming)
 	{

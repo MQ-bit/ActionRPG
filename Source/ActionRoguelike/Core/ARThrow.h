@@ -78,6 +78,56 @@ namespace ARThrow
 		return bStandingStill && FMath::Abs(FMath::FindDeltaAngleDegrees(StartYaw, Yaw)) <= ToleranceDegrees;
 	}
 
+	/** Share of a pull spent lifting the prop straight up before it flies to the hand. */
+	constexpr double PullLiftShare = 0.35;
+
+	/**
+	 * Where a pulled prop is at Alpha (0..1) of the pull: it rises LiftCm with an ease-out, then arcs to To, passes it by up to
+	 * OvershootCm and settles back on it (a heavy thing caught by force).
+	 */
+	inline FVector PullPoint(const FVector& From, const FVector& To, double Alpha, double LiftCm, double OvershootCm)
+	{
+		const double A = FMath::Clamp(Alpha, 0.0, 1.0);
+		const FVector Lifted = From + FVector(0.0, 0.0, LiftCm);
+		if (A <= PullLiftShare)
+		{
+			const double U = A / PullLiftShare;
+			return From + FVector(0.0, 0.0, LiftCm * (1.0 - (1.0 - U) * (1.0 - U)));
+		}
+		const double U = (A - PullLiftShare) / (1.0 - PullLiftShare);
+		// "Back" ease, s = 1.2: it peaks PeakOvershoot past 1 at U = 0.64 and comes back to 1.
+		constexpr double S = 1.2;
+		constexpr double PeakOvershoot = 0.0530;
+		const double V = U - 1.0;
+		const double Eased = 1.0 + (S + 1.0) * V * V * V + S * V * V;
+		const FVector Control = (Lifted + To) * 0.5 + FVector(0.0, 0.0, 0.25 * FVector::Dist(Lifted, To));
+		auto Bezier = [&](double T) { return Lifted * ((1.0 - T) * (1.0 - T)) + Control * (2.0 * T * (1.0 - T)) + To * (T * T); };
+		// Past the end it goes on along the arrival direction, a fixed distance whatever the pull's length.
+		return Eased <= 1.0 ? Bezier(Eased) : To + (To - Control).GetSafeNormal() * (OvershootCm * (Eased - 1.0) / PeakOvershoot);
+	}
+
+	/** Share of the time to the release spent drawing the prop back towards the body; the rest throws it forward to the release point. */
+	constexpr double WindupBackShare = 0.55;
+
+	/** How far back (0..1 of the pull-back) the prop is at T (0..1 of the time to the release): eased back, then accelerating forward to 0. */
+	inline double WindupPull(double T)
+	{
+		const double A = FMath::Clamp(T, 0.0, 1.0);
+		if (A <= WindupBackShare)
+		{
+			return FMath::SmoothStep(0.0, 1.0, A / WindupBackShare);
+		}
+		const double U = (A - WindupBackShare) / (1.0 - WindupBackShare);
+		return 1.0 - U * U;
+	}
+
+	/** Slow drift (cm) of a held prop around its hold point at Seconds into the hold; each axis stays within AmplitudeCm. */
+	inline FVector HoverDrift(double Seconds, double AmplitudeCm)
+	{
+		const double Tau = 2.0 * UE_DOUBLE_PI;
+		return FVector(FMath::Sin(Seconds * 0.53 * Tau), FMath::Sin(Seconds * 0.41 * Tau + 1.3), FMath::Sin(Seconds * 0.67 * Tau + 2.1)) * AmplitudeCm;
+	}
+
 	/** Up to Count points every Step seconds, starting at Start; the last one is cut to GroundZ where the path crosses it (straight chord, so slightly short of the true landing). */
 	inline void SamplePath(const FVector& Start, const FVector& Velocity, double GravityZ, int32 Count, double Step, double GroundZ, TArray<FVector>& OutPoints)
 	{

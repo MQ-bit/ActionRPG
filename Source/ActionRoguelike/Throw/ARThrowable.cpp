@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Core/ARNoise.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "GAS/ARGameplayTags.h"
@@ -15,6 +16,13 @@
 #include "GenericTeamAgentInterface.h"
 #include "Perception/AISense_Hearing.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	/** A held prop this close to where it lay has barely left it: a drop puts it back instead of letting it fall. */
+	constexpr float StillAtRestCm = 10.f;
+	constexpr float MaxFallSeconds = 3.f;
+}
 
 AARThrowable::AARThrowable()
 {
@@ -40,9 +48,41 @@ AARThrowable::AARThrowable()
 	Movement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("Movement"));
 	Movement->UpdatedComponent = Collision;
 	Movement->InitialSpeed = 0.f;
-	Movement->bRotationFollowsVelocity = true;
+	// The mesh tumbles instead (Tick).
+	Movement->bRotationFollowsVelocity = false;
 	Movement->bShouldBounce = false;
+	Movement->Bounciness = 0.25f;
+	Movement->Friction = 0.6f;
 	Movement->bAutoActivate = false;
+	Movement->OnProjectileStop.AddDynamic(this, &AARThrowable::OnFallStopped);
+
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+}
+
+void AARThrowable::BeginPlay()
+{
+	Super::BeginPlay();
+	MeshRestRotation = Mesh->GetRelativeRotation().Quaternion();
+	FlightRadius = Collision->GetUnscaledSphereRadius();
+}
+
+void AARThrowable::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (State == EState::Flying)
+	{
+		const FVector Axis = FVector::CrossProduct(Movement->Velocity.GetSafeNormal(), FVector::UpVector).GetSafeNormal();
+		if (!Axis.IsNearlyZero())
+		{
+			Mesh->AddWorldRotation(FQuat(Axis, FMath::DegreesToRadians(TumbleDegreesPerSecond * DeltaSeconds)));
+		}
+	}
+	else if (State == EState::Falling && (FallSeconds += DeltaSeconds) > MaxFallSeconds)
+	{
+		// A prop that keeps rolling (a slope) rests where it is.
+		Settle();
+	}
 }
 
 bool AARThrowable::Grab(APawn* Holder)
@@ -59,12 +99,82 @@ bool AARThrowable::Grab(APawn* Holder)
 
 void AARThrowable::Drop()
 {
-	if (State == EState::Held)
+	if (State != EState::Held)
+	{
+		return;
+	}
+	APawn* Holder = GetInstigator();
+	auto IsStuckAt = [this, Holder](float Radius)
+	{
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(ARThrowableDrop), false, this);
+		Params.AddIgnoredActor(Holder);
+		return GetWorld() && GetWorld()->OverlapBlockingTestByChannel(GetActorLocation(), FQuat::Identity, ECC_WorldDynamic,
+			FCollisionShape::MakeSphere(Radius), Params);
+	};
+	// Falling on a sphere as tall as the prop keeps it from sinking into the floor; one that only fits small falls small.
+	const float TallRadius = Mesh->Bounds.BoxExtent.Z;
+	const bool bFitsTall = !IsStuckAt(TallRadius);
+	// Released inside a wall or table (a pull passes through them), it could not fall: it goes back to where it lay.
+	// Half the radius: a hold point pulled in short of a wall leaves the prop touching it, which is no reason to put it back.
+	if (FVector::Dist(GetActorLocation(), RestTransform.GetLocation()) < StillAtRestCm || (!bFitsTall && IsStuckAt(FlightRadius * 0.5f)))
 	{
 		SetActorTransform(RestTransform);
 		SetInstigator(nullptr);
 		State = EState::Resting;
+		return;
 	}
+	if (bFitsTall)
+	{
+		Collision->SetSphereRadius(TallRadius / Collision->GetShapeScale(), false);
+	}
+	State = EState::Falling;
+	FallSeconds = 0.f;
+	bFallHeard = false;
+	Collision->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
+	if (Holder)
+	{
+		Collision->IgnoreActorWhenMoving(Holder, true);
+	}
+	Movement->bShouldBounce = true;
+	// A projectile at rest may not start simulating: a slight push down.
+	Movement->Velocity = FVector(0.0, 0.0, -50.0);
+	Movement->Activate(true);
+	SetActorTickEnabled(true);
+}
+
+void AARThrowable::OnFallStopped(const FHitResult& /*Hit*/)
+{
+	if (State == EState::Falling)
+	{
+		Settle();
+	}
+}
+
+void AARThrowable::Settle()
+{
+	Movement->StopMovementImmediately();
+	Movement->Deactivate();
+	Movement->bShouldBounce = false;
+	Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Collision->SetSphereRadius(FlightRadius, false);
+	Collision->ClearMoveIgnoreComponents();
+	Collision->ClearMoveIgnoreActors();
+	SetActorRotation(RestTransform.GetRotation());
+	Mesh->SetRelativeRotation(MeshRestRotation);
+	// Stood on the floor under it by its mesh's lowest point, so a prop of any mesh neither floats nor sinks.
+	FHitResult Floor;
+	const FVector At = GetActorLocation();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ARThrowableSettle), false, this);
+	// Static and dynamic objects only: a prop must not come to rest on a character who then walks away.
+	const FCollisionObjectQueryParams Ground(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic));
+	if (GetWorld() && GetWorld()->LineTraceSingleByObjectType(Floor, At, At - FVector(0.0, 0.0, 200.0), Ground, Params))
+	{
+		AddActorWorldOffset(FVector(0.0, 0.0, Floor.ImpactPoint.Z - Mesh->Bounds.GetBox().Min.Z));
+	}
+	RestTransform = GetActorTransform();
+	SetInstigator(nullptr);
+	SetActorTickEnabled(false);
+	State = EState::Resting;
 }
 
 float AARThrowable::GetCollisionRadius() const
@@ -82,12 +192,19 @@ void AARThrowable::Launch(const FVector& Velocity)
 	}
 	Movement->Velocity = Velocity;
 	Movement->Activate();
+	SetActorTickEnabled(true);
 	// A prop that never lands (thrown off the map) still goes away.
 	SetLifeSpan(10.f);
 }
 
 void AARThrowable::OnHit(UPrimitiveComponent* /*HitComponent*/, AActor* OtherActor, UPrimitiveComponent* /*OtherComp*/, FVector /*NormalImpulse*/, const FHitResult& Hit)
 {
+	if (State == EState::Falling && !bFallHeard)
+	{
+		bFallHeard = true;
+		UAISense_Hearing::ReportNoiseEvent(this, Hit.ImpactPoint, ARNoise::LoudnessForRadius(DropNoiseRadius), GetInstigator());
+		return;
+	}
 	if (State != EState::Flying)
 	{
 		return;
