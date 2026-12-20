@@ -440,7 +440,14 @@ FVector UARThrowComponent::GetAimTarget() const
 
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ARThrowAim), false, GetOwner());
-	return World->LineTraceSingleByChannel(Hit, ViewLocation, End, ECC_Visibility, Params) ? Hit.ImpactPoint : End;
+	Params.AddIgnoredActor(Held);
+	if (!World->LineTraceSingleByChannel(Hit, ViewLocation, End, ECC_Visibility, Params))
+	{
+		return End;
+	}
+	// The prop's flight sphere touches a surface while its centre is still one radius off it: aim the centre there, so the side
+	// of the prop, not a point short of it, meets the spot under the reticle.
+	return Hit.ImpactPoint + Hit.ImpactNormal * (Held ? Held->GetCollisionRadius() : 0.f);
 }
 
 AARThrowable* UARThrowComponent::Throw(const FVector& Target)

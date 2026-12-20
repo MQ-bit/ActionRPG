@@ -55,7 +55,10 @@ public:
 	/** False while (or after) an aim is on the upper-body hold (it moved or turned): a throw then must not snap the legs back to the stance. */
 	bool ThrowMayStand() const { return bAiming ? bStandingHold : bLastAimStanding; }
 
-	/** Point under the camera's center (a trace of AimTraceDistance), or the trace end when it hits nothing. */
+	/**
+	 * Where the held prop's centre should fly so its side meets the point under the camera's center: that point lifted off the
+	 * surface by the prop's flight radius (a trace of AimTraceDistance), or the trace end when it hits nothing.
+	 */
 	FVector GetAimTarget() const;
 
 	/** Where a prop leaves the owner: the style's ReleaseOffset in the owner's frame, pulled back short of anything in between. */
