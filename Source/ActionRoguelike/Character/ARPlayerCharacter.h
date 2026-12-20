@@ -17,6 +17,7 @@ class UStaticMeshComponent;
 class UARGaspTraversalComponent;
 class UARParkourIKComponent;
 class UARLockOnComponent;
+class UARCrosshairWidget;
 class UARHealthBarWidget;
 class UARThrowComponent;
 class UARGA_Throw;
@@ -466,6 +467,9 @@ protected:
 	/** Player HUD health bar, shown for the local player. Optional. Set in the character's data-only Blueprint. */
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UARHealthBarWidget> HealthBarWidgetClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UARCrosshairWidget> Crosshair;
 
 private:
 	EARSlidePhase GetSlidePhase() const;
