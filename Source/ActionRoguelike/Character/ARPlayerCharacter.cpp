@@ -350,7 +350,9 @@ void AARPlayerCharacter::UpdateFacing()
 		return;
 	}
 	// Set from the state every tick: lock-on and aiming overlap, so saved-and-restored flags would go stale.
-	const bool bAiming = ThrowComponent->IsAiming();
+	// Through the throw too: orienting to movement right after the release spins a backpedalling body to face the camera.
+	const bool bAiming = ThrowComponent->IsAiming() || ThrowComponent->GetHeld()
+		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Throwing.GetTag());
 	const bool bFaceCamera = LockOn->IsLockedOn() || bAiming;
 	if (UsesGaspLocomotion())
 	{
