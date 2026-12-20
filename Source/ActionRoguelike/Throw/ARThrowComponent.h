@@ -72,8 +72,15 @@ public:
 	void SetStyle(const UARThrowStyle* NewStyle) { Style = NewStyle; }
 	FVector GetLaunchVelocity(const FVector& Target) const;
 
-	void SetPendingTarget(const FVector& Target) { PendingTarget = Target; }
+	/** bFollowsReticle: a throw released from an aim, which goes where the reticle points when the prop leaves (GetReleaseTarget). */
+	void SetPendingTarget(const FVector& Target, bool bFollowsReticle = false)
+	{
+		PendingTarget = Target;
+		bPendingFollowsReticle = bFollowsReticle;
+	}
 	const FVector& GetPendingTarget() const { return PendingTarget; }
+	/** Where the throw goes as the prop leaves: the reticle's point now for an aimed throw (the view may turn during the windup), else the pending target. */
+	FVector GetReleaseTarget() const { return bPendingFollowsReticle ? GetAimTarget() : PendingTarget; }
 
 	/** On the ground, not crouched, no move input and slower than MaxSpeed (cm/s). */
 	static bool IsStandingStill(const AActor* Owner, float MaxSpeed);
@@ -177,11 +184,15 @@ protected:
 	TObjectPtr<UNiagaraSystem> HoldEffect;
 
 	/**
-	 * Launch speed (cm/s). The arc to a target is the lower one at this speed; farther targets are thrown straight at. Fast enough
-	 * (range about 160 m) that the arc to anything within AimTraceDistance stays close to the crosshair's line.
+	 * Launch speed (cm/s). The arc to a target is the lower one at this speed; farther targets are thrown straight at. With
+	 * FlightGravityScale, the arc to anything within AimTraceDistance stays close to the crosshair's line.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "1"))
 	float ThrowSpeed = 4000.f;
+
+	/** World gravity's share on a thrown prop in flight: low, so a throw flies nearly straight at the reticle like a power, not a lob. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0.05", ClampMax = "1"))
+	float FlightGravityScale = 0.25f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
 	float AimTraceDistance = 5000.f;
@@ -235,6 +246,7 @@ protected:
 	bool bLastAimStanding = true;
 	double StandingHoldYaw = 0.0;
 	FVector PendingTarget = FVector::ZeroVector;
+	bool bPendingFollowsReticle = false;
 
 	/** The held prop's motion: pull progress, time since the pull ended, time since the grab (spin) and the throw's wind-up (-1: none). */
 	FVector PullFrom = FVector::ZeroVector;

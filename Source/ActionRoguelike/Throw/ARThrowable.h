@@ -40,7 +40,8 @@ public:
 	 */
 	void Drop();
 
-	void Launch(const FVector& Velocity);
+	/** Flies from here at Velocity under GravityScale times world gravity until it hits something. */
+	void Launch(const FVector& Velocity, float GravityScale = 1.f);
 
 	/** Radius (cm) of the collision sphere the flight sweeps; the preview sweeps the same. */
 	float GetCollisionRadius() const;

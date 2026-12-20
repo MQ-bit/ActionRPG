@@ -178,6 +178,8 @@ protected:
 	/** Aim press pulls the nearest prop to the hand and shows the arc; the release launches it at the point under the camera. */
 	void OnAimStarted();
 	void OnAimReleased();
+	/** ARThrowAt's path; bFollowsReticle: the throw goes where the reticle points when the prop leaves (an aimed release). */
+	void ThrowAt(const FVector& Target, bool bFollowsReticle);
 	void OnAimCanceled();
 
 	/** Tries a parkour move: GASP's traversal component on a pawn with GASP locomotion, the parkour ability otherwise. */
