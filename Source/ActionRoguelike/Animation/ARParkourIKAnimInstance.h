@@ -119,4 +119,10 @@ private:
 	 * leg joints, because GASP's fall loop kicks the feet 80 cm back and forth. Eases out right after landing.
 	 */
 	void UpdateAirLegs(bool bParkourActive, float DeltaSeconds);
+
+	/** 0..1 weight of the waist twist limit, eased in and out; see UpdateWaistTwist. */
+	float TwistAlpha = 0.f;
+
+	/** While a throw aims, holds or throws (outside parkour moves), the proxy keeps the chest's twist off the hips within a person's range. */
+	void UpdateWaistTwist(bool bParkourActive, float DeltaSeconds);
 };
