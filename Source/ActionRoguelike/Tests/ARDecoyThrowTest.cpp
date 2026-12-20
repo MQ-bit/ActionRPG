@@ -586,4 +586,70 @@ bool FARThrowDamageTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowExplosionTest, "ActionRoguelike.Throw.GasTankExplodesAndSetsOffItsNeighbour", AR_TEST_FLAGS)
+bool FARThrowExplosionTest::RunTest(const FString& Parameters)
+{
+	UARThrowPropData* GasTank = LoadObject<UARThrowPropData>(nullptr, TEXT("/Game/Props/Throwables/GasTank/DA_ThrowProp_GasTank.DA_ThrowProp_GasTank"));
+	if (!TestNotNull(TEXT("gas tank data"), GasTank))
+	{
+		return false;
+	}
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	World->CreateAISystem();
+	SpawnFloor(World);
+	// The thrown tank lands at (600, 0); a second tank rests 2.5 m to its side, a wall stands between the blast and one enemy.
+	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
+	AAREnemyCharacter* Near = SpawnThrowTestActor<AAREnemyCharacter>(World, FVector(600.f, 200.f, 96.f));
+	AAREnemyCharacter* Walled = SpawnThrowTestActor<AAREnemyCharacter>(World, FVector(400.f, 100.f, 96.f));
+	AAREnemyCharacter* PastNeighbour = SpawnThrowTestActor<AAREnemyCharacter>(World, FVector(600.f, -500.f, 96.f));
+	SpawnBlock(World, FVector(500.f, 0.f, 100.f), FVector(0.2f, 2.f, 2.f));
+	AARThrowable* Neighbour = SpawnThrowTestActor<AARThrowable>(World, FVector(600.f, -250.f, 40.f));
+	AARThrowable* Bottle = SpawnThrowTestActor<AARThrowable>(World, FVector(600.f, -100.f, 15.f));
+	if (!TestNotNull(TEXT("player"), Player) || !TestNotNull(TEXT("enemies"), Near) || !Walled || !PastNeighbour || !Neighbour || !Bottle)
+	{
+		return false;
+	}
+	Neighbour->SetProp(GasTank);
+	for (int32 Tick = 0; Tick < 10; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	const auto Health = [](const AARCharacterBase* Character) { return Character->GetAttributeSet()->GetHealth(); };
+
+	AARThrowable* Thrown = SpawnThrowTestActor<AARThrowable>(World, FVector(600.f, 0.f, 300.f));
+	Thrown->SetProp(GasTank);
+	TestTrue(TEXT("a gas tank is explosive"), Thrown->IsExplosive() && !Bottle->IsExplosive());
+	Thrown->Grab(Player);
+	Thrown->Launch(FVector(0.f, 0.f, -800.f));
+	for (int32 Tick = 0; Tick < 60 && IsValid(Thrown); ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	if (!TestFalse(TEXT("the thrown tank goes off on the floor"), IsValid(Thrown)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("an enemy 2 m from the blast takes 80"), Health(Near), 20.f);
+	TestTrue(TEXT("and is thrown off balance"), Near->IsStunned());
+	TestEqual(TEXT("a wall shields the enemy behind it"), Health(Walled), 100.f);
+	TestEqual(TEXT("the enemy past the neighbour is not reached yet"), Health(PastNeighbour), 100.f);
+	TestTrue(TEXT("the neighbour's fuse is lit: it stays a moment and can no longer be pulled"), IsValid(Neighbour) && !Neighbour->IsResting());
+
+	for (int32 Tick = 0; Tick < 40 && IsValid(Neighbour); ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	TestFalse(TEXT("then the neighbour goes off too"), IsValid(Neighbour));
+	TestEqual(TEXT("its blast reaches the enemy past it"), Health(PastNeighbour), 20.f);
+	TestEqual(TEXT("the second blast does not reach the first enemy"), Health(Near), 20.f);
+	TestTrue(TEXT("a prop that does not explode is left where it lay"), IsValid(Bottle) && Bottle->IsResting());
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
