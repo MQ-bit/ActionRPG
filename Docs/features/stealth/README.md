@@ -86,9 +86,9 @@
 - **목표 지점** (`Core/ARGoalZone`): 플레이어가 들어오면 `AARGameMode::StageCleared`. 적은 무시한다.
 - **결과 화면** (`UI/ARStageClearWidget`): 걸린 시간과 들킨 횟수(적이 Alerted가 된 횟수)를 5초 보여 준 뒤 다시 시작한다. 죽으면 3초 뒤 다시 시작한다.
 
-## 시연 맵 `L_Stealth`
+## 시연 맵 `L_Demo` (2026-12-20까지 이름 `L_Stealth`)
 
-`Tools/DemoMap/build_l_stealth.py`가 엔진 기본 큐브로 만드는 그레이박스 맵이다. 다시 돌리면 같은 맵이 나오므로 배치는 스크립트에서만 고친다.
+`Tools/DemoMap/build_l_demo.py`가 엔진 기본 큐브로 만드는 그레이박스 맵이다. 다시 돌리면 같은 맵이 나오므로 배치는 스크립트에서만 고친다.
 
 - 골목 → 거리(순찰 적 A, 양옆에 120 cm 엄폐 벽) → 두 길이 갈라진다.
   - 잠입 길: 문을 지키는 적 B를 병으로 유인하고 통과한다.

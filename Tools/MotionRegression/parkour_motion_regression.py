@@ -42,7 +42,7 @@ CASES = [
     ("mantle h110 stand", 110.0, 300.0, 0.0, 90.0),
     ("mantle h100 walk150", 100.0, 300.0, 150.0, 120.0),
     ("mantle h115 run400", 115.0, 300.0, 400.0, 120.0),
-    ("mantle h130 stand", 130.0, 300.0, 0.0, 90.0),  # L_Stealth Alley_Cover; the low and high clips meet near this height
+    ("mantle h130 stand", 130.0, 300.0, 0.0, 90.0),  # L_Demo Alley_Cover; the low and high clips meet near this height
     ("mantle h150 stand", 150.0, 300.0, 0.0, 90.0),
     ("mantle h200 stand", 200.0, 300.0, 0.0, 90.0),
     ("mantle h240 stand", 240.0, 300.0, 0.0, 90.0),
