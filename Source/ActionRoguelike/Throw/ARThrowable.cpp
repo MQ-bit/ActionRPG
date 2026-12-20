@@ -16,6 +16,8 @@
 #include "GAS/ARGE_Damage.h"
 #include "GenericTeamAgentInterface.h"
 #include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Throw/ARThrowShakes.h"
 #include "TimerManager.h"
 #include "Perception/AISense_Damage.h"
@@ -87,6 +89,8 @@ AARThrowable::AARThrowable()
 	BreakSound = Break.Object;
 	EnemyHitSound = EnemyHit.Object;
 	DropSound = Dropped.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Impact(TEXT("/Game/VFX/Throw/NS_Throw_Impact.NS_Throw_Impact"));
+	ImpactEffect = Impact.Object;
 }
 
 void AARThrowable::BeginPlay()
@@ -271,6 +275,7 @@ void AARThrowable::OnHit(UPrimitiveComponent* /*HitComponent*/, AActor* OtherAct
 		// Only the hit enemy learns where the throw came from (not where the thrower has moved since); the others only hear the impact.
 		UAISense_Damage::ReportDamageEvent(this, OtherActor, Thrower, Damage, LaunchOrigin, Hit.ImpactPoint);
 	}
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactEffect, Hit.ImpactPoint, Hit.ImpactNormal.Rotation());
 	UGameplayStatics::PlaySoundAtLocation(this, BreakSound, Hit.ImpactPoint, 1.f, FMath::FRandRange(0.92f, 1.08f));
 	if (bHitEnemy)
 	{
