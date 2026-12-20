@@ -2,6 +2,8 @@
 
 #include "Animation/ARGaspAnimInstance.h"
 
+#include "Animation/AnimClassInterface.h"
+#include "BoneControllers/AnimNode_StrideWarping.h"
 #include "Types/TagTypes.h"
 
 float UARGaspAnimInstance::GetMatchingBlendTimeWithLanding() const
@@ -28,9 +30,36 @@ float UARGaspAnimInstance::GetOffsetRootMaxRotationError() const
 	return RotationMode == RotationTags::Aim ? AimMaxLegLag : -1.f;
 }
 
+void UARGaspAnimInstance::NativeInitializeAnimation()
+{
+	Super::NativeInitializeAnimation();
+	const IAnimClassInterface* AnimClass = IAnimClassInterface::GetFromClass(GetClass());
+	if (!AnimClass)
+	{
+		return;
+	}
+	// Set on the nodes of this instance, so the plugin's graph asset stays as it is.
+	for (const FStructProperty* NodeProperty : AnimClass->GetAnimNodeProperties())
+	{
+		if (NodeProperty->Struct->IsChildOf(FAnimNode_StrideWarping::StaticStruct()))
+		{
+			FInputClampConstants& Scale = NodeProperty->ContainerPtrToValuePtr<FAnimNode_StrideWarping>(this)->StrideScaleModifier;
+			Scale.bClampResult = true;
+			Scale.ClampMin = 0.f;
+			Scale.ClampMax = MaxStrideScale;
+		}
+	}
+}
+
 void UARGaspAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeThreadSafeUpdateAnimation(DeltaSeconds);
 	// The plugin never writes this field, so the struct default is its value outside the aim.
 	CharacterInfo.MaxTurnInPlaceAngle = RotationMode == RotationTags::Aim ? AimTurnInPlaceAngle : FCharacterInfo().MaxTurnInPlaceAngle;
+
+	// A takeoff clip still plants its push-off foot after the capsule has left the ground; a locked foot would be pinned in mid-air.
+	const UARGaspAnimInstance* Authored = GetDefault<UARGaspAnimInstance>(GetClass());
+	const bool bInAir = MovementMode == MovementModeTags::InAir;
+	PlantSettings_Default.LockType = bInAir ? EFootPlacementLockType::Unlocked : Authored->PlantSettings_Default.LockType;
+	PlantSettings_Stops.LockType = bInAir ? EFootPlacementLockType::Unlocked : Authored->PlantSettings_Stops.LockType;
 }
