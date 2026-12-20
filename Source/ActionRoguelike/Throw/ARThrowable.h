@@ -19,6 +19,7 @@ class UARThrowPropData;
  * A prop (see Prop) the player pulls to the hand and launches (UARThrowComponent). It rests without collision and follows the hand while held.
  * Launched, it flies under world gravity (the arc the component previews) and breaks on the first thing it hits: a noise of NoiseRadius
  * at that point, reported for its Instigator so enemies hear it as the thrower's noise, and Damage to a character hostile to the thrower.
+ * An explosive prop explodes there instead (see Explode).
  */
 UCLASS()
 class ACTIONROGUELIKE_API AARThrowable : public AActor
@@ -54,6 +55,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Throw")
 	void SetProp(UARThrowPropData* NewProp);
 
+	/** Its prop explodes where it breaks (UARThrowPropData::ExplosionRadius). */
+	bool IsExplosive() const;
+
 	/** Marks it as what a pull would take (UARThrowComponent::FindGrabTarget): GrabHighlightMaterial drawn over its mesh. */
 	void SetHighlighted(bool bOn);
 	bool IsHighlighted() const { return bHighlighted; }
@@ -66,8 +70,20 @@ protected:
 
 	void ApplyProp();
 
-	/** Prop's pieces, where its mesh is (pushed out of the hit surface), flying apart from its middle and carried along Velocity. */
-	void BreakIntoPieces(const FHitResult& Hit, const FVector& Velocity) const;
+	/** Prop's pieces, where its mesh is (pushed out of the hit surface), flying apart from its middle at BurstSpeed and carried along Velocity. */
+	void BreakIntoPieces(const FHitResult& Hit, const FVector& Velocity, float BurstSpeed) const;
+
+	/** Damage, a stagger along Push and the damage sense for a character hostile to the thrower; false (nothing done) for anyone else. */
+	bool DamageIfHostile(AActor* Victim, float Amount, const FVector& Push, const FVector& At) const;
+
+	/**
+	 * The blast at Centre (see UARThrowPropData::ExplosionRadius): damage, its noise, sound, flash and shake, and a fuse lit on every
+	 * explosive prop resting within reach, which goes off ChainDelaySeconds later.
+	 */
+	void Explode(const FVector& Centre);
+
+	/** A lit fuse burning down: explodes where it rests and breaks apart. */
+	void GoOff();
 
 	UFUNCTION()
 	void OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
@@ -166,6 +182,39 @@ protected:
 	/** Spawned where it breaks. */
 	UPROPERTY(EditAnywhere, Category = "Feel")
 	TObjectPtr<UNiagaraSystem> ImpactEffect;
+
+	/** Hearing radius (cm) of an explosion. */
+	UPROPERTY(EditAnywhere, Category = "Explosion", meta = (ClampMin = "0"))
+	float ExplosionNoiseRadius = 3000.f;
+
+	/** A neighbour's fuse: long enough to see the chain go round, short enough to read as one blast. */
+	UPROPERTY(EditAnywhere, Category = "Explosion", meta = (ClampMin = "0.01"))
+	float ChainDelaySeconds = 0.2f;
+
+	/** Speed (cm/s) at which an exploding prop's pieces fly apart. */
+	UPROPERTY(EditAnywhere, Category = "Explosion", meta = (ClampMin = "0"))
+	float ExplosionPieceSpeed = 800.f;
+
+	/** Spawned at the blast at ExplosionEffectScale, together with ImpactEffect. */
+	UPROPERTY(EditAnywhere, Category = "Explosion")
+	TObjectPtr<UNiagaraSystem> ExplosionEffect;
+
+	UPROPERTY(EditAnywhere, Category = "Explosion", meta = (ClampMin = "0"))
+	float ExplosionEffectScale = 1.f;
+
+	/** Hostile characters it damages are thrown away from the blast this fast (cm/s, plus the knockback hop). */
+	UPROPERTY(EditAnywhere, Category = "Explosion", meta = (ClampMin = "0"))
+	float ExplosionKnockbackSpeed = 750.f;
+
+	/** An orange light at the blast (candelas) for FlashSeconds. */
+	UPROPERTY(EditAnywhere, Category = "Explosion", meta = (ClampMin = "0"))
+	float FlashCandelas = 4000.f;
+
+	UPROPERTY(EditAnywhere, Category = "Explosion", meta = (ClampMin = "0.01"))
+	float FlashSeconds = 0.15f;
+
+	UPROPERTY(EditAnywhere, Category = "Sound")
+	TObjectPtr<USoundBase> ExplosionSound;
 
 	/** Overlay material while it is highlighted. */
 	UPROPERTY(EditDefaultsOnly, Category = "Feel")

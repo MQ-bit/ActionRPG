@@ -14,6 +14,7 @@
 | `S_Throw_Break` | `impactPlate_heavy_000.ogg` | Impact Sounds 1.0 (https://kenney.nl/assets/impact-sounds) |
 | `S_Throw_HitEnemy` | `impactPunch_heavy_000.ogg` | Impact Sounds 1.0 |
 | `S_Throw_Drop` | `impactGeneric_light_000.ogg` | Impact Sounds 1.0 |
+| `S_Throw_Explode` | `explosionCrunch_002.ogg`와 `lowFrequency_explosion_000.ogg`를 겹침(44.1kHz) | Sci-Fi Sounds 1.0 |
 
 ## 이펙트 텍스처 (`Content/VFX/Throw/Textures`)
 
@@ -25,7 +26,7 @@ Kenney Particle Pack(https://kenney.nl/assets/particle-pack)의 CC0 자산입니
 | `T_Throw_Debris` | `dirt_01.png` |
 | `T_Throw_Aura` | `twirl_02.png` |
 
-Niagara 시스템(`NS_Throw_Impact`, `NS_Throw_HoldAura`)은 엔진 기본 템플릿(DefaultSystem, OmnidirectionalBurst, Fountain)에서 만들었습니다.
+Niagara 시스템(`NS_Throw_Impact`, `NS_Throw_HoldAura`)은 엔진 기본 템플릿(DefaultSystem, OmnidirectionalBurst, Fountain)에서 만들었습니다. `NS_Throw_Explosion`은 엔진 템플릿 SimpleExplosion을 그대로 복사했습니다.
 
 ## 던지는 물건 (`Content/Props/Throwables`)
 
@@ -36,3 +37,4 @@ Poly Haven(https://polyhaven.com)의 CC0(퍼블릭 도메인) 모델입니다. 1
 | `SM_Throw_Crate` | Wooden Crate 01 (https://polyhaven.com/a/wooden_crate_01) | 6 |
 | `SM_Throw_CrateLarge` | Wooden Crate 02 (https://polyhaven.com/a/wooden_crate_02) | 8 |
 | `SM_Throw_Barrel` | Wine Barrel 01 (https://polyhaven.com/a/wine_barrel_01) | 10 |
+| `SM_Throw_GasTank` | Small LPG Tank (https://polyhaven.com/a/small_lpg_tank) | 5 |

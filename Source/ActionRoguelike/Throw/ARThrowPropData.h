@@ -26,4 +26,14 @@ public:
 	/** How fast it tumbles in flight (deg/s); a big prop turns slowly. */
 	UPROPERTY(EditAnywhere, Category = "Prop", meta = (ClampMin = "0"))
 	float TumbleDegreesPerSecond = 150.f;
+
+	/**
+	 * 0: it only breaks. Otherwise it explodes where it breaks: ExplosionDamage to every character hostile to the thrower within this radius
+	 * (cm) that no wall shields, and other explosive props resting within it go off in turn.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Explosion", meta = (ClampMin = "0"))
+	float ExplosionRadius = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Explosion", meta = (ClampMin = "0"))
+	float ExplosionDamage = 80.f;
 };
