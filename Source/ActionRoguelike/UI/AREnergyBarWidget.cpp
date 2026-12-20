@@ -8,7 +8,15 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/ProgressBar.h"
 #include "GAS/ARAttributeSet.h"
+#include "TimerManager.h"
 #include "UI/ARHealthBarWidget.h"
+
+namespace
+{
+	const FLinearColor FillColor(0.9f, 0.95f, 1.f);
+	const FLinearColor InsufficientColor(1.f, 0.25f, 0.2f);
+	constexpr float FlashStepSeconds = 0.12f;
+}
 
 void UAREnergyBarWidget::BindToCharacter(AARCharacterBase* Character)
 {
@@ -35,7 +43,42 @@ TSharedRef<SWidget> UAREnergyBarWidget::RebuildWidget()
 void UAREnergyBarWidget::NativeDestruct()
 {
 	Unbind();
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(FlashTimer);
+	}
 	Super::NativeDestruct();
+}
+
+void UAREnergyBarWidget::FlashInsufficient()
+{
+	const UWorld* World = GetWorld();
+	if (!Bar || !World)
+	{
+		return;
+	}
+	// Two blinks: red, back, red, back.
+	FlashStepsLeft = 4;
+	StepFlash();
+	World->GetTimerManager().SetTimer(FlashTimer, this, &UAREnergyBarWidget::StepFlash, FlashStepSeconds, true);
+}
+
+void UAREnergyBarWidget::StepFlash()
+{
+	--FlashStepsLeft;
+	const bool bRed = FlashStepsLeft % 2 == 1;
+	Bar->SetFillColorAndOpacity(bRed ? InsufficientColor : FillColor);
+	// The background too: an empty bar has no fill to colour.
+	FProgressBarStyle Style = Bar->GetWidgetStyle();
+	Style.BackgroundImage.TintColor = bRed ? FSlateColor(InsufficientColor) : BackgroundTint;
+	Bar->SetWidgetStyle(Style);
+	if (FlashStepsLeft <= 0)
+	{
+		if (const UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(FlashTimer);
+		}
+	}
 }
 
 void UAREnergyBarWidget::BuildTree()
@@ -51,7 +94,8 @@ void UAREnergyBarWidget::BuildTree()
 
 	UCanvasPanel* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Canvas"));
 	Bar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("EnergyBar"));
-	Bar->SetFillColorAndOpacity(FLinearColor(0.9f, 0.95f, 1.f));
+	Bar->SetFillColorAndOpacity(FillColor);
+	BackgroundTint = Bar->GetWidgetStyle().BackgroundImage.TintColor;
 
 	UCanvasPanelSlot* BarSlot = Canvas->AddChildToCanvas(Bar);
 	BarSlot->SetAnchors(FAnchors(0.5f, 0.f));

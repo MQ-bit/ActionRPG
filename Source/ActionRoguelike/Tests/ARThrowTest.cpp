@@ -202,6 +202,22 @@ bool FARThrowPullPointTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowGrabScoreTest, "ActionRoguelike.Throw.GrabScore", AR_TEST_FLAGS)
+bool FARThrowGrabScoreTest::RunTest(const FString& Parameters)
+{
+	const FVector Eye(0.0, 0.0, 160.0);
+	const FVector Ahead(1.0, 0.0, 0.0);
+	const FVector Feet(0.0, 0.0, 90.0);
+	const auto Score = [&](const FVector& Prop) { return ARThrow::GrabScore(Eye, Ahead, Feet, Prop, 3.0); };
+	const FVector DeadAhead(500.0, 0.0, 160.0);
+	TestTrue(TEXT("dead ahead: only the distance counts, 3 per meter"), FMath::IsNearlyEqual(Score(DeadAhead), 3.0 * FVector::Dist(Feet, DeadAhead) / 100.0, 0.01));
+	TestTrue(TEXT("90 degrees off at the same distance adds 90"), FMath::IsNearlyEqual(Score(FVector(0.0, 500.0, 160.0)) - Score(DeadAhead), 90.0, 0.01));
+	TestTrue(TEXT("a prop 10 m ahead beats one 2 m to the side"), Score(FVector(1000.0, 0.0, 100.0)) < Score(FVector(0.0, 200.0, 100.0)));
+	TestTrue(TEXT("of two on the centre line, the nearer wins"), Score(FVector(300.0, 0.0, 160.0)) < Score(FVector(900.0, 0.0, 160.0)));
+	TestTrue(TEXT("one behind scores worst"), Score(FVector(-200.0, 0.0, 100.0)) > Score(FVector(0.0, 300.0, 100.0)));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowWindupPullTest, "ActionRoguelike.Throw.WindupPull", AR_TEST_FLAGS)
 bool FARThrowWindupPullTest::RunTest(const FString& Parameters)
 {

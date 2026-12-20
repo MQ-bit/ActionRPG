@@ -22,6 +22,7 @@
 #include "Throw/ARThrowable.h"
 #include "Throw/ARThrowShakes.h"
 #include "Throw/ARThrowStyle.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -62,6 +63,10 @@ void UARThrowComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(HighlightTimer, this, &UARThrowComponent::UpdateHighlight, HighlightIntervalSeconds, true);
+	}
 	AActor* Owner = GetOwner();
 	if (!Owner || !PreviewMesh)
 	{
@@ -80,26 +85,47 @@ void UARThrowComponent::BeginPlay()
 	Preview->SetWorldTransform(FTransform::Identity);
 }
 
-bool UARThrowComponent::GrabNearest()
+void UARThrowComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (Held)
+	if (const UWorld* World = GetWorld())
 	{
-		return true;
+		World->GetTimerManager().ClearTimer(HighlightTimer);
 	}
-	APawn* Pawn = Cast<APawn>(GetOwner());
+	SetHighlighted(nullptr);
+	Super::EndPlay(EndPlayReason);
+}
+
+AARThrowable* UARThrowComponent::FindGrabTarget() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
 	UWorld* World = GetWorld();
 	if (!Pawn || !World)
 	{
-		return false;
+		return nullptr;
 	}
 
+	FVector ViewLocation;
+	FRotator ViewRotation;
+	if (const AController* Controller = Pawn->GetController())
+	{
+		Controller->GetPlayerViewPoint(ViewLocation, ViewRotation);
+	}
+	else
+	{
+		Pawn->GetActorEyesViewPoint(ViewLocation, ViewRotation);
+	}
 	const FVector Eye = Pawn->GetPawnViewLocation();
+	const double RangeSq = FMath::Square(static_cast<double>(PullRange));
 	AARThrowable* Best = nullptr;
-	double BestDistSq = FMath::Square(static_cast<double>(PullRange));
+	double BestScore = TNumericLimits<double>::Max();
 	for (TActorIterator<AARThrowable> It(World); It; ++It)
 	{
-		const double DistSq = FVector::DistSquared(It->GetActorLocation(), Pawn->GetActorLocation());
-		if (!It->IsResting() || DistSq > BestDistSq)
+		if (!It->IsResting() || FVector::DistSquared(It->GetActorLocation(), Pawn->GetActorLocation()) > RangeSq)
+		{
+			continue;
+		}
+		const double Score = ARThrow::GrabScore(ViewLocation, ViewRotation.Vector(), Pawn->GetActorLocation(), It->GetActorLocation(), GrabDegreesPerMeter);
+		if (Score >= BestScore)
 		{
 			continue;
 		}
@@ -109,17 +135,51 @@ bool UARThrowComponent::GrabNearest()
 		if (!World->LineTraceTestByChannel(Eye, It->GetActorLocation(), ECC_Visibility, Params))
 		{
 			Best = *It;
-			BestDistSq = DistSq;
+			BestScore = Score;
 		}
 	}
-	if (!Best || !Best->Grab(Pawn))
+	return Best;
+}
+
+void UARThrowComponent::UpdateHighlight()
+{
+	SetHighlighted(Held || bAiming ? nullptr : FindGrabTarget());
+}
+
+void UARThrowComponent::SetHighlighted(AARThrowable* Prop)
+{
+	if (Highlighted.Get() == Prop)
+	{
+		return;
+	}
+	if (AARThrowable* Old = Highlighted.Get())
+	{
+		Old->SetHighlighted(false);
+	}
+	Highlighted = Prop;
+	if (Prop)
+	{
+		Prop->SetHighlighted(true);
+	}
+}
+
+bool UARThrowComponent::GrabTarget()
+{
+	if (Held)
+	{
+		return true;
+	}
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	AARThrowable* Best = FindGrabTarget();
+	if (!Pawn || !Best || !Best->Grab(Pawn))
 	{
 		return false;
 	}
+	SetHighlighted(nullptr);
 	Held = Best;
 	PullFrom = Best->GetActorLocation();
 	PullSeconds = 0.f;
-	PullDuration = FMath::Clamp(FMath::Sqrt(static_cast<float>(BestDistSq)) / PullSpeed, MinPullSeconds, MaxPullSeconds);
+	PullDuration = FMath::Clamp(static_cast<float>(FVector::Dist(PullFrom, Pawn->GetActorLocation())) / PullSpeed, MinPullSeconds, MaxPullSeconds);
 	HoverSeconds = 0.f;
 	HeldSeconds = 0.f;
 	HeldRestRotation = Best->GetActorRotation();
@@ -332,7 +392,7 @@ FVector UARThrowComponent::OffsetInReach(const FVector& Offset) const
 	{
 		return FVector::ZeroVector;
 	}
-	const FVector Point = Owner->GetActorTransform().TransformPosition(Offset);
+	const FVector Point = Owner->GetActorTransform().TransformPosition(Offset + FVector(Held ? Held->GetCollisionRadius() : 0.f, 0.f, 0.f));
 	// A held prop has no collision: a far hold point would otherwise park it inside a wall and launch it from there.
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ARThrowReach), false, Owner);

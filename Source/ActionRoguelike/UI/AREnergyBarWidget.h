@@ -20,6 +20,9 @@ public:
 	/** Shows the character's current Energy and follows its changes. Rebinding replaces the previous character. */
 	void BindToCharacter(AARCharacterBase* Character);
 
+	/** Blinks the bar red twice: a power was asked for without the energy it costs. */
+	void FlashInsufficient();
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeDestruct() override;
@@ -28,9 +31,13 @@ private:
 	void BuildTree();
 	void HandleEnergyChanged(float OldValue, float NewValue, float MaxEnergy);
 	void Unbind();
+	void StepFlash();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UProgressBar> Bar;
 
 	TWeakObjectPtr<UARAttributeSet> BoundSet;
+	FTimerHandle FlashTimer;
+	int32 FlashStepsLeft = 0;
+	FSlateColor BackgroundTint;
 };
