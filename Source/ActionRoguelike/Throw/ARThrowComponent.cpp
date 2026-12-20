@@ -420,7 +420,7 @@ const UARThrowStyle* UARThrowComponent::GetStyle() const
 FVector UARThrowComponent::GetLaunchVelocity(const FVector& Target) const
 {
 	const UWorld* World = GetWorld();
-	return ARThrow::LaunchToward(GetReleaseLocation(), Target, ThrowSpeed, World ? World->GetGravityZ() : -980.0);
+	return ARThrow::LaunchToward(GetReleaseLocation(), Target, ThrowSpeed, (World ? World->GetGravityZ() : -980.0) * FlightGravityScale);
 }
 
 FVector UARThrowComponent::GetAimTarget() const
@@ -465,7 +465,7 @@ AARThrowable* UARThrowComponent::Throw(const FVector& Target)
 	WindupSeconds = -1.f;
 	UpdateTickEnabled();
 	Thrown->SetActorLocation(Start);
-	Thrown->Launch(Velocity);
+	Thrown->Launch(Velocity, FlightGravityScale);
 	StopHoldEffects();
 	UGameplayStatics::PlaySoundAtLocation(this, LaunchSound, Start, 1.f, FMath::FRandRange(0.92f, 1.08f));
 	const APawn* Pawn = Cast<APawn>(GetOwner());
@@ -514,7 +514,7 @@ void UARThrowComponent::UpdatePreview()
 	FVector Prev = Start;
 	for (int32 Index = 1; Index <= Steps; ++Index)
 	{
-		const FVector Point = ARThrow::PointAt(Start, Velocity, World->GetGravityZ(), Index * PreviewStepSeconds);
+		const FVector Point = ARThrow::PointAt(Start, Velocity, World->GetGravityZ() * FlightGravityScale, Index * PreviewStepSeconds);
 		FHitResult Hit;
 		if (World->SweepSingleByChannel(Hit, Prev, Point, FQuat::Identity, ECC_WorldDynamic, Shape, Params))
 		{

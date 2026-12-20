@@ -48,7 +48,6 @@ void UARGA_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
-	Target = Thrower->GetPendingTarget();
 	bReleased = false;
 	PlayingMontage = nullptr;
 	ActiveStyle = Thrower->GetStyle();
@@ -81,7 +80,7 @@ void UARGA_Throw::OnRelease()
 	if (Thrower && Thrower->GetHeld())
 	{
 		CommitExecute(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo);
-		Thrower->Throw(Target);
+		Thrower->Throw(Thrower->GetReleaseTarget());
 	}
 	bReleased = true;
 	if (!PlayingMontage)

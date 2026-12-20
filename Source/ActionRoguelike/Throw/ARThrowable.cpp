@@ -228,6 +228,7 @@ void AARThrowable::Drop()
 		Collision->IgnoreActorWhenMoving(Holder, true);
 	}
 	Movement->bShouldBounce = true;
+	Movement->ProjectileGravityScale = 1.f;
 	// A projectile at rest may not start simulating: a slight push down.
 	Movement->Velocity = FVector(0.0, 0.0, -50.0);
 	Movement->Activate(true);
@@ -331,8 +332,9 @@ float AARThrowable::GetCollisionRadius() const
 	return Collision->GetScaledSphereRadius();
 }
 
-void AARThrowable::Launch(const FVector& Velocity)
+void AARThrowable::Launch(const FVector& Velocity, float GravityScale)
 {
+	Movement->ProjectileGravityScale = GravityScale;
 	State = EState::Flying;
 	Collision->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
 	LaunchOrigin = GetActorLocation();

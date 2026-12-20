@@ -11,7 +11,7 @@ class UAnimMontage;
 class UARThrowStyle;
 
 /**
- * Launches the prop the avatar's UARThrowComponent holds at its pending target, for EnergyCost. Holds State.Throwing (attack and parkour
+ * Launches the prop the avatar's UARThrowComponent holds at its release target (GetReleaseTarget), for EnergyCost. Holds State.Throwing (attack and parkour
  * wait for it); a crouched thrower stays crouched. Animation and timing come from the component's equipped UARThrowStyle: the prop leaves
  * its ReleaseDelaySeconds after the start; without a montage the ability ends right after the release (tests, missing animation). The energy is taken at the
  * release: an ability cut before it costs nothing and the prop goes back to where it lay.
@@ -73,7 +73,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<const UARThrowStyle> ActiveStyle;
 
-	FVector Target = FVector::ZeroVector;
 	bool bReleased = false;
 	FTimerHandle StandingLegsTimer;
 	uint32 MontagePlaybackId = 0;
