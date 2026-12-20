@@ -20,6 +20,7 @@
 #include "TimerManager.h"
 #include "Perception/AISense_Damage.h"
 #include "Perception/AISense_Hearing.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -79,6 +80,13 @@ AARThrowable::AARThrowable()
 
 	EnemyHitShake = UARThrowEnemyHitShake::StaticClass();
 	SurfaceHitShake = UARThrowSurfaceHitShake::StaticClass();
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> Break(TEXT("/Game/Audio/Throw/S_Throw_Break.S_Throw_Break"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> EnemyHit(TEXT("/Game/Audio/Throw/S_Throw_HitEnemy.S_Throw_HitEnemy"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Dropped(TEXT("/Game/Audio/Throw/S_Throw_Drop.S_Throw_Drop"));
+	BreakSound = Break.Object;
+	EnemyHitSound = EnemyHit.Object;
+	DropSound = Dropped.Object;
 }
 
 void AARThrowable::BeginPlay()
@@ -226,6 +234,7 @@ void AARThrowable::OnHit(UPrimitiveComponent* /*HitComponent*/, AActor* OtherAct
 	{
 		bFallHeard = true;
 		UAISense_Hearing::ReportNoiseEvent(this, Hit.ImpactPoint, ARNoise::LoudnessForRadius(DropNoiseRadius), GetInstigator());
+		UGameplayStatics::PlaySoundAtLocation(this, DropSound, Hit.ImpactPoint, 1.f, FMath::FRandRange(0.92f, 1.08f));
 		return;
 	}
 	if (State != EState::Flying)
@@ -261,6 +270,11 @@ void AARThrowable::OnHit(UPrimitiveComponent* /*HitComponent*/, AActor* OtherAct
 		}
 		// Only the hit enemy learns where the throw came from (not where the thrower has moved since); the others only hear the impact.
 		UAISense_Damage::ReportDamageEvent(this, OtherActor, Thrower, Damage, LaunchOrigin, Hit.ImpactPoint);
+	}
+	UGameplayStatics::PlaySoundAtLocation(this, BreakSound, Hit.ImpactPoint, 1.f, FMath::FRandRange(0.92f, 1.08f));
+	if (bHitEnemy)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, EnemyHitSound, Hit.ImpactPoint, 1.f, FMath::FRandRange(0.92f, 1.08f));
 	}
 	if (const TSubclassOf<UCameraShakeBase> Shake = bHitEnemy ? EnemyHitShake : SurfaceHitShake)
 	{

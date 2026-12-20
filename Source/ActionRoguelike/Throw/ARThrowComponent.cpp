@@ -13,6 +13,9 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Throw/ARThrowable.h"
 #include "Throw/ARThrowShakes.h"
 #include "Throw/ARThrowStyle.h"
@@ -42,6 +45,12 @@ UARThrowComponent::UARThrowComponent()
 	{
 		PreviewMesh = Sphere.Object;
 	}
+	static ConstructorHelpers::FObjectFinder<USoundBase> Pull(TEXT("/Game/Audio/Throw/S_Throw_Pull.S_Throw_Pull"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> HoldLoop(TEXT("/Game/Audio/Throw/S_Throw_HoldLoop.S_Throw_HoldLoop"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Launch(TEXT("/Game/Audio/Throw/S_Throw_Launch.S_Throw_Launch"));
+	PullSound = Pull.Object;
+	HoldLoopSound = HoldLoop.Object;
+	LaunchSound = Launch.Object;
 }
 
 void UARThrowComponent::BeginPlay()
@@ -110,6 +119,15 @@ bool UARThrowComponent::GrabNearest()
 	HeldSeconds = 0.f;
 	HeldRestRotation = Best->GetActorRotation();
 	WindupSeconds = -1.f;
+	UGameplayStatics::PlaySoundAtLocation(this, PullSound, PullFrom, 1.f, FMath::FRandRange(0.92f, 1.08f));
+	if (HoldLoopSound)
+	{
+		HoldAudio = UGameplayStatics::SpawnSoundAttached(HoldLoopSound, Best->GetRootComponent());
+		if (HoldAudio)
+		{
+			HoldAudio->FadeIn(0.6f, HoldLoopVolume);
+		}
+	}
 	UpdateTickEnabled();
 	return true;
 }
@@ -157,10 +175,19 @@ void UARThrowComponent::UpdateHeld(float DeltaTime)
 		HoverSpinDegreesPerSecond * HeldSeconds, HoverTiltDegrees * FMath::Sin(HeldSeconds * 0.29 * Tau + 0.8)));
 }
 
+void UARThrowComponent::StopHoldSound()
+{
+	if (HoldAudio)
+	{
+		HoldAudio->FadeOut(0.15f, 0.f);
+		HoldAudio = nullptr;
+	}
+}
 void UARThrowComponent::DropHeld()
 {
 	if (Held)
 	{
+		StopHoldSound();
 		Held->Drop();
 		Held = nullptr;
 		UpdateTickEnabled();
@@ -359,6 +386,8 @@ AARThrowable* UARThrowComponent::Throw(const FVector& Target)
 	UpdateTickEnabled();
 	Thrown->SetActorLocation(Start);
 	Thrown->Launch(Velocity);
+	StopHoldSound();
+	UGameplayStatics::PlaySoundAtLocation(this, LaunchSound, Start, 1.f, FMath::FRandRange(0.92f, 1.08f));
 	const APawn* Pawn = Cast<APawn>(GetOwner());
 	if (APlayerController* Controller = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr; Controller && ReleaseShake)
 	{
