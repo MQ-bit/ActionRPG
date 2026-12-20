@@ -165,6 +165,9 @@ bool FARThrowLaunchTowardTest::RunTest(const FString& Parameters)
 	const FVector Velocity = ARThrow::LaunchToward(Start, Far, Speed, Gravity);
 	TestTrue(TEXT("out of reach: straight at the target, full speed"), Velocity.Equals((Far - Start).GetSafeNormal() * Speed, 1e-6));
 
+	// No gravity (a bullet-like throw): straight at the target at full speed.
+	TestTrue(TEXT("no gravity: straight at the target"), ARThrow::LaunchToward(Start, Near, Speed, 0.0).Equals((Near - Start).GetSafeNormal() * Speed, 1e-6));
+
 	// Out of reach straight above: straight up.
 	TestTrue(TEXT("unreachable point straight above: straight up"), ARThrow::LaunchToward(Start, FVector(0.0, 0.0, 1e6), Speed, Gravity).Equals(FVector(0.0, 0.0, Speed), 1e-6));
 	return true;
