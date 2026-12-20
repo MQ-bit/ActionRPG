@@ -478,13 +478,14 @@ bool FARThrowLandsWhereAimedTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	Player->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-	// Where the crosshair points (GetAimTarget): on the floor 10, 20 and 40 m ahead.
+	// The crosshair on the floor 10, 20 and 40 m ahead; GetAimTarget lifts it by the prop's radius so its side touches there.
 	for (const float Ahead : {1000.f, 2000.f, 4000.f})
 	{
 		Player->SetActorLocation(FVector(0.f, 0.f, 96.f));
 		Player->SetActorRotation(FRotator::ZeroRotator);
 		AARThrowable* Prop = SpawnThrowTestActor<AARThrowable>(World, FVector(200.f, 0.f, 15.f));
-		const FVector Target(Ahead, 0.f, 0.f);
+		const FVector Spot(Ahead, 0.f, 0.f);
+		const FVector Target = Spot + FVector(0.f, 0.f, Prop->GetCollisionRadius());
 		Player->ARThrowAt(Target.X, Target.Y, Target.Z);
 		TOptional<FVector> Start;
 		FVector Last = Prop->GetActorLocation();
@@ -510,8 +511,8 @@ bool FARThrowLandsWhereAimedTest::RunTest(const FString& Parameters)
 			}
 		}
 		TestFalse(FString::Printf(TEXT("%.0f m: it breaks"), Ahead / 100.f), IsValid(Prop));
-		TestTrue(FString::Printf(TEXT("%.0f m: lands where aimed (%.0f cm off)"), Ahead / 100.f, FVector::Dist2D(Last, Target)), FVector::Dist2D(Last, Target) < 60.0);
-		TestTrue(FString::Printf(TEXT("%.0f m: flies close to the aim line (at most %.0f cm above it)"), Ahead / 100.f, Above), Above < Ahead * 0.035);
+		TestTrue(FString::Printf(TEXT("%.0f m: lands where aimed (%.0f cm off)"), Ahead / 100.f, FVector::Dist2D(Last, Spot)), FVector::Dist2D(Last, Spot) < 60.0);
+		TestTrue(FString::Printf(TEXT("%.0f m: flies close to the aim line (at most %.0f cm above it)"), Ahead / 100.f, Above), Above < Ahead * 0.012);
 		for (int32 Tick = 0; Tick < 30; ++Tick)
 		{
 			WorldWrapper.TickTestWorld(0.05f);
@@ -584,6 +585,71 @@ bool FARThrowSideMeetsReticleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("it breaks"), IsValid(Prop));
 	const double Off = FVector::Dist2D(Last, Under.ImpactPoint);
 	TestTrue(FString::Printf(TEXT("touches down at the reticle point (%.0f cm off, %.0f m away)"), Off, FVector::Dist2D(Eye, Under.ImpactPoint) / 100.0), Off < 60.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowFollowsReticleTest, "ActionRoguelike.Throw.AimedThrowGoesWhereTheReticleIsAtRelease", AR_TEST_FLAGS)
+bool FARThrowFollowsReticleTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	SpawnBlock(World, FVector(1000.f, 0.f, -50.f), FVector(30.f, 30.f, 1.f));
+	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
+	UARThrowComponent* Hand = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
+	UAbilitySystemComponent* ASC = Player ? Player->FindComponentByClass<UAbilitySystemComponent>() : nullptr;
+	AAIController* Brain = World->SpawnActor<AAIController>();
+	AARThrowable* Prop = SpawnThrowTestActor<AARThrowable>(World, FVector(200.f, 0.f, 15.f));
+	if (!TestNotNull(TEXT("player with a throw component"), Hand) || !ASC || !Brain || !Prop)
+	{
+		return false;
+	}
+	Brain->Possess(Player);
+	// An AI controller turns its view to the body's facing every tick; this test turns the view itself.
+	Brain->bSetControlRotationFromPawnOrientation = false;
+	Player->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	if (!TestTrue(TEXT("pulls the prop"), Hand->GrabTarget()))
+	{
+		return false;
+	}
+	for (int32 Tick = 0; Tick < 20; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+
+	// Released while the reticle is straight ahead; the view turns 25 degrees right before the prop leaves the hand.
+	Brain->SetControlRotation(FRotator(-8.f, 0.f, 0.f));
+	const FVector AtPress = Hand->GetAimTarget();
+	Hand->SetPendingTarget(AtPress, true);
+	if (!TestTrue(TEXT("the throw starts"), ASC->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Throw.GetTag()))))
+	{
+		return false;
+	}
+	Brain->SetControlRotation(FRotator(-8.f, 25.f, 0.f));
+	const FVector AtRelease = Hand->GetAimTarget();
+	for (int32 Tick = 0; Tick < 12 && Hand->GetHeld(); ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	if (!TestTrue(TEXT("the prop flies"), IsValid(Prop) && !Hand->GetHeld()))
+	{
+		return false;
+	}
+	const FVector Heading = Prop->GetVelocity().GetSafeNormal2D();
+	const auto DegreesTo = [&](const FVector& Point)
+	{
+		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Heading | (Point - Prop->GetActorLocation()).GetSafeNormal2D(), -1.0, 1.0)));
+	};
+	TestTrue(FString::Printf(TEXT("heads for the reticle at the release (%.1f deg off)"), DegreesTo(AtRelease)), DegreesTo(AtRelease) < 3.0);
+	TestTrue(FString::Printf(TEXT("not for where it was at the press (%.1f deg off)"), DegreesTo(AtPress)), DegreesTo(AtPress) > 10.0);
+
+	// A throw at a given point (ARThrowAt, no reticle) keeps its point.
+	Hand->SetPendingTarget(FVector(500.f, -300.f, 0.f));
+	TestTrue(TEXT("a given target stays"), Hand->GetReleaseTarget().Equals(FVector(500.f, -300.f, 0.f)));
 	return true;
 }
 
