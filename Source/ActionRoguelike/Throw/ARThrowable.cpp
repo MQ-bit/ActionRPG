@@ -5,11 +5,14 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Character/ARCharacterBase.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ARNoise.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "GAS/ARGameplayTags.h"
@@ -91,8 +94,12 @@ AARThrowable::AARThrowable()
 	BreakSound = Break.Object;
 	EnemyHitSound = EnemyHit.Object;
 	DropSound = Dropped.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> Blast(TEXT("/Game/Audio/Throw/S_Throw_Explode.S_Throw_Explode"));
+	ExplosionSound = Blast.Object;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Impact(TEXT("/Game/VFX/Throw/NS_Throw_Impact.NS_Throw_Impact"));
 	ImpactEffect = Impact.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Explosion(TEXT("/Game/VFX/Throw/NS_Throw_Explosion.NS_Throw_Explosion"));
+	ExplosionEffect = Explosion.Object;
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Highlight(TEXT("/Game/VFX/Throw/M_Throw_GrabHighlight.M_Throw_GrabHighlight"));
 	GrabHighlightMaterial = Highlight.Object;
 }
@@ -267,7 +274,7 @@ void AARThrowable::StandOnFloor()
 	}
 }
 
-void AARThrowable::BreakIntoPieces(const FHitResult& Hit, const FVector& Velocity) const
+void AARThrowable::BreakIntoPieces(const FHitResult& Hit, const FVector& Velocity, float BurstSpeed) const
 {
 	UWorld* World = GetWorld();
 	if (!Prop || Prop->Pieces.IsEmpty() || !World)
@@ -313,7 +320,7 @@ void AARThrowable::BreakIntoPieces(const FHitResult& Hit, const FVector& Velocit
 		Piece->RegisterComponent();
 		Piece->SetSimulatePhysics(true);
 		const FVector Out = (Piece->Bounds.Origin - Middle).GetSafeNormal();
-		Piece->SetPhysicsLinearVelocity(Velocity * PieceCarryShare + (Out + FVector(0.0, 0.0, 0.5)) * PieceBurstSpeed);
+		Piece->SetPhysicsLinearVelocity(Velocity * PieceCarryShare + (Out + FVector(0.0, 0.0, 0.5)) * BurstSpeed);
 		Piece->SetPhysicsAngularVelocityInDegrees(FMath::VRand() * FMath::FRandRange(90.f, 360.f));
 	}
 	Debris->SetLifeSpan(PieceLifeSeconds);
@@ -355,34 +362,27 @@ void AARThrowable::OnHit(UPrimitiveComponent* /*HitComponent*/, AActor* OtherAct
 		return;
 	}
 	State = EState::Broken;
+	if (IsExplosive())
+	{
+		// Off the surface, so the wall check from the blast does not start inside it.
+		Explode(Hit.ImpactPoint + Hit.ImpactNormal * 20.0);
+		BreakIntoPieces(Hit, Movement->Velocity, ExplosionPieceSpeed);
+		Destroy();
+		return;
+	}
 
-	APawn* Thrower = GetInstigator();
 	// Enemy hearing only takes noises from the other team, so the noise is the thrower's.
-	UAISense_Hearing::ReportNoiseEvent(this, Hit.ImpactPoint, ARNoise::LoudnessForRadius(NoiseRadius), Thrower);
+	UAISense_Hearing::ReportNoiseEvent(this, Hit.ImpactPoint, ARNoise::LoudnessForRadius(NoiseRadius), GetInstigator());
 
-	UAbilitySystemComponent* SourceASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Thrower);
-	UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(OtherActor);
-	const bool bHitEnemy = Damage > 0.f && SourceASC && TargetASC && FGenericTeamId::GetAttitude(Thrower, OtherActor) == ETeamAttitude::Hostile;
+	FVector Push = Movement->Velocity.GetSafeNormal2D();
+	if (Push.IsNearlyZero() && OtherActor)
+	{
+		Push = (OtherActor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	}
+	const bool bHitEnemy = DamageIfHostile(OtherActor, Damage, Push * KnockbackSpeed + FVector(0.0, 0.0, KnockbackLiftSpeed), Hit.ImpactPoint);
 	if (bHitEnemy)
 	{
-		FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(UARGE_Damage::StaticClass(), 1.f, SourceASC->MakeEffectContext());
-		if (Spec.IsValid())
-		{
-			Spec.Data->SetSetByCallerMagnitude(TAG_Data_Damage.GetTag(), -Damage);
-			SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
-		}
 		Hitstop(GetWorld(), HitstopDilation, HitstopSeconds);
-		if (AARCharacterBase* HitCharacter = Cast<AARCharacterBase>(OtherActor))
-		{
-			FVector Push = Movement->Velocity.GetSafeNormal2D();
-			if (Push.IsNearlyZero())
-			{
-				Push = (OtherActor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-			}
-			HitCharacter->Stagger(Push * KnockbackSpeed + FVector(0.0, 0.0, KnockbackLiftSpeed), StunSeconds);
-		}
-		// Only the hit enemy learns where the throw came from (not where the thrower has moved since); the others only hear the impact.
-		UAISense_Damage::ReportDamageEvent(this, OtherActor, Thrower, Damage, LaunchOrigin, Hit.ImpactPoint);
 	}
 	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactEffect, Hit.ImpactPoint, Hit.ImpactNormal.Rotation());
 	UGameplayStatics::PlaySoundAtLocation(this, BreakSound, Hit.ImpactPoint, 1.f, FMath::FRandRange(0.92f, 1.08f));
@@ -395,6 +395,123 @@ void AARThrowable::OnHit(UPrimitiveComponent* /*HitComponent*/, AActor* OtherAct
 		const float ShakeInner = bHitEnemy ? EnemyShakeInnerRadius : SurfaceShakeInnerRadius;
 		UGameplayStatics::PlayWorldCameraShake(this, Shake, Hit.ImpactPoint, ShakeInner, ShakeInner * 2.f);
 	}
-	BreakIntoPieces(Hit, Movement->Velocity);
+	BreakIntoPieces(Hit, Movement->Velocity, PieceBurstSpeed);
+	Destroy();
+}
+
+bool AARThrowable::DamageIfHostile(AActor* Victim, float Amount, const FVector& Push, const FVector& At) const
+{
+	APawn* Thrower = GetInstigator();
+	UAbilitySystemComponent* SourceASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Thrower);
+	UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Victim);
+	if (Amount <= 0.f || !SourceASC || !TargetASC || FGenericTeamId::GetAttitude(Thrower, Victim) != ETeamAttitude::Hostile)
+	{
+		return false;
+	}
+	FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(UARGE_Damage::StaticClass(), 1.f, SourceASC->MakeEffectContext());
+	if (Spec.IsValid())
+	{
+		Spec.Data->SetSetByCallerMagnitude(TAG_Data_Damage.GetTag(), -Amount);
+		SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
+	}
+	if (AARCharacterBase* HitCharacter = Cast<AARCharacterBase>(Victim))
+	{
+		HitCharacter->Stagger(Push, StunSeconds);
+	}
+	// Only the hit enemy learns where the throw came from (not where the thrower has moved since); the others only hear the impact.
+	UAISense_Damage::ReportDamageEvent(GetWorld(), Victim, Thrower, Amount, LaunchOrigin, At);
+	return true;
+}
+
+bool AARThrowable::IsExplosive() const
+{
+	return Prop && Prop->ExplosionRadius > 0.f;
+}
+
+void AARThrowable::Explode(const FVector& Centre)
+{
+	UWorld* World = GetWorld();
+	if (!World || !IsExplosive())
+	{
+		return;
+	}
+	const float Radius = Prop->ExplosionRadius;
+	UAISense_Hearing::ReportNoiseEvent(this, Centre, ARNoise::LoudnessForRadius(ExplosionNoiseRadius), GetInstigator());
+
+	TArray<FOverlapResult> Overlaps;
+	World->OverlapMultiByObjectType(Overlaps, Centre, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Radius));
+	TSet<AActor*> Reached;
+	bool bHitEnemy = false;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* Victim = Overlap.GetActor();
+		bool bAlreadyReached = false;
+		Reached.Add(Victim, &bAlreadyReached);
+		if (!Victim || bAlreadyReached)
+		{
+			continue;
+		}
+		// Walls shield; a character behind another does not.
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(ARThrowableBlast), false, this);
+		Params.AddIgnoredActor(Victim);
+		if (World->LineTraceTestByObjectType(Centre, Victim->GetActorLocation(), FCollisionObjectQueryParams(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)), Params))
+		{
+			continue;
+		}
+		const FVector Away = (Victim->GetActorLocation() - Centre).GetSafeNormal2D();
+		bHitEnemy |= DamageIfHostile(Victim, Prop->ExplosionDamage, Away * ExplosionKnockbackSpeed + FVector(0.0, 0.0, KnockbackLiftSpeed), Centre);
+	}
+
+	// Resting props have no collision, so no overlap finds them.
+	for (TActorIterator<AARThrowable> It(World); It; ++It)
+	{
+		AARThrowable* Next = *It;
+		if (Next == this || !Next->IsExplosive() || (Next->State != EState::Resting && Next->State != EState::Falling)
+			|| FVector::Dist(Next->Collision->GetComponentLocation(), Centre) > Radius)
+		{
+			continue;
+		}
+		// Lit: it can no longer be pulled, and a second blast does not light it again.
+		Next->State = EState::Broken;
+		Next->SetInstigator(GetInstigator());
+		Next->LaunchOrigin = LaunchOrigin;
+		FTimerHandle Fuse;
+		World->GetTimerManager().SetTimer(Fuse, FTimerDelegate::CreateUObject(Next, &AARThrowable::GoOff), ChainDelaySeconds, false);
+	}
+
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ExplosionEffect, Centre, FRotator::ZeroRotator, FVector(ExplosionEffectScale));
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactEffect, Centre);
+	UGameplayStatics::PlaySoundAtLocation(this, ExplosionSound, Centre, 1.f, FMath::FRandRange(0.92f, 1.08f));
+	UGameplayStatics::PlayWorldCameraShake(this, EnemyHitShake, Centre, EnemyShakeInnerRadius, EnemyShakeInnerRadius * 2.f);
+	if (bHitEnemy)
+	{
+		Hitstop(World, HitstopDilation, HitstopSeconds);
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AActor* Flash = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(Centre), SpawnParams))
+	{
+		UPointLightComponent* Light = NewObject<UPointLightComponent>(Flash);
+		Light->SetMobility(EComponentMobility::Movable);
+		Light->SetIntensityUnits(ELightUnits::Candelas);
+		Light->SetIntensity(FlashCandelas);
+		Light->SetLightColor(FLinearColor(1.f, 0.55f, 0.2f));
+		Light->SetAttenuationRadius(Radius * 2.f);
+		Light->SetCastShadows(false);
+		Light->SetWorldLocation(Centre);
+		Flash->SetRootComponent(Light);
+		Light->RegisterComponent();
+		Flash->SetLifeSpan(FlashSeconds);
+	}
+}
+
+void AARThrowable::GoOff()
+{
+	FHitResult Floor;
+	Floor.ImpactNormal = FVector::UpVector;
+	Floor.ImpactPoint = Mesh->Bounds.Origin - FVector(0.0, 0.0, Mesh->Bounds.BoxExtent.Z);
+	Explode(Collision->GetComponentLocation());
+	BreakIntoPieces(Floor, FVector::ZeroVector, ExplosionPieceSpeed);
 	Destroy();
 }
