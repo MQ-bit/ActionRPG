@@ -67,6 +67,9 @@ public:
 	/** Launches the held throwable at Target from GetReleaseLocation. Null when nothing is held. */
 	AARThrowable* Throw(const FVector& Target);
 
+	/** A throw has started: over SecondsToRelease the held prop draws back WindupPullCm towards the body, then is thrown forward to the release point. */
+	void BeginWindup(float SecondsToRelease);
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
@@ -74,6 +77,8 @@ protected:
 
 	void UpdatePreview();
 	void UpdateTickEnabled();
+	/** Moves the held prop: the pull, then the hover (drift and slow spin), or the wind-up of a throw. */
+	void UpdateHeld(float DeltaTime);
 	/** Offset in the owner's frame, or where a sphere the held prop's size, swept to it from the owner, first touches the world. */
 	FVector OffsetInReach(const FVector& Offset) const;
 	void PlayHold(UAnimMontage* Montage, float Position = 0.f);
@@ -86,9 +91,40 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
 	float PullRange = 1200.f;
 
-	/** How fast a pulled throwable closes on the hand (FMath::VInterpTo speed). */
+	/** How fast a held throwable follows its hover point once the pull is over (FMath::VInterpTo speed). */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0.1"))
 	float PullInterpSpeed = 12.f;
+
+	/** Pull duration: the distance at PullSpeed (cm/s), kept within MinPullSeconds..MaxPullSeconds. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel", meta = (ClampMin = "1"))
+	float PullSpeed = 1000.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel", meta = (ClampMin = "0.05"))
+	float MinPullSeconds = 0.65f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel", meta = (ClampMin = "0.05"))
+	float MaxPullSeconds = 1.0f;
+
+	/** How high a pulled prop rises off the ground before it flies to the hand, and how far it passes the hand before settling (cm). */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel", meta = (ClampMin = "0"))
+	float PullLiftCm = 40.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel", meta = (ClampMin = "0"))
+	float PullOvershootCm = 8.f;
+
+	/** Drift of a held prop around its hover point (cm per axis), its spin (deg/s) and tilt (deg). */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel", meta = (ClampMin = "0"))
+	float HoverDriftCm = 1.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel")
+	float HoverSpinDegreesPerSecond = 35.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel", meta = (ClampMin = "0"))
+	float HoverTiltDegrees = 6.f;
+
+	/** How far (cm) a throw draws the prop back towards the body before throwing it forward. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel", meta = (ClampMin = "0"))
+	float WindupPullCm = 18.f;
 
 	/** Launch speed (cm/s). The arc to a target is the lower one at this speed; farther targets get a 45-degree throw. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "1"))
@@ -137,4 +173,15 @@ protected:
 	bool bLastAimStanding = true;
 	double StandingHoldYaw = 0.0;
 	FVector PendingTarget = FVector::ZeroVector;
+
+	/** The held prop's motion: pull progress, time since the pull ended, time since the grab (spin) and the throw's wind-up (-1: none). */
+	FVector PullFrom = FVector::ZeroVector;
+	float PullSeconds = 0.f;
+	float PullDuration = 0.f;
+	float HoverSeconds = 0.f;
+	float HeldSeconds = 0.f;
+	FRotator HeldRestRotation = FRotator::ZeroRotator;
+	FVector WindupFrom = FVector::ZeroVector;
+	float WindupSeconds = -1.f;
+	float WindupDuration = 0.f;
 };

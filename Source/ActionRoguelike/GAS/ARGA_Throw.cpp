@@ -42,7 +42,7 @@ bool UARGA_Throw::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 void UARGA_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
-	const UARThrowComponent* Thrower = FindThrower(ActorInfo);
+	UARThrowComponent* Thrower = FindThrower(ActorInfo);
 	if (!Thrower || !CommitCheck(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
@@ -69,6 +69,7 @@ void UARGA_Throw::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const
 		}
 	}
 
+	Thrower->BeginWindup(ActiveStyle->ReleaseDelaySeconds);
 	UAbilityTask_WaitDelay* ReleaseTask = UAbilityTask_WaitDelay::WaitDelay(this, ActiveStyle->ReleaseDelaySeconds);
 	ReleaseTask->OnFinish.AddDynamic(this, &UARGA_Throw::OnRelease);
 	ReleaseTask->ReadyForActivation();
