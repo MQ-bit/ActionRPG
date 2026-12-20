@@ -183,19 +183,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel")
 	TObjectPtr<UNiagaraSystem> HoldEffect;
 
-	/**
-	 * Launch speed (cm/s). The arc to a target is the lower one at this speed; farther targets are thrown straight at. With
-	 * FlightGravityScale, the arc to anything within AimTraceDistance stays close to the crosshair's line.
-	 */
+	/** Launch speed (cm/s). Under FlightGravityScale > 0 the path is the lower arc through the target at this speed. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "1"))
-	float ThrowSpeed = 4000.f;
+	float ThrowSpeed = 6000.f;
 
-	/** World gravity's share on a thrown prop in flight: low, so a throw flies nearly straight at the reticle like a power, not a lob. */
-	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0.05", ClampMax = "1"))
-	float FlightGravityScale = 0.25f;
+	/**
+	 * World gravity's share on a thrown prop in flight. 0: it flies like a bullet, on the straight line from the hand to the point
+	 * under the reticle; above 0, a lob that arcs over that line.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0", ClampMax = "1"))
+	float FlightGravityScale = 0.f;
 
+	/** How far the reticle's point is looked for (cm); a throw at open sky flies at the point this far out. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "0"))
-	float AimTraceDistance = 5000.f;
+	float AimTraceDistance = 10000.f;
 
 	/** Above this speed (cm/s) an aim does not count as standing still. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw|Standing", meta = (ClampMin = "0"))
