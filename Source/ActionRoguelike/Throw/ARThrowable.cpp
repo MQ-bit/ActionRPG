@@ -14,6 +14,9 @@
 #include "GAS/ARGameplayTags.h"
 #include "GAS/ARGE_Damage.h"
 #include "GenericTeamAgentInterface.h"
+#include "Kismet/GameplayStatics.h"
+#include "Throw/ARThrowShakes.h"
+#include "TimerManager.h"
 #include "Perception/AISense_Hearing.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -22,6 +25,19 @@ namespace
 	/** A held prop this close to where it lay has barely left it: a drop puts it back instead of letting it fall. */
 	constexpr float StillAtRestCm = 10.f;
 	constexpr float MaxFallSeconds = 3.f;
+
+	void Hitstop(UWorld* World, float Dilation, float RealSeconds)
+	{
+		if (!World || RealSeconds <= 0.f)
+		{
+			return;
+		}
+		UGameplayStatics::SetGlobalTimeDilation(World, Dilation);
+		FTimerHandle Handle;
+		// Timers run on dilated time. Back to 1, not to a saved value: nothing else in the game changes time dilation.
+		World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(World, [World]() { UGameplayStatics::SetGlobalTimeDilation(World, 1.f); }),
+			RealSeconds * Dilation, false);
+	}
 }
 
 AARThrowable::AARThrowable()
@@ -58,6 +74,9 @@ AARThrowable::AARThrowable()
 
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+
+	EnemyHitShake = UARThrowEnemyHitShake::StaticClass();
+	SurfaceHitShake = UARThrowSurfaceHitShake::StaticClass();
 }
 
 void AARThrowable::BeginPlay()
@@ -217,7 +236,8 @@ void AARThrowable::OnHit(UPrimitiveComponent* /*HitComponent*/, AActor* OtherAct
 
 	UAbilitySystemComponent* SourceASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Thrower);
 	UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(OtherActor);
-	if (Damage > 0.f && SourceASC && TargetASC && FGenericTeamId::GetAttitude(Thrower, OtherActor) == ETeamAttitude::Hostile)
+	const bool bHitEnemy = Damage > 0.f && SourceASC && TargetASC && FGenericTeamId::GetAttitude(Thrower, OtherActor) == ETeamAttitude::Hostile;
+	if (bHitEnemy)
 	{
 		FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(UARGE_Damage::StaticClass(), 1.f, SourceASC->MakeEffectContext());
 		if (Spec.IsValid())
@@ -225,6 +245,12 @@ void AARThrowable::OnHit(UPrimitiveComponent* /*HitComponent*/, AActor* OtherAct
 			Spec.Data->SetSetByCallerMagnitude(TAG_Data_Damage.GetTag(), -Damage);
 			SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
 		}
+		Hitstop(GetWorld(), HitstopDilation, HitstopSeconds);
+	}
+	if (const TSubclassOf<UCameraShakeBase> Shake = bHitEnemy ? EnemyHitShake : SurfaceHitShake)
+	{
+		const float ShakeInner = bHitEnemy ? EnemyShakeInnerRadius : SurfaceShakeInnerRadius;
+		UGameplayStatics::PlayWorldCameraShake(this, Shake, Hit.ImpactPoint, ShakeInner, ShakeInner * 2.f);
 	}
 	Destroy();
 }

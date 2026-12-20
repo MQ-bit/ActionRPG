@@ -9,6 +9,7 @@
 class AARThrowable;
 class UAnimMontage;
 class UARThrowStyle;
+class UCameraShakeBase;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 
@@ -125,6 +126,10 @@ protected:
 	/** How far (cm) a throw draws the prop back towards the body before throwing it forward. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel", meta = (ClampMin = "0"))
 	float WindupPullCm = 18.f;
+
+	/** Played on the thrower's camera as the prop leaves. */
+	UPROPERTY(EditDefaultsOnly, Category = "Throw|Feel")
+	TSubclassOf<UCameraShakeBase> ReleaseShake;
 
 	/** Launch speed (cm/s). The arc to a target is the lower one at this speed; farther targets get a 45-degree throw. */
 	UPROPERTY(EditDefaultsOnly, Category = "Throw", meta = (ClampMin = "1"))

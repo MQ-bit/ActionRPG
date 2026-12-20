@@ -21,6 +21,7 @@
 #include "GAS/ARAttributeSet.h"
 #include "GAS/ARGameplayTags.h"
 #include "GAS/ARGE_Energy.h"
+#include "Kismet/GameplayStatics.h"
 #include "Throw/ARThrowable.h"
 #include "Throw/ARThrowComponent.h"
 #include "Throw/ARThrowStyle.h"
@@ -391,6 +392,14 @@ bool FARThrowDamageTest::RunTest(const FString& Parameters)
 	Prop->Launch(FVector(1500.f, 0.f, 0.f));
 	TestTrue(TEXT("breaks on the enemy"), FlyUntilGone(Prop));
 	TestEqual(TEXT("the player's prop takes 40 health from an enemy"), Health(Enemy), 60.f);
+	const float Hitstop = UGameplayStatics::GetGlobalTimeDilation(World);
+	TestTrue(FString::Printf(TEXT("an enemy hit slows the game (dilation %.2f)"), Hitstop), Hitstop < 0.5f);
+	// 0.05 s of real time; timers fire a tick or two late.
+	for (int32 Tick = 0; Tick < 5; ++Tick)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	TestEqual(TEXT("then back to full speed"), UGameplayStatics::GetGlobalTimeDilation(World), 1.f);
 
 	// One enemy's prop does not hurt another enemy.
 	AARThrowable* Friendly = SpawnThrowTestActor<AARThrowable>(World, FVector(400.f, 150.f, 96.f));
@@ -398,6 +407,7 @@ bool FARThrowDamageTest::RunTest(const FString& Parameters)
 	Friendly->Launch(FVector(0.f, 1500.f, 0.f));
 	TestTrue(TEXT("breaks on the second enemy"), FlyUntilGone(Friendly));
 	TestEqual(TEXT("no damage inside a team"), Health(Other), 100.f);
+	TestEqual(TEXT("no slow-down without an enemy hit"), UGameplayStatics::GetGlobalTimeDilation(World), 1.f);
 	return true;
 }
 
