@@ -847,7 +847,7 @@ void AARPlayerCharacter::OnAimReleased()
 	}
 	const FVector Target = ThrowComponent->GetAimTarget();
 	ThrowComponent->StopAim();
-	ARThrowAt(Target.X, Target.Y, Target.Z);
+	ThrowAt(Target, true);
 }
 
 void AARPlayerCharacter::OnAimCanceled()
@@ -863,9 +863,13 @@ void AARPlayerCharacter::OnDeath()
 
 void AARPlayerCharacter::ARThrowAt(float X, float Y, float Z)
 {
-	const FVector Target(X, Y, Z);
+	ThrowAt(FVector(X, Y, Z), false);
+}
+
+void AARPlayerCharacter::ThrowAt(const FVector& Target, bool bFollowsReticle)
+{
 	ThrowComponent->GrabTarget();
-	ThrowComponent->SetPendingTarget(Target);
+	ThrowComponent->SetPendingTarget(Target, bFollowsReticle);
 	if (!AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Throw.GetTag())))
 	{
 		ThrowComponent->DropHeld();
