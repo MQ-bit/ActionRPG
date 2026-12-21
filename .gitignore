@@ -34,6 +34,9 @@ Plugins/*/Intermediate/
 /Content/ParagonKallari/
 /Content/ParagonWraith/
 
+# WWG Zombie Lite (Fab, 487 MB, not for standalone redistribution): kept local
+/Content/WWG_ZombieLite/
+
 # VS 2026 solution format
 *.slnx
 Content/Animations/Player/Wraith/AM_Attack_01_Wraith.uasset
