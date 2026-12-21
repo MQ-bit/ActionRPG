@@ -42,6 +42,10 @@ Plugins/*/Intermediate/
 /Content/__ExternalActors__/QuantumCharacter/
 /Content/__ExternalObjects__/QuantumCharacter/
 
+# Sci-FI Trooper Man v.3 and Sci-Fi Warrior (Fab, 132 MB + 135 MB): kept local
+/Content/SciFITrooper_Man_03/
+/Content/SciFiWarrior/
+
 # VS 2026 solution format
 *.slnx
 Content/Animations/Player/Wraith/AM_Attack_01_Wraith.uasset
