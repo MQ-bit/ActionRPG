@@ -37,6 +37,11 @@ Plugins/*/Intermediate/
 # WWG Zombie Lite (Fab, 487 MB, not for standalone redistribution): kept local
 /Content/WWG_ZombieLite/
 
+# Quantum Modular Character Free Sample (Fab, 864 MB): kept local
+/Content/QuantumCharacter/
+/Content/__ExternalActors__/QuantumCharacter/
+/Content/__ExternalObjects__/QuantumCharacter/
+
 # VS 2026 solution format
 *.slnx
 Content/Animations/Player/Wraith/AM_Attack_01_Wraith.uasset
