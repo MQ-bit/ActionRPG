@@ -46,6 +46,23 @@
 - 태스크가 태그로 어빌리티를 켜고, 어빌리티가 끝날 때 끝난다(정상 종료 성공, 취소·시작 실패 실패). 태스크가 중단되면 어빌리티를 취소한다.
 - 순찰, 경계, 소리 듣기는 [잠입](../stealth/) 문서에 있다.
 
+### 적의 겉모습 (`Character/AREnemyCharacter`, 2026-12-21)
+
+- 적 Blueprint의 `FollowerMeshes`에 넣은 메시(옷, 장비)가 몸 메시에 붙어 몸의 포즈를 그대로 따라간다. 비어 있으면 몸만 보인다. 이유는 [decisions.md](decisions.md) ADR-12.
+- 플레이어 카메라가 가까운 적을 숨길 때 옷도 같이 숨는다(몸 메시의 자식이라서).
+- 변형 Blueprint는 `Content/Blueprints/Enemy/Variants/`에 있고 저장소에는 없다. 저장소에서 뺀 에셋 팩(Zombie Lite, Quantum, Sci-Fi Trooper)의 메시를 가리키기 때문이다.
+
+| 변형 | 몸 메시 | 따라가는 메시 |
+|---|---|---|
+| `BP_Enemy_Zombie` | 좀비 전신 | 없음 |
+| `BP_Enemy_ZombieCivilian` | 좀비 머리 | 좀비 팔 2, 셔츠, 바지 |
+| `BP_Enemy_ZombieVest` | 좀비 전신 | 바지, 방탄조끼 |
+| `BP_Enemy_ZombieSoldier` | 좀비 전신 | 셔츠, 바지, 방탄조끼, 파우치, 권총집, 등 패치 |
+| `BP_Enemy_ZombieHelmet` | 좀비 전신 | 위와 같고 헬멧 추가 |
+| `BP_Enemy_Soldier` | 군인 전신(감염 안 됨) | 없음 |
+
+셔츠만 입는 변형은 몸통 메시를 쓰지 않는다. 전신 메시 위에 셔츠만 입히면 등 쪽 피부가 셔츠를 뚫고 나온다.
+
 ### 락온 (`Core/ARLockOn.h`, `Character/ARLockOnComponent`)
 
 | 항목 | 값 |
