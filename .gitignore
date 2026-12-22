@@ -55,6 +55,9 @@ Plugins/*/Intermediate/
 # Bubba The Handyman (Fab, 260 MB): kept local
 /Content/Handyman/
 
+# Zombie Female: Nurse (Fab, 659 MB): kept local
+/Content/ZombieFemale/
+
 # VS 2026 solution format
 *.slnx
 Content/Animations/Player/Wraith/AM_Attack_01_Wraith.uasset

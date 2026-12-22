@@ -51,7 +51,7 @@
 - 캐릭터 Blueprint의 `FollowerMeshes`에 넣은 메시(옷, 장비)가 몸 메시에 붙어 몸의 포즈를 그대로 따라간다. 비어 있으면 몸만 보인다. 이유는 [decisions.md](decisions.md) ADR-12.
 - 플레이어 카메라가 가까운 적을 숨길 때 옷도 같이 숨는다(몸 메시의 자식이라서).
 - 플레이어도 같은 목록을 쓴다(2026-12-22). 다른 몸으로 바꿔 입힐 때는 `HiddenMaterialSlots`에 원래 몸의 재질 슬롯을 모두 넣는다. 실행 중에만 숨기므로 에디터에서는 두 몸이 겹쳐 보인다. 시험용 `BP_PlayerCharacter_CoreC`는 저장소에서 뺀 팩을 가리켜 저장소에 없다.
-- 적 변형 Blueprint는 `Content/Blueprints/Enemy/Variants/`에 있고 저장소에는 없다. 저장소에서 뺀 에셋 팩(Zombie Lite, Quantum, Tactical Soldier Outfit, Bubba The Handyman)의 메시를 가리키기 때문이다.
+- 적 변형 Blueprint는 `Content/Blueprints/Enemy/Variants/`에 있고 저장소에는 없다. 저장소에서 뺀 에셋 팩(Zombie Lite, Quantum, Tactical Soldier Outfit, Bubba The Handyman, Zombie Female: Nurse)의 메시를 가리키기 때문이다.
 
 | 변형 | 몸 메시 | 따라가는 메시 |
 |---|---|---|
@@ -60,12 +60,14 @@
 | `BP_Enemy_ZombieVest` | 좀비 전신 | 바지, 방탄조끼 |
 | `BP_Enemy_ZombieSoldier` | 좀비 전신 | 셔츠, 바지, 방탄조끼, 파우치, 권총집, 등 패치 |
 | `BP_Enemy_ZombieWorker` | 정비공 전신 | 없음 |
+| `BP_Enemy_ZombieNurse` | 간호사 전신 | 없음 |
 | `BP_Enemy_Soldier` | 군인 전신(감염 안 됨) | 없음 |
 | `BP_Enemy_SoldierTactical` | 군인 머리(감염 안 됨) | 전술 군인 복장, 헬멧 |
 
 셔츠만 입는 변형은 몸통 메시를 쓰지 않는다. 전신 메시 위에 셔츠만 입히면 등 쪽 피부가 셔츠를 뚫고 나온다.
 좀비 피부는 팩의 흰 피부가 사실적인 옷과 어울리지 않아 잿빛으로 색을 바꾼 텍스처를 쓴다(2026-12-22). 팩 원본은 고치지 않았다.
 정비공 좀비는 Quantum의 물리 에셋을 쓴다. 팩에 든 물리 에셋을 쓰면 죽을 때 몸이 25 cm쯤 떠오른다(2026-12-22).
+간호사 좀비는 뼈대를 복사해 뼈 이동 방식(Translation Retargeting)을 `Skeleton`으로 바꾼 것을 쓴다. 팩의 설정(`Animation`)으로 우리 동작을 재생하면 뼈 길이 비율이 달라 팔이 S자로 휜다(2026-12-22). 물리 에셋은 정비공과 같다.
 
 ### 락온 (`Core/ARLockOn.h`, `Character/ARLockOnComponent`)
 
