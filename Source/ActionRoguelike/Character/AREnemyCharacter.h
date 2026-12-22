@@ -8,7 +8,6 @@
 #include "AREnemyCharacter.generated.h"
 
 class UBehaviorTree;
-class USkeletalMesh;
 class UWidgetComponent;
 
 /**
@@ -44,7 +43,6 @@ public:
 	void SetPatrolWorldPoints(const TArray<FVector>& Points);
 
 protected:
-	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void OnDeath() override;
 
@@ -73,10 +71,6 @@ protected:
 	TArray<FVector> PatrolWorldPoints;
 	FVector HomeForward = FVector::ForwardVector;
 	int32 PatrolIndex = INDEX_NONE;
-
-	/** Clothes and gear drawn over the body mesh; each one follows the body's pose by bone name. Set in the data-only Blueprint. */
-	UPROPERTY(EditDefaultsOnly, Category = "Appearance")
-	TArray<TObjectPtr<USkeletalMesh>> FollowerMeshes;
 
 	/** Seconds until the body is removed after death. 0 keeps it. */
 	UPROPERTY(EditDefaultsOnly, Category = "Death", meta = (ClampMin = "0"))

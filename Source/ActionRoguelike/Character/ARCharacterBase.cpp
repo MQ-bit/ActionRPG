@@ -7,6 +7,7 @@
 #include "Animation/AnimMontage.h"
 #include "BrainComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GAS/ARAbilitySystemComponent.h"
@@ -44,6 +45,28 @@ ETeamAttitude::Type AARCharacterBase::GetTeamAttitudeTowards(const AActor& Other
 		return ETeamAttitude::Neutral;
 	}
 	return ARTeam::IsHostile(TeamId, OtherTeam) ? ETeamAttitude::Hostile : ETeamAttitude::Friendly;
+}
+
+void AARCharacterBase::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	for (USkeletalMesh* FollowerMesh : FollowerMeshes)
+	{
+		if (!FollowerMesh)
+		{
+			continue;
+		}
+		USkeletalMeshComponent* Follower = NewObject<USkeletalMeshComponent>(this);
+		// The editor reruns construction on every property change; this flag lets it remove the previous followers first.
+		Follower->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		Follower->SetSkeletalMeshAsset(FollowerMesh);
+		Follower->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Follower->bUseBoundsFromLeaderPoseComponent = true;
+		Follower->SetupAttachment(GetMesh());
+		Follower->SetLeaderPoseComponent(GetMesh());
+		Follower->RegisterComponent();
+	}
 }
 
 void AARCharacterBase::BeginPlay()
