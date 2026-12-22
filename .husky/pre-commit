@@ -1,0 +1,8 @@
+#!/bin/sh
+
+# 새로 넣는 줄만 본다. 충돌 표시와 줄 끝 공백이 있으면 막는다.
+if ! git -c core.whitespace=cr-at-eol diff --cached --check -- 'Source/*.cpp' 'Source/*.h' 'Source/*.cs'; then
+    echo ""
+    echo "[Git Hook Error] 위 줄에 충돌 표시나 줄 끝 공백이 있습니다. 고친 뒤 다시 커밋해 주세요."
+    exit 1
+fi
