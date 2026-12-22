@@ -10,6 +10,10 @@
 #include "Character/AREnemyCharacter.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -111,6 +115,58 @@ bool FARDeathTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("hitting a corpse does not kill it again"), DiedCount, 1);
 
 	F.Enemy->OnDied.Remove(Handle);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARCorpseFallsTest, "ActionRoguelike.Combat.CorpseLiesOnTheFloor", AR_TEST_FLAGS)
+bool FARCorpseFallsTest::RunTest(const FString& Parameters)
+{
+	FARCombatFixture F;
+	if (!F.Init(*this)) { return false; }
+
+	// Floor top at Z = 0. A spawned static mesh actor is Static: it refuses a mesh set after registration.
+	UStaticMeshComponent* Floor = F.Spawn<AStaticMeshActor>()->GetStaticMeshComponent();
+	Floor->SetMobility(EComponentMobility::Movable);
+	Floor->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Floor->GetOwner()->SetActorScale3D(FVector(20.f, 20.f, 1.f));
+	Floor->GetOwner()->SetActorLocation(FVector(0.f, 0.f, -50.f));
+
+	// Only the Blueprint enemy has a mesh, an anim instance and a death montage.
+	UClass* EnemyClass = LoadClass<AAREnemyCharacter>(nullptr, TEXT("/Game/Blueprints/Enemy/BP_Enemy.BP_Enemy_C"));
+	if (!TestNotNull(TEXT("BP_Enemy loaded"), EnemyClass)) { return false; }
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAREnemyCharacter* Enemy = F.WorldWrapper.GetTestWorld()->SpawnActor<AAREnemyCharacter>(EnemyClass, FVector(300.f, 0.f, 98.f), FRotator::ZeroRotator, Params);
+	if (!TestNotNull(TEXT("enemy spawned"), Enemy)) { return false; }
+	USkeletalMeshComponent* Mesh = Enemy->GetMesh();
+	Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
+	F.ASC = Enemy->FindComponentByClass<UARAbilitySystemComponent>();
+	F.ApplyDamage(-1000.f);
+	TestFalse(TEXT("the death montage plays before physics takes over"), Mesh->IsSimulatingPhysics());
+
+	constexpr float Dt = 1.f / 60.f;
+	float StartHeight = 0.f, PeakHeight = 0.f;
+	for (float Time = 0.f; Time < 3.f; Time += Dt)
+	{
+		F.WorldWrapper.TickTestWorld(Dt);
+		if (!TestTrue(TEXT("body is still there"), IsValid(Enemy))) { return false; }
+		if (Mesh->IsSimulatingPhysics())
+		{
+			const float HeadHeight = Mesh->GetBoneLocation(TEXT("head")).Z;
+			StartHeight = StartHeight == 0.f ? HeadHeight : StartHeight;
+			PeakHeight = FMath::Max(PeakHeight, HeadHeight);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the body does not spring up when physics starts (%.1f cm)"), PeakHeight - StartHeight), PeakHeight - StartHeight < 10.f);
+
+	TestTrue(TEXT("the body is a ragdoll"), Mesh->IsSimulatingPhysics());
+	TestFalse(TEXT("traces and sweeps ignore the corpse"), Mesh->IsQueryCollisionEnabled());
+	for (const FName Bone : { FName("pelvis"), FName("head") })
+	{
+		const float Height = Mesh->GetBoneLocation(Bone).Z;
+		TestTrue(FString::Printf(TEXT("%s lies on the floor (%.1f cm)"), *Bone.ToString(), Height), Height > 0.f && Height < 40.f);
+	}
 	return true;
 }
 

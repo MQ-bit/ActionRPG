@@ -81,4 +81,11 @@ protected:
 	/** Seconds until the body is removed after death. 0 keeps it. */
 	UPROPERTY(EditDefaultsOnly, Category = "Death", meta = (ClampMin = "0"))
 	float DeathLifeSpan = 4.f;
+
+	/** Seconds of DeathMontage before physics takes over. Later, the clip bends the spine past the joint limits and the body springs up. */
+	UPROPERTY(EditDefaultsOnly, Category = "Death", meta = (ClampMin = "0.01"))
+	float DeathRagdollDelay = 0.2f;
+
+private:
+	void StartRagdoll();
 };
