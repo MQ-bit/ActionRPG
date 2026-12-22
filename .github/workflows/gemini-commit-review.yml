@@ -1,0 +1,151 @@
+name: Gemini PR Review
+
+# 레포 secret GEMINI_API_KEY가 있어야 리뷰한다. 없으면 리뷰만 건너뛴다.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - main
+    paths:
+      - 'Source/**/*.cpp'
+      - 'Source/**/*.h'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: gemini-pr-review-${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review C++ PR Changes
+    runs-on: ubuntu-latest
+    # 한도 초과 시 1분 기다린 뒤 한 번 더 돌리므로 여유를 둔다
+    timeout-minutes: 15
+    env:
+      REVIEW_PROMPT: |
+        현재 Pull Request의 Unreal Engine 5.9 C++ 코드 변경사항을 리뷰하세요.
+
+        반드시 먼저 pr.diff 파일을 읽고,
+        Source 폴더에 포함된 C++ 변경사항을 검토하세요.
+
+        다음을 확인하세요.
+        - 버그, 널 포인터, 예외 상황
+        - UObject 수명과 GC: UPROPERTY, TObjectPtr, TWeakObjectPtr 누락
+        - EndPlay와 소멸자에서 델리게이트와 타이머를 정리하는지
+        - 불필요한 Tick, 매 프레임 액터 검색과 메모리 할당
+        - Gameplay Ability System: 속성은 Gameplay Effect로만 바꾸는지, 태그를 한곳에서 정의하는지
+        - 설계와 가독성
+
+        싱글 플레이 게임이므로 네트워크와 복제는 검토하지 마세요.
+        변경사항과 직접 관련된 문제를 우선하고,
+        근거가 약한 추측이나 과도한 리팩터링 제안은 피하세요.
+
+        파일을 수정하거나 Commit하지 말고
+        리뷰 결과만 한국어로 작성하세요.
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Create PR diff
+        id: create_diff
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          # Gemini 무료 등급은 분당 입력 토큰 25만 개가 한도다.
+          # CLI가 대화를 여러 번 주고받으며 diff를 다시 보내므로 이보다 큰 diff는 429로 실패하기 쉽다.
+          # 120KB에서는 다른 PR 리뷰와 같은 분에 겹치면 실패해서 80KB로 낮췄다.
+          MAX_DIFF_BYTES: '80000'
+          HAS_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+        run: |
+          # PR의 대상 브랜치(main)와 현재 PR Head 간의 diff 생성
+          # 앞뒤 문맥은 10줄만 붙인다 (80줄이면 큰 PR에서 입력 토큰 한도를 넘는다)
+          git diff \
+            --no-ext-diff \
+            --unified=10 \
+            "origin/${BASE_REF}...HEAD" \
+            -- ':(glob)Source/**/*.cpp' ':(glob)Source/**/*.h' > pr.diff
+
+          diff_bytes=$(wc -c < pr.diff)
+          echo "diff_bytes=${diff_bytes}" >> "$GITHUB_OUTPUT"
+
+          if [[ "$HAS_KEY" != "true" ]]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GEMINI_API_KEY secret이 없어 리뷰를 건너뜁니다."
+          elif [[ ! -s pr.diff ]]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "Source에서 리뷰할 C++ 변경사항이 없습니다."
+          elif (( diff_bytes > MAX_DIFF_BYTES )); then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            echo "too_large=true" >> "$GITHUB_OUTPUT"
+            echo "diff가 ${diff_bytes}바이트로 한도(${MAX_DIFF_BYTES})를 넘어 리뷰를 건너뜁니다."
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            echo "too_large=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip review for large PR
+        if: ${{ steps.create_diff.outputs.too_large == 'true' && github.event.pull_request.number }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DIFF_BYTES: ${{ steps.create_diff.outputs.diff_bytes }}
+        run: |
+          gh pr comment "$PR_NUMBER" --body "## 🤖 Gemini PR Review
+
+          C++ 변경량이 커서(diff ${DIFF_BYTES}바이트) 자동 리뷰를 건너뛰었습니다.
+          Gemini 무료 한도(분당 입력 토큰)를 넘기 때문입니다. PR을 나누거나 직접 리뷰해 주세요."
+
+      - name: Run Gemini review
+        if: ${{ steps.create_diff.outputs.has_changes == 'true' && steps.create_diff.outputs.too_large != 'true' }}
+        id: gemini_review
+        # 분당 토큰 한도(429)에 걸리면 아래에서 1분 뒤 한 번 더 돌린다
+        continue-on-error: true
+        uses: google-github-actions/run-gemini-cli@v0.1.22
+        env:
+          GEMINI_CLI_TRUST_WORKSPACE: 'true'
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: gemini-3.1-flash-lite
+          prompt: ${{ env.REVIEW_PROMPT }}
+
+      - name: Wait for quota reset
+        if: ${{ steps.gemini_review.outcome == 'failure' }}
+        shell: bash
+        run: |
+          echo "첫 리뷰가 실패했습니다. 분당 한도가 풀리도록 65초 기다린 뒤 다시 시도합니다."
+          sleep 65
+
+      - name: Retry Gemini review
+        if: ${{ steps.gemini_review.outcome == 'failure' }}
+        id: gemini_review_retry
+        uses: google-github-actions/run-gemini-cli@v0.1.22
+        env:
+          GEMINI_CLI_TRUST_WORKSPACE: 'true'
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: gemini-3.1-flash-lite
+          prompt: ${{ env.REVIEW_PROMPT }}
+
+      - name: Post review comment on PR
+        if: ${{ steps.create_diff.outputs.has_changes == 'true' && (steps.gemini_review.outputs.summary != '' || steps.gemini_review_retry.outputs.summary != '') }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_BODY: ${{ steps.gemini_review.outputs.summary || steps.gemini_review_retry.outputs.summary }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr comment "$PR_NUMBER" --body "## 🤖 Gemini PR Review
+
+          ${REVIEW_BODY}"
