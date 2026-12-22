@@ -46,11 +46,12 @@
 - 태스크가 태그로 어빌리티를 켜고, 어빌리티가 끝날 때 끝난다(정상 종료 성공, 취소·시작 실패 실패). 태스크가 중단되면 어빌리티를 취소한다.
 - 순찰, 경계, 소리 듣기는 [잠입](../stealth/) 문서에 있다.
 
-### 적의 겉모습 (`Character/AREnemyCharacter`, 2026-12-21)
+### 겉모습 (`Character/ARCharacterBase`, 2026-12-21)
 
-- 적 Blueprint의 `FollowerMeshes`에 넣은 메시(옷, 장비)가 몸 메시에 붙어 몸의 포즈를 그대로 따라간다. 비어 있으면 몸만 보인다. 이유는 [decisions.md](decisions.md) ADR-12.
+- 캐릭터 Blueprint의 `FollowerMeshes`에 넣은 메시(옷, 장비)가 몸 메시에 붙어 몸의 포즈를 그대로 따라간다. 비어 있으면 몸만 보인다. 이유는 [decisions.md](decisions.md) ADR-12.
 - 플레이어 카메라가 가까운 적을 숨길 때 옷도 같이 숨는다(몸 메시의 자식이라서).
-- 변형 Blueprint는 `Content/Blueprints/Enemy/Variants/`에 있고 저장소에는 없다. 저장소에서 뺀 에셋 팩(Zombie Lite, Quantum, Sci-Fi Trooper)의 메시를 가리키기 때문이다.
+- 플레이어도 같은 목록을 쓴다(2026-12-22). 다른 몸으로 바꿔 입힐 때는 `HiddenMaterialSlots`에 원래 몸의 재질 슬롯을 모두 넣는다. 실행 중에만 숨기므로 에디터에서는 두 몸이 겹쳐 보인다. 시험용 `BP_PlayerCharacter_CoreC`는 저장소에서 뺀 팩을 가리켜 저장소에 없다.
+- 적 변형 Blueprint는 `Content/Blueprints/Enemy/Variants/`에 있고 저장소에는 없다. 저장소에서 뺀 에셋 팩(Zombie Lite, Quantum, Sci-Fi Trooper)의 메시를 가리키기 때문이다.
 
 | 변형 | 몸 메시 | 따라가는 메시 |
 |---|---|---|
@@ -89,7 +90,7 @@
 | `GAS/ARGE_Damage` | 즉시 체력 변경 이펙트(SetByCaller) |
 | `GAS/ARGA_BasicAttack`, `GAS/ARComboState.h` | 콤보 어빌리티와, 엔진 없이 테스트하는 콤보 상태 |
 | `GAS/ARAnimNotify_AttackHit` | 몽타주의 타격 프레임에서 `Event.Attack.Hit`를 보낸다 |
-| `Character/ARCharacterBase` | 플레이어와 적의 공통 기반: ASC와 속성 소유, 팀, 사망 |
+| `Character/ARCharacterBase` | 플레이어와 적의 공통 기반: ASC와 속성 소유, 팀, 사망, 몸을 따라가는 옷 메시 |
 | `Core/ARGameMode` | 플레이어 사망 뒤 레벨 재시작 |
 | `Core/ARTeam.h` | 팀 번호와 적대 규칙 |
 | `AI/BTService_ARUpdateTargetDistance`, `AI/BTTask_ARActivateAbilityByTag` | 적이 거리를 보고 공격 어빌리티를 켠다 |

@@ -46,6 +46,9 @@ Plugins/*/Intermediate/
 /Content/SciFITrooper_Man_03/
 /Content/SciFiWarrior/
 
+# CoreCharacters Starter Kit (Fab, 476 MB): kept local
+/Content/CoreC/
+
 # VS 2026 solution format
 *.slnx
 Content/Animations/Player/Wraith/AM_Attack_01_Wraith.uasset
