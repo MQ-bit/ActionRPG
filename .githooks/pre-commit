@@ -1,0 +1,48 @@
+#!/bin/sh
+
+if ! git diff --cached --check -- Source; then
+    echo ""
+    echo "[Git Hook Error] 위 줄의 끝 공백이나 충돌 표시(<<<<<<<)를 지우고 다시 커밋해 주세요."
+    exit 1
+fi
+
+# 이번에 고친 줄: "파일<탭> --lines=시작:끝 ..."
+changed=$(git -c core.quotePath=false diff --cached -U0 --no-color --no-ext-diff --no-prefix --diff-filter=ACMR -- 'Source/*.h' 'Source/*.cpp' | awk '
+    /^\+\+\+ / { file = substr($0, 5); sub(/\t$/, "", file) }
+    /^@@ / { split($3, r, ","); n = (r[2] == "" ? 1 : r[2]) + 0; s = substr(r[1], 2) + 0
+             if (n > 0) lines[file] = lines[file] " --lines=" s ":" (s + n - 1) }
+    END { for (f in lines) print f "\t" lines[f] }')
+[ -z "$changed" ] && exit 0
+
+cf=$(command -v clang-format)
+if [ -z "$cf" ]; then
+    cf=$("$PROGRAMFILES (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' \
+        -find 'VC/Tools/Llvm/x64/bin/clang-format.exe' 2>/dev/null | tr -d '\r' | head -n 1)
+fi
+# 도구가 없거나 낮은 버전이라 규칙을 못 읽는 컴퓨터에서도 커밋은 되어야 한다.
+if [ -z "$cf" ] || ! "$cf" --style=file --assume-filename=Source/a.cpp --dump-config >/dev/null 2>&1; then
+    echo "[Git Hook] clang-format 19 이상을 찾지 못해 코드 모양 검사를 건너뜁니다."
+    exit 0
+fi
+
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+
+# clang-format은 일부러 나눈 줄을 합치거나 목록을 빈칸으로 정렬하려 든다.
+# 그런 제안은 버리고, 줄 수가 그대로인 들여쓰기와 띄어쓰기 제안만 쓴다.
+bad=$(printf '%s\n' "$changed" | while IFS='	' read -r file lines; do
+    git cat-file blob ":$file" > "$tmp"
+    "$cf" --style=file --assume-filename="$file" $lines < "$tmp" | diff "$tmp" - | awk -v file="$file" '
+        function flush() { if (old && old == new && !spaced) print file ":" at "\n" text; old = new = spaced = 0; text = "" }
+        /^[0-9]/ { flush(); at = $0 + 0; next }
+        /^</ { old++ }
+        /^>/ { new++; if ($0 ~ /^> \t* /) spaced = 1 }
+        /^[<>]/ { sub(/^</, "-"); sub(/^>/, "+"); gsub(/\t/, "→   "); text = text "    " $0 "\n" }
+        END { flush() }'
+done)
+
+if [ -n "$bad" ]; then
+    printf '%s\n\n' "$bad"
+    echo "[Git Hook Error] 위의 - 줄을 + 줄처럼 고친 뒤 git add 하고 다시 커밋해 주세요. (→ 는 탭, 규칙은 .clang-format)"
+    exit 1
+fi

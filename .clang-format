@@ -1,0 +1,31 @@
+# 언리얼 코드 스타일: 탭 들여쓰기, 중괄호는 새 줄
+BasedOnStyle: LLVM
+UseTab: ForContinuationAndIndentation
+TabWidth: 4
+IndentWidth: 4
+AccessModifierOffset: -4
+NamespaceIndentation: All
+LambdaBodyIndentation: OuterScope
+BreakBeforeBraces: Allman
+Cpp11BracedListStyle: true
+PointerAlignment: Left
+AlignAfterOpenBracket: DontAlign
+AlignOperands: DontAlign
+BreakBeforeBinaryOperators: NonAssignment
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortCaseLabelsOnASingleLine: true
+# 0은 줄 길이를 제한하지 않는다는 뜻이다
+ColumnLimit: 0
+MaxEmptyLinesToKeep: 4
+KeepEmptyLines:
+  AtStartOfFile: true
+  AtStartOfBlock: true
+  AtEndOfFile: true
+ReflowComments: false
+AlignTrailingComments:
+  Kind: Leave
+AlignEscapedNewlines: DontAlign
+FixNamespaceComments: false
+# 언리얼은 .generated.h가 마지막 include여야 해서 순서를 바꾸면 빌드가 깨진다
+SortIncludes: Never
+StatementMacros: [UCLASS, USTRUCT, UENUM, UINTERFACE, UPROPERTY, UFUNCTION, UDELEGATE, GENERATED_BODY, GENERATED_UCLASS_BODY]
