@@ -16,6 +16,7 @@ class UAnimMontage;
 class UARAbilitySystemComponent;
 class UARAttributeSet;
 class UARGameplayAbility;
+class USkeletalMesh;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FAROnCharacterDied, AARCharacterBase*);
 
@@ -50,6 +51,7 @@ public:
 	FAROnCharacterDied OnDied;
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -69,6 +71,10 @@ protected:
 	/** See ARTeam::Player / ARTeam::Enemy. A character without a team is hostile to nobody. */
 	UPROPERTY(EditDefaultsOnly, Category = "Team")
 	uint8 TeamId = ARTeam::NoTeam;
+
+	/** Clothes and gear drawn over the body mesh; each one follows the body's pose by bone name. Set in the data-only Blueprint. */
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance")
+	TArray<TObjectPtr<USkeletalMesh>> FollowerMeshes;
 
 	/** Played when the character dies. Optional. */
 	UPROPERTY(EditDefaultsOnly, Category = "Death")

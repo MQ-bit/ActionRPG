@@ -101,28 +101,6 @@ void AAREnemyCharacter::SetPatrolWorldPoints(const TArray<FVector>& Points)
 	PatrolIndex = INDEX_NONE;
 }
 
-void AAREnemyCharacter::OnConstruction(const FTransform& Transform)
-{
-	Super::OnConstruction(Transform);
-
-	for (USkeletalMesh* FollowerMesh : FollowerMeshes)
-	{
-		if (!FollowerMesh)
-		{
-			continue;
-		}
-		USkeletalMeshComponent* Follower = NewObject<USkeletalMeshComponent>(this);
-		// The editor reruns construction on every property change; this flag lets it remove the previous followers first.
-		Follower->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-		Follower->SetSkeletalMeshAsset(FollowerMesh);
-		Follower->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Follower->bUseBoundsFromLeaderPoseComponent = true;
-		Follower->SetupAttachment(GetMesh());
-		Follower->SetLeaderPoseComponent(GetMesh());
-		Follower->RegisterComponent();
-	}
-}
-
 void AAREnemyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
