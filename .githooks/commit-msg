@@ -1,5 +1,4 @@
 #!/bin/sh
-# 클론마다 한 번 켠다: git config core.hooksPath .husky
 
 # 커밋 훅에는 GIT_DIR이 비어 있을 수 있다
 GIT_DIR=$(git rev-parse --git-dir)
