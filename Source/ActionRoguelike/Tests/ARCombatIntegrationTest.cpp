@@ -7,6 +7,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AI/AREnemyAIController.h"
+#include "BrainComponent.h"
 #include "Character/AREnemyCharacter.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
@@ -22,6 +23,8 @@
 #include "GAS/ARAttributeSet.h"
 #include "GAS/ARGameplayTags.h"
 #include "GAS/ARGE_Damage.h"
+#include "NavigationPath.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig.h"
 #include "Perception/AISense_Sight.h"
@@ -58,6 +61,26 @@ namespace
 			ASC = Enemy ? Enemy->FindComponentByClass<UARAbilitySystemComponent>() : nullptr;
 			Set = ASC ? const_cast<UARAttributeSet*>(ASC->GetSet<UARAttributeSet>()) : nullptr;
 			return Test.TestNotNull(TEXT("enemy spawned with an ASC and attribute set"), Set);
+		}
+
+		/** Only the Blueprint enemy has a mesh, an anim instance and a death montage. */
+		AAREnemyCharacter* SpawnBlueprintEnemyOnFloor(FAutomationTestBase& Test, const FVector& Location)
+		{
+			// Floor top at Z = 0. A spawned static mesh actor is Static: it refuses a mesh set after registration.
+			UStaticMeshComponent* Floor = Spawn<AStaticMeshActor>()->GetStaticMeshComponent();
+			Floor->SetMobility(EComponentMobility::Movable);
+			Floor->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+			Floor->GetOwner()->SetActorScale3D(FVector(20.f, 20.f, 1.f));
+			Floor->GetOwner()->SetActorLocation(FVector(0.f, 0.f, -50.f));
+
+			UClass* EnemyClass = LoadClass<AAREnemyCharacter>(nullptr, TEXT("/Game/Blueprints/Enemy/BP_Enemy.BP_Enemy_C"));
+			if (!Test.TestNotNull(TEXT("BP_Enemy loaded"), EnemyClass)) { return nullptr; }
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AAREnemyCharacter* BlueprintEnemy = WorldWrapper.GetTestWorld()->SpawnActor<AAREnemyCharacter>(EnemyClass, Location, FRotator::ZeroRotator, Params);
+			if (!Test.TestNotNull(TEXT("enemy spawned"), BlueprintEnemy)) { return nullptr; }
+			BlueprintEnemy->GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+			return BlueprintEnemy;
 		}
 
 		void ApplyDamage(float Amount)
@@ -124,22 +147,9 @@ bool FARCorpseFallsTest::RunTest(const FString& Parameters)
 	FARCombatFixture F;
 	if (!F.Init(*this)) { return false; }
 
-	// Floor top at Z = 0. A spawned static mesh actor is Static: it refuses a mesh set after registration.
-	UStaticMeshComponent* Floor = F.Spawn<AStaticMeshActor>()->GetStaticMeshComponent();
-	Floor->SetMobility(EComponentMobility::Movable);
-	Floor->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
-	Floor->GetOwner()->SetActorScale3D(FVector(20.f, 20.f, 1.f));
-	Floor->GetOwner()->SetActorLocation(FVector(0.f, 0.f, -50.f));
-
-	// Only the Blueprint enemy has a mesh, an anim instance and a death montage.
-	UClass* EnemyClass = LoadClass<AAREnemyCharacter>(nullptr, TEXT("/Game/Blueprints/Enemy/BP_Enemy.BP_Enemy_C"));
-	if (!TestNotNull(TEXT("BP_Enemy loaded"), EnemyClass)) { return false; }
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AAREnemyCharacter* Enemy = F.WorldWrapper.GetTestWorld()->SpawnActor<AAREnemyCharacter>(EnemyClass, FVector(300.f, 0.f, 98.f), FRotator::ZeroRotator, Params);
-	if (!TestNotNull(TEXT("enemy spawned"), Enemy)) { return false; }
+	AAREnemyCharacter* Enemy = F.SpawnBlueprintEnemyOnFloor(*this, FVector(300.f, 0.f, 98.f));
+	if (!Enemy) { return false; }
 	USkeletalMeshComponent* Mesh = Enemy->GetMesh();
-	Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
 	F.ASC = Enemy->FindComponentByClass<UARAbilitySystemComponent>();
 	F.ApplyDamage(-1000.f);
@@ -167,6 +177,42 @@ bool FARCorpseFallsTest::RunTest(const FString& Parameters)
 		const float Height = Mesh->GetBoneLocation(Bone).Z;
 		TestTrue(FString::Printf(TEXT("%s lies on the floor (%.1f cm)"), *Bone.ToString(), Height), Height > 0.f && Height < 40.f);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAREnemyWalkAnimationTest, "ActionRoguelike.Combat.EnemyLegsMoveOnAPath", AR_TEST_FLAGS)
+bool FAREnemyWalkAnimationTest::RunTest(const FString& Parameters)
+{
+	FARCombatFixture F;
+	if (!F.Init(*this)) { return false; }
+	AAREnemyCharacter* Enemy = F.SpawnBlueprintEnemyOnFloor(*this, FVector(-800.f, 300.f, 98.f));
+	AAIController* Controller = Enemy ? Cast<AAIController>(Enemy->GetController()) : nullptr;
+	if (!TestNotNull(TEXT("enemy has an AI controller"), Controller)) { return false; }
+	if (UBrainComponent* Brain = Controller->GetBrainComponent()) { Brain->StopLogic(TEXT("test")); }
+
+	constexpr float Dt = 1.f / 60.f;
+	for (int32 Tick = 0; Tick < 30; ++Tick) { F.WorldWrapper.TickTestWorld(Dt); }
+
+	// The test world has no nav mesh, so the path is given by hand; the engine's path following still moves the enemy.
+	const FVector Start = Enemy->GetActorLocation();
+	const FVector Goal = Start + FVector(1500.f, 0.f, 0.f);
+	const FNavPathSharedPtr Path = MakeShared<FNavigationPath, ESPMode::ThreadSafe>(TArray<FVector>{ Start, Goal });
+	Enemy->GetCharacterMovement()->MaxWalkSpeed = 200.f;
+	TestTrue(TEXT("path accepted"), Controller->GetPathFollowingComponent()->RequestMove(FAIMoveRequest(Goal), Path).IsValid());
+
+	FFloatInterval FootAhead(UE_BIG_NUMBER, -UE_BIG_NUMBER);
+	for (float Time = 0.f; Time < 3.f; Time += Dt)
+	{
+		F.WorldWrapper.TickTestWorld(Dt);
+		if (Time > 1.f)
+		{
+			const USkeletalMeshComponent* Mesh = Enemy->GetMesh();
+			FootAhead.Include((Mesh->GetBoneLocation(TEXT("foot_l")) - Mesh->GetBoneLocation(TEXT("pelvis"))) | Enemy->GetActorForwardVector());
+		}
+	}
+	const float Moved = FVector::Dist2D(Start, Enemy->GetActorLocation());
+	TestTrue(FString::Printf(TEXT("the enemy walked (%.0f cm)"), Moved), Moved > 400.f);
+	TestTrue(FString::Printf(TEXT("the left foot swings instead of sliding (%.0f cm)"), FootAhead.Size()), FootAhead.Size() > 40.f);
 	return true;
 }
 
