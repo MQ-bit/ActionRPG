@@ -52,6 +52,9 @@ Plugins/*/Intermediate/
 # Tactical Soldier Outfit for MetaHuman (Fab): kept local
 /Content/TacticalSoldierOutfit/
 
+# Bubba The Handyman (Fab, 260 MB): kept local
+/Content/Handyman/
+
 # VS 2026 solution format
 *.slnx
 Content/Animations/Player/Wraith/AM_Attack_01_Wraith.uasset
