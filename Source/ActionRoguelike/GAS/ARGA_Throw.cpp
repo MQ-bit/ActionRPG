@@ -25,6 +25,7 @@ UARGA_Throw::UARGA_Throw()
 
 	SetAssetTags(FGameplayTagContainer(TAG_Ability_Throw.GetTag()));
 	ActivationOwnedTags.AddTag(TAG_State_Throwing.GetTag());
+	CancelAbilitiesWithTag.AddTag(TAG_Ability_StunGun.GetTag());
 	ActivationBlockedTags.AddTag(TAG_State_Attacking.GetTag());
 	ActivationBlockedTags.AddTag(TAG_State_Parkouring.GetTag());
 	ActivationBlockedTags.AddTag(TAG_State_Dead.GetTag());

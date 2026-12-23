@@ -22,6 +22,7 @@
 #include "GAS/ARAttributeSet.h"
 #include "GAS/ARGA_StunGun.h"
 #include "GAS/ARGameplayTags.h"
+#include "Throw/ARThrowable.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -224,6 +225,30 @@ bool FARStunGunViewTest::RunTest(const FString& Parameters)
 	F.Tick(1.5f);
 	TestTrue(TEXT("after the shot the camera is back"), FMath::IsNearlyEqual(Boom->TargetArmLength, FollowLength, 1.f));
 	TestTrue(TEXT("and the held sprint counts again"), F.Player->IsSprinting());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunInputTest, "ActionRoguelike.StunGun.PressAfterShotAimsAgainAndThrowEndsAim", AR_TEST_FLAGS)
+bool FARStunGunInputTest::RunTest(const FString& Parameters)
+{
+	FARStunGunFixture F;
+	if (!F.Init(*this, 500.f))
+	{
+		return false;
+	}
+	F.Player->ARFire(true);
+	F.Tick(0.4f);
+	F.Player->ARFire(false);
+	F.Tick(0.1f);
+	F.Player->ARFire(true);
+	F.Tick(1.f);
+	TestTrue(TEXT("pressed right after a shot and held: still aiming a second later"), F.Player->IsAimingGun());
+
+	AARThrowable* Bottle = F.Spawn<AARThrowable>(FVector(100.f, 0.f, 20.f));
+	F.Tick(0.1f);
+	F.Player->ARThrowAt(500.f, 300.f, 100.f);
+	TestTrue(TEXT("the throw started (control case)"), Bottle && F.Has(TAG_State_Throwing.GetTag()));
+	TestFalse(TEXT("a throw ends the aim"), F.Player->IsAimingGun());
 	return true;
 }
 

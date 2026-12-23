@@ -18,6 +18,8 @@
 UARGA_StunGun::UARGA_StunGun()
 {
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
+	// A press during the follow-through of the last shot starts the next aim.
+	bRetriggerInstancedAbility = true;
 
 	SetAssetTags(FGameplayTagContainer(TAG_Ability_StunGun.GetTag()));
 	ActivationOwnedTags.AddTag(TAG_State_GunAiming.GetTag());
