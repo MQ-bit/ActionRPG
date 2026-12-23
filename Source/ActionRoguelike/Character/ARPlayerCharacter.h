@@ -22,6 +22,7 @@ enum class EARReticle : uint8;
 class UAREnergyBarWidget;
 class UARHealthBarWidget;
 class UARThrowComponent;
+class UARGA_LedgeHang;
 class UARGA_StunGun;
 class UARGA_Throw;
 enum class EARSlidePhase : uint8;
@@ -164,8 +165,12 @@ protected:
 
 	/** Moves the camera between the follow view and the over-the-shoulder aim view. */
 	void UpdateAimCamera(float DeltaSeconds);
+
+	/** Hanging puts the capsule partly into the wall: the camera's pivot moves back, or its collision test would start inside the wall. */
+	void UpdateHangCamera(float DeltaSeconds);
 	float FollowArmLength = 0.f;
 	FVector FollowSocketOffset = FVector::ZeroVector;
+	FVector FollowTargetOffset = FVector::ZeroVector;
 
 	/** The body faces the camera while locked on or aiming, and the move direction otherwise. */
 	void UpdateFacing();
@@ -209,7 +214,7 @@ protected:
 	template <typename T>
 	T* FindAbility() const;
 
-	/** Tries a parkour move: GASP's traversal component on a pawn with GASP locomotion, the parkour ability otherwise. */
+	/** Tries a parkour move: with GASP locomotion the traversal component, then a hang from a ledge too high for it; the parkour ability otherwise. */
 	bool TryParkour();
 
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
@@ -316,6 +321,10 @@ protected:
 	/** Granted at begin play next to the startup abilities. */
 	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun")
 	TSubclassOf<UARGA_StunGun> StunGunAbilityClass;
+
+	/** Granted at begin play next to the startup abilities. */
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour")
+	TSubclassOf<UARGA_LedgeHang> LedgeHangAbilityClass;
 
 	/** Hand targets for the mantle hand IK, read by the post-process anim instance. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parkour")
@@ -496,6 +505,10 @@ protected:
 	/** How fast the camera moves between the follow view and the aim view; 0 switches at once. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
 	float AimCameraInterpSpeed = 10.f;
+
+	/** How far (cm) the camera's pivot moves away from the wall while hanging from a ledge. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0"))
+	float HangCameraBackCm = 40.f;
 
 	/** Time (s) the camera takes to follow the capsule's height change when crouching or standing up. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))

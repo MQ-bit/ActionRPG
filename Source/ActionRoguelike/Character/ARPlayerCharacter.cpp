@@ -19,6 +19,7 @@
 #include "GAS/ARAbilitySystemComponent.h"
 #include "GAS/ARGA_Parkour.h"
 #include "GAS/ARAttributeSet.h"
+#include "GAS/ARGA_LedgeHang.h"
 #include "GAS/ARGA_StunGun.h"
 #include "GAS/ARGA_Throw.h"
 #include "GAS/ARGameplayTags.h"
@@ -77,6 +78,7 @@ AARPlayerCharacter::AARPlayerCharacter()
 	ThrowComponent = CreateDefaultSubobject<UARThrowComponent>(TEXT("Throw"));
 	ThrowAbilityClass = UARGA_Throw::StaticClass();
 	StunGunAbilityClass = UARGA_StunGun::StaticClass();
+	LedgeHangAbilityClass = UARGA_LedgeHang::StaticClass();
 	static ConstructorHelpers::FObjectFinder<UInputAction> Fire(TEXT("/Game/Input/IA_Fire.IA_Fire"));
 	FireAction = Fire.Object;
 
@@ -346,6 +348,7 @@ void AARPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateSlideStance();
 	UpdateFacing();
 	UpdateAimCamera(DeltaSeconds);
+	UpdateHangCamera(DeltaSeconds);
 	UpdateCameraHiddenBodies();
 	UpdatePistolHold();
 }
@@ -386,6 +389,18 @@ void AARPlayerCharacter::UpdateAimCamera(float DeltaSeconds)
 		DeltaSeconds, AimCameraInterpSpeed);
 	CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, bAiming ? AimSocketOffset : FollowSocketOffset,
 		DeltaSeconds, AimCameraInterpSpeed);
+}
+
+void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
+{
+	// Without GASP locomotion nothing hangs, and the parkour ability moves the pivot itself.
+	if (!UsesGaspLocomotion())
+	{
+		return;
+	}
+	const bool bHanging = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag());
+	const FVector Back = bHanging ? GetActorForwardVector() * -HangCameraBackCm : FVector::ZeroVector;
+	CameraBoom->TargetOffset = FMath::VInterpTo(CameraBoom->TargetOffset, FollowTargetOffset + Back, DeltaSeconds, AimCameraInterpSpeed);
 }
 
 void AARPlayerCharacter::UpdateCameraHiddenBodies()
@@ -526,6 +541,7 @@ void AARPlayerCharacter::BeginPlay()
 	CameraBoomBaseZ = CameraBoom->GetRelativeLocation().Z;
 	FollowArmLength = CameraBoom->TargetArmLength;
 	FollowSocketOffset = CameraBoom->SocketOffset;
+	FollowTargetOffset = CameraBoom->TargetOffset;
 	// The shadow stays when the camera hides the body against a wall, so the player still sees where the character is.
 	TArray<USceneComponent*> BodyParts;
 	GetMesh()->GetChildrenComponents(true, BodyParts);
@@ -554,6 +570,10 @@ void AARPlayerCharacter::BeginPlay()
 	if (StunGunAbilityClass)
 	{
 		AbilitySystemComponent->GiveStartupAbility(StunGunAbilityClass);
+	}
+	if (LedgeHangAbilityClass)
+	{
+		AbilitySystemComponent->GiveStartupAbility(LedgeHangAbilityClass);
 	}
 
 	if (ParkourIKAnimClass)
@@ -733,6 +753,7 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 	const bool bParkourTakesInput = UsesGaspLocomotion();
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
 		|| (!bParkourTakesInput && AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
+		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag())
 		|| IsSliding()
 		|| (HardLandingMontage && GetMesh()->GetAnimInstance() && GetMesh()->GetAnimInstance()->Montage_IsPlaying(HardLandingMontage)))
 	{
@@ -784,6 +805,11 @@ void AARPlayerCharacter::ARCrouch()
 {
 	if (IsSliding())
 	{
+		return;
+	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
+	{
+		FindAbility<UARGA_LedgeHang>()->LetGo();
 		return;
 	}
 	if (bIsCrouched)
@@ -1008,6 +1034,11 @@ void AARPlayerCharacter::OnJumpInput()
 	{
 		return;
 	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
+	{
+		FindAbility<UARGA_LedgeHang>()->ClimbUp();
+		return;
+	}
 	// The press waits for the move's end and goes to the next obstacle (ParkourBufferTick); a GASP move may become a jump off its top.
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
 	{
@@ -1066,7 +1097,11 @@ bool AARPlayerCharacter::TryParkour()
 	{
 		// GASP's own traversal as it is (Docs/features/parkour/decisions.md, ADR-16): the parkour ability is not used on this pawn.
 		const FTraversalResult Result = TryTraversalAction();
-		return !Result.bTraversalCheckFailed && !Result.bMontageSelectionFailed;
+		if (!Result.bTraversalCheckFailed && !Result.bMontageSelectionFailed)
+		{
+			return true;
+		}
+		return !UsesAimView() && AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_LedgeHang.GetTag()));
 	}
 	return AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Parkour.GetTag()));
 }
