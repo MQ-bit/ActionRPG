@@ -16,6 +16,15 @@
 | `S_Throw_Drop` | `impactGeneric_light_000.ogg` | Impact Sounds 1.0 |
 | `S_Throw_Explode` | `explosionCrunch_002.ogg`와 `lowFrequency_explosion_000.ogg`를 겹침(44.1kHz) | Sci-Fi Sounds 1.0 |
 
+## 소리 (`Content/Audio/StunGun`)
+
+Kenney의 Sci-Fi Sounds 1.0(CC0) 소리를 고쳐서 만들었습니다.
+
+| 자산 | 원본 파일 | 고친 것 |
+|---|---|---|
+| `S_StunGun_Fire` | `laserSmall_001.ogg`, `laserLarge_004.ogg` | 두 번째 소리의 900 Hz 아래를 깎아 겹침 |
+| `S_StunGun_Ready` | `laserSmall_002.ogg` | 거꾸로 재생 |
+
 ## 애니메이션 (`Content/Animations/Enemy`)
 
 Quaternius의 Universal Animation Library 1, 2(CC0, https://creativecommons.org/publicdomain/zero/1.0/) 클립을 마네킹으로 리타깃했습니다. 두 동작이 이어지도록 누운 위치와 팔을 맞췄습니다.
@@ -35,7 +44,7 @@ Kenney Particle Pack(https://kenney.nl/assets/particle-pack)의 CC0 자산입니
 | `T_Throw_Debris` | `dirt_01.png` |
 | `T_Throw_Aura` | `twirl_02.png` |
 
-Niagara 시스템(`NS_Throw_Impact`, `NS_Throw_HoldAura`)은 엔진 기본 템플릿(DefaultSystem, OmnidirectionalBurst, Fountain)에서 만들었습니다. `NS_Throw_Explosion`은 엔진 템플릿 SimpleExplosion을 그대로 복사했습니다.
+Niagara 시스템(`NS_Throw_Impact`, `NS_Throw_HoldAura`)은 엔진 기본 템플릿(DefaultSystem, OmnidirectionalBurst, Fountain)에서 만들었습니다. `NS_Throw_Explosion`은 엔진 템플릿 SimpleExplosion을 그대로 복사했습니다. 스턴건의 `NS_StunGun_Bolt`와 `NS_StunGun_Sparks`(`Content/VFX/StunGun`)는 엔진 템플릿 DynamicBeam과 OmnidirectionalBurst에서 만들었습니다.
 
 ## 던지는 물건 (`Content/Props/Throwables`)
 
