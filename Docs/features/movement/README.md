@@ -112,7 +112,7 @@ GASP 폰:
 
 다리는 모션 매칭이 그대로 움직이고, 상체(`spine_01`부터 위)만 권총을 겨누는 자세로 바꾼다.
 
-- 켜고 끄기: `1` 키(`IA_EquipPistol`, `IMC_Default`)로 꺼내고, 다시 누르면 넣는다. 콘솔 명령 `ARPistol`도 같은 경로다.
+- 켜고 끄기: `1` 키(`IA_EquipPistol`, `IMC_Default`)로 꺼내고, 다시 누르면 넣는다. 콘솔 명령 `ARPistol`도 같은 경로다. 총을 넣은 채 마우스 왼쪽을 눌러도 꺼내며 조준한다([스턴건](../combat/README.md), 2026-12-23).
 - 클립: `BP_PlayerCharacter_GASP`의 `PistolHoldAnim` = `MF_Pistol_Idle_ADS`(Lyra 계열 권총 클립, UE5 마네킹 스켈레톤). 지정이 없으면 아무 일도 없다.
 - 켜져 있고 활성 몽타주가 없으면 클립을 `UpperBody` 슬롯에 반복 재생한다. 파쿠르·착지·웅크리기·투척 몽타주가 시작되면 그쪽이 이기고, 끝나면 다시 건다.
 - 권총 메시: 캐릭터의 `PistolMesh` 컴포넌트(충돌 없음)가 오른손 아래 `weapon_r` 본에 붙어 있다. `BP_PlayerCharacter_GASP`에서 `SM_CoopersonB9_00a`(FPSHandguns VOL4 팩, 공개 레포에서 제외)를 위치 (2, 0, -6)으로 지정했다.

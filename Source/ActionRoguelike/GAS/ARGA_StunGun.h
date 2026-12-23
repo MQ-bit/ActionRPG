@@ -1,0 +1,89 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GAS/ARGameplayAbility.h"
+#include "ARGA_StunGun.generated.h"
+
+class AARCharacterBase;
+class UAnimSequenceBase;
+
+/**
+ * Stun gun, active from the trigger press to just after the shot. While active it holds State.GunAiming, which the player's camera,
+ * facing and reticle follow; ReleaseTrigger shoots, a cancel does not. A hit staggers a hostile character without damage and tells it
+ * where the shot came from. One charge: a shot starts Cooldown.StunGun; the gun can be aimed while it recharges but does not shoot.
+ */
+UCLASS()
+class ACTIONROGUELIKE_API UARGA_StunGun : public UARGameplayAbility
+{
+	GENERATED_BODY()
+
+public:
+	UARGA_StunGun();
+
+	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+
+	/** Always passes: the charge gates the shot (IsCharged), not the aim. */
+	virtual bool CheckCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+	virtual void ApplyCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo) const override;
+
+	/** Shoots as soon as the gun is up (RaiseSeconds after the press). */
+	void ReleaseTrigger();
+
+	bool IsCharged() const;
+
+	/**
+	 * The hostile character a shot would hit now, or null. The shot flies from the shoulder toward the point under the camera's centre,
+	 * up to Range, and stops at the first thing in its way (OutHit).
+	 */
+	AARCharacterBase* TraceShot(FHitResult& OutHit) const;
+
+protected:
+	UFUNCTION()
+	void Shoot();
+
+	UFUNCTION()
+	void EndAim();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))
+	float Range = 800.f;
+
+	/** Seconds until a shot is ready again. Longer than StaggerSeconds, or one enemy could be held in place forever. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0.1"))
+	float RechargeSeconds = 4.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))
+	float StaggerSeconds = 1.f;
+
+	/** How far (cm) enemies hear a shot. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))
+	float NoiseRadius = 400.f;
+
+	/** A quick tap still raises the gun this long before it shoots. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))
+	float RaiseSeconds = 0.2f;
+
+	/** The aim view stays this long after the shot. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0.01"))
+	float FollowThroughSeconds = 0.35f;
+
+	/** Height (cm) of the held gun above the capsule's centre; a crouched shot clears 1 m cover. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun")
+	float ShoulderHeight = 50.f;
+
+	/** Radius (cm) of the swept shot. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))
+	float ShotRadius = 5.f;
+
+	/** Recoil baked onto the pistol hold (Tools/Gasp/bake_stun_gun_recoil.py); an additive clip would weaken the hold in the shared slot. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun")
+	TObjectPtr<UAnimSequenceBase> FireAnim;
+
+private:
+	double PressTime = 0.0;
+	bool bTriggerReleased = false;
+};
