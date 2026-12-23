@@ -21,6 +21,7 @@ class UARCrosshairWidget;
 class UAREnergyBarWidget;
 class UARHealthBarWidget;
 class UARThrowComponent;
+class UARGA_StunGun;
 class UARGA_Throw;
 enum class EARSlidePhase : uint8;
 struct FInputActionValue;
@@ -60,7 +61,7 @@ public:
 	UFUNCTION(Exec)
 	void ARSprint(bool bSprint);
 
-	/** Sprint is held and allowed: not locked on (strafing), attacking, aiming a throw or crouched. */
+	/** Sprint is held and allowed: not locked on (strafing), attacking, aiming (a throw or the gun) or crouched. */
 	bool IsSprinting() const;
 
 	/** Crouches, or stands up if crouched (and there is room); from a sprint it slides, then stands up (a low ceiling keeps the crouch). Bound to CrouchAction; also an exec command for tests. */
@@ -89,6 +90,12 @@ public:
 	/** Console command `ARThrowStyle N`: equips the throw ability's style N (0 = first) from the next throw on. */
 	UFUNCTION(Exec)
 	void ARThrowStyle(int32 Index);
+
+	/** Console command `ARFire 1` / `ARFire 0`: same path as pressing / releasing the fire input, for testing without a mouse. */
+	UFUNCTION(Exec)
+	void ARFire(bool bPress);
+
+	bool IsAimingGun() const;
 
 	/** Tells hostile listeners (enemy hearing) about a noise of RadiusCm at the feet. 0 or less does nothing. `ar.Noise.Debug 1` draws it. */
 	void ReportNoise(float RadiusCm);
@@ -182,6 +189,19 @@ protected:
 	void ThrowAt(const FVector& Target, bool bFollowsReticle);
 	void OnAimCanceled();
 
+	/** The camera is over the shoulder with the reticle on: aiming a throw, holding a prop or aiming the gun. */
+	bool UsesAimView() const;
+
+	/** Fire press draws the gun if it is away and aims it, the release shoots. Ignored while the body is busy. */
+	void OnFirePressed();
+	void OnFireReleased();
+	/** Stops aiming the gun without a shot. */
+	void CancelGunAim();
+
+	/** This character's instance of a granted ability, or null. */
+	template <typename T>
+	T* FindAbility() const;
+
 	/** Tries a parkour move: GASP's traversal component on a pawn with GASP locomotion, the parkour ability otherwise. */
 	bool TryParkour();
 
@@ -240,7 +260,7 @@ protected:
 	UFUNCTION(Exec)
 	void ARAttack();
 
-	/** Console command `ARPistol`: starts or stops holding a pistol (PistolHoldAnim on the upper body). */
+	/** Console command `ARPistol`: starts or stops holding a pistol (PistolHoldAnim on the upper body); putting it away also stops aiming it. */
 	UFUNCTION(Exec)
 	void ARPistol();
 
@@ -286,6 +306,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Throw")
 	TSubclassOf<UARGA_Throw> ThrowAbilityClass;
 
+	/** Granted at begin play next to the startup abilities. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun")
+	TSubclassOf<UARGA_StunGun> StunGunAbilityClass;
+
 	/** Hand targets for the mantle hand IK, read by the post-process anim instance. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parkour")
 	TObjectPtr<UARParkourIKComponent> ParkourIK;
@@ -318,6 +342,10 @@ protected:
 	/** Held to aim a throw, released to throw. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> AimAction;
+
+	/** Held to aim the stun gun, released to shoot. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> FireAction;
 
 	/** Held to walk instead of jog. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")

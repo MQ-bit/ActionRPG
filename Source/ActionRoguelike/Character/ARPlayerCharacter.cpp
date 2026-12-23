@@ -19,6 +19,7 @@
 #include "GAS/ARAbilitySystemComponent.h"
 #include "GAS/ARGA_Parkour.h"
 #include "GAS/ARAttributeSet.h"
+#include "GAS/ARGA_StunGun.h"
 #include "GAS/ARGA_Throw.h"
 #include "GAS/ARGameplayTags.h"
 #include "InputActionValue.h"
@@ -39,6 +40,7 @@
 #include "Throw/ARThrowComponent.h"
 #include "Throw/ARThrowStyle.h"
 #include "Types/TagTypes.h"
+#include "UObject/ConstructorHelpers.h"
 
 static TAutoConsoleVariable<int32> CVarNoiseDebug(TEXT("ar.Noise.Debug"), 0, TEXT("1: draw every player noise as a sphere of its hearing radius for 2 s."));
 
@@ -74,6 +76,9 @@ AARPlayerCharacter::AARPlayerCharacter()
 	LockOn = CreateDefaultSubobject<UARLockOnComponent>(TEXT("LockOn"));
 	ThrowComponent = CreateDefaultSubobject<UARThrowComponent>(TEXT("Throw"));
 	ThrowAbilityClass = UARGA_Throw::StaticClass();
+	StunGunAbilityClass = UARGA_StunGun::StaticClass();
+	static ConstructorHelpers::FObjectFinder<UInputAction> Fire(TEXT("/Game/Input/IA_Fire.IA_Fire"));
+	FireAction = Fire.Object;
 
 	PistolMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PistolMesh"));
 	PistolMeshComponent->SetupAttachment(GetMesh(), TEXT("weapon_r"));
@@ -100,7 +105,7 @@ void AARPlayerCharacter::ARSprint(bool bSprint)
 
 bool AARPlayerCharacter::IsSprinting() const
 {
-	return bSprintHeld && !bIsCrouched && !LockOn->IsLockedOn() && !ThrowComponent->IsAiming()
+	return bSprintHeld && !bIsCrouched && !LockOn->IsLockedOn() && !ThrowComponent->IsAiming() && !IsAimingGun()
 		&& !AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag());
 }
 
@@ -192,6 +197,7 @@ void AARPlayerCharacter::Landed(const FHitResult& Hit)
 	ReportNoise(ARNoise::LandingRadius(FallHeight, LandingMinNoiseHeight, LandingMaxNoiseHeight, LandingMinNoiseRadius, LandingMaxNoiseRadius));
 	if (HardLandingMontage && FallHeight >= HardLandingMinHeight)
 	{
+		CancelGunAim();
 		PlayAnimMontage(HardLandingMontage);
 	}
 }
@@ -353,8 +359,7 @@ void AARPlayerCharacter::UpdateFacing()
 	}
 	// Set from the state every tick: lock-on and aiming overlap, so saved-and-restored flags would go stale.
 	// Through the throw too: orienting to movement right after the release spins a backpedalling body to face the camera.
-	const bool bAiming = ThrowComponent->IsAiming() || ThrowComponent->GetHeld()
-		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Throwing.GetTag());
+	const bool bAiming = UsesAimView() || AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Throwing.GetTag());
 	const bool bFaceCamera = LockOn->IsLockedOn() || bAiming;
 	if (UsesGaspLocomotion())
 	{
@@ -372,7 +377,7 @@ void AARPlayerCharacter::UpdateAimCamera(float DeltaSeconds)
 {
 	// The throw keeps the prop until its release frame: the view stays close through the windup and pulls back as it flies. The
 	// reticle stays as long: the throw goes where it points at the release (GetReleaseTarget).
-	const bool bAiming = ThrowComponent->IsAiming() || ThrowComponent->GetHeld();
+	const bool bAiming = UsesAimView();
 	if (Crosshair)
 	{
 		Crosshair->SetAiming(bAiming);
@@ -453,7 +458,7 @@ void AARPlayerCharacter::UpdateCrouchCamera()
 void AARPlayerCharacter::PlayCrouchTransition(bool bEnter)
 {
 	UAnimMontage* Montage = bEnter ? CrouchEnterMontage : CrouchExitMontage;
-	if (Montage && !bSuppressCrouchTransition && ARMovement::ShouldPlayCrouchTransition(GetVelocity().Size2D(), IsBodyBusy()))
+	if (Montage && !bSuppressCrouchTransition && ARMovement::ShouldPlayCrouchTransition(GetVelocity().Size2D(), IsBodyBusy() || IsAimingGun()))
 	{
 		PlayAnimMontage(Montage);
 	}
@@ -545,6 +550,10 @@ void AARPlayerCharacter::BeginPlay()
 	if (ThrowAbilityClass)
 	{
 		AbilitySystemComponent->GiveStartupAbility(ThrowAbilityClass);
+	}
+	if (StunGunAbilityClass)
+	{
+		AbilitySystemComponent->GiveStartupAbility(StunGunAbilityClass);
 	}
 
 	if (ParkourIKAnimClass)
@@ -660,6 +669,12 @@ void AARPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			// A cancelled press (e.g. focus lost) stops aiming without a throw.
 			EIC->BindAction(AimAction, ETriggerEvent::Canceled, this, &AARPlayerCharacter::OnAimCanceled);
 		}
+		if (FireAction)
+		{
+			EIC->BindAction(FireAction, ETriggerEvent::Started, this, &AARPlayerCharacter::OnFirePressed);
+			EIC->BindAction(FireAction, ETriggerEvent::Completed, this, &AARPlayerCharacter::OnFireReleased);
+			EIC->BindAction(FireAction, ETriggerEvent::Canceled, this, &AARPlayerCharacter::CancelGunAim);
+		}
 		if (CrouchAction)
 		{
 			EIC->BindAction(CrouchAction, ETriggerEvent::Started, this, &AARPlayerCharacter::ARCrouch);
@@ -734,6 +749,10 @@ void AARPlayerCharacter::OnActionTagChanged(const FGameplayTag /*Tag*/, int32 /*
 {
 	const bool bHide = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
 		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag());
+	if (bHide)
+	{
+		CancelGunAim();
+	}
 	for (const FName Bone : ActionHiddenBones)
 	{
 		if (bHide)
@@ -837,6 +856,7 @@ void AARPlayerCharacter::OnAimStarted()
 	}
 	if (ThrowComponent->GrabTarget())
 	{
+		CancelGunAim();
 		StopCrouchAnimations();
 		ThrowComponent->StartAim();
 	}
@@ -857,6 +877,64 @@ void AARPlayerCharacter::OnAimCanceled()
 {
 	ThrowComponent->StopAim();
 	ThrowComponent->DropHeld();
+}
+
+void AARPlayerCharacter::ARFire(bool bPress)
+{
+	if (bPress)
+	{
+		OnFirePressed();
+	}
+	else
+	{
+		OnFireReleased();
+	}
+}
+
+bool AARPlayerCharacter::IsAimingGun() const
+{
+	return AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_GunAiming.GetTag());
+}
+
+bool AARPlayerCharacter::UsesAimView() const
+{
+	return ThrowComponent->IsAiming() || ThrowComponent->GetHeld() || IsAimingGun();
+}
+
+void AARPlayerCharacter::OnFirePressed()
+{
+	if (!IsBodyBusy() && AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_StunGun.GetTag())))
+	{
+		bHoldingPistol = true;
+		StopCrouchAnimations();
+	}
+}
+
+void AARPlayerCharacter::OnFireReleased()
+{
+	if (UARGA_StunGun* Gun = FindAbility<UARGA_StunGun>())
+	{
+		Gun->ReleaseTrigger();
+	}
+}
+
+void AARPlayerCharacter::CancelGunAim()
+{
+	const FGameplayTagContainer GunTags(TAG_Ability_StunGun.GetTag());
+	AbilitySystemComponent->CancelAbilities(&GunTags);
+}
+
+template <typename T>
+T* AARPlayerCharacter::FindAbility() const
+{
+	for (const FGameplayAbilitySpec& Spec : AbilitySystemComponent->GetActivatableAbilities())
+	{
+		if (T* Ability = Cast<T>(Spec.GetPrimaryInstance()))
+		{
+			return Ability;
+		}
+	}
+	return nullptr;
 }
 
 void AARPlayerCharacter::OnDeath()
@@ -890,14 +968,10 @@ void AARPlayerCharacter::ThrowAt(const FVector& Target, bool bFollowsReticle)
 
 void AARPlayerCharacter::ARThrowStyle(int32 Index)
 {
-	for (const FGameplayAbilitySpec& Spec : AbilitySystemComponent->GetActivatableAbilities())
+	if (UARGA_Throw* Throw = FindAbility<UARGA_Throw>())
 	{
-		if (UARGA_Throw* Throw = Cast<UARGA_Throw>(Spec.GetPrimaryInstance()))
-		{
-			const FString Result = Throw->EquipStyle(Index) ? GetNameSafe(ThrowComponent->GetStyle()) : TEXT("mid-throw or no such style");
-			UE_LOG(LogTemp, Log, TEXT("ARThrowStyle %d of %d: %s"), Index, Throw->GetStyleCount(), *Result);
-			return;
-		}
+		const FString Result = Throw->EquipStyle(Index) ? GetNameSafe(ThrowComponent->GetStyle()) : TEXT("mid-throw or no such style");
+		UE_LOG(LogTemp, Log, TEXT("ARThrowStyle %d of %d: %s"), Index, Throw->GetStyleCount(), *Result);
 	}
 }
 
@@ -1060,6 +1134,10 @@ void AARPlayerCharacter::ARAttack()
 void AARPlayerCharacter::ARPistol()
 {
 	bHoldingPistol = !bHoldingPistol;
+	if (!bHoldingPistol)
+	{
+		CancelGunAim();
+	}
 	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
 	if (!bHoldingPistol && Anim && PistolHoldMontage.IsValid())
 	{
