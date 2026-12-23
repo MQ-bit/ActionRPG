@@ -11,8 +11,9 @@ class UAnimSequenceBase;
 
 /**
  * Stun gun, active from the trigger press to just after the shot. While active it holds State.GunAiming, which the player's camera,
- * facing and reticle follow; ReleaseTrigger shoots, a cancel does not. A hit staggers a hostile character without damage and tells it
- * where the shot came from. One charge: a shot starts Cooldown.StunGun; the gun can be aimed while it recharges but does not shoot.
+ * facing and reticle follow; ReleaseTrigger shoots, a cancel does not. A hit takes no health: an enemy that is surprised (not hunting,
+ * shot from outside its sight cone) is knocked out, any other hostile character staggers; an enemy then searches where the shot came
+ * from. One charge: a shot starts Cooldown.StunGun; the gun can be aimed while it recharges but does not shoot.
  */
 UCLASS()
 class ACTIONROGUELIKE_API UARGA_StunGun : public UARGameplayAbility
@@ -58,6 +59,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))
 	float StaggerSeconds = 1.f;
+
+	/** How long a surprised enemy is out, falling (1.6 s) and getting up (2 s) included. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "4"))
+	float KnockOutSeconds = 10.f;
 
 	/** How far (cm) enemies hear a shot. */
 	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))

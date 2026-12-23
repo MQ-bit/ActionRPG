@@ -4,6 +4,7 @@
 
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "AbilitySystemComponent.h"
+#include "AI/AREnemyAIController.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
@@ -104,7 +105,15 @@ void UARGA_StunGun::Shoot()
 	FHitResult Hit;
 	if (AARCharacterBase* Victim = TraceShot(Hit))
 	{
-		Victim->Stagger(FVector::ZeroVector, StaggerSeconds);
+		const AAREnemyAIController* Brain = Cast<AAREnemyAIController>(Victim->GetController());
+		if (Brain && Brain->CanBeSurprisedFrom(Hit.TraceStart))
+		{
+			Victim->KnockOut(KnockOutSeconds);
+		}
+		else
+		{
+			Victim->Stagger(FVector::ZeroVector, StaggerSeconds);
+		}
 		// The amount is only the stimulus strength here: the shot takes no health.
 		UAISense_Damage::ReportDamageEvent(GetWorld(), Victim, Shooter, 1.f, Hit.TraceStart, Hit.ImpactPoint);
 	}

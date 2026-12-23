@@ -113,6 +113,23 @@ namespace
 	};
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertSurpriseTest, "ActionRoguelike.Alert.CanSurprise", AR_TEST_FLAGS)
+bool FARAlertSurpriseTest::RunTest(const FString& Parameters)
+{
+	const FARAlertTuning T;
+	const auto From = [&T](float Degrees, bool bHunting)
+	{
+		const FVector Forward(0.f, 1.f, 0.f);
+		return ARAlert::CanSurprise(bHunting, Forward, Forward.RotateAngleAxis(Degrees, FVector::UpVector) * 500.f + FVector(0.f, 0.f, 200.f), T);
+	};
+	TestTrue(TEXT("from behind"), From(180.f, false));
+	TestTrue(TEXT("just outside the sight cone, either side"), From(101.f, false) && From(-101.f, false));
+	TestFalse(TEXT("just inside the sight cone"), From(99.f, false) || From(-99.f, false));
+	TestFalse(TEXT("from the front"), From(0.f, false));
+	TestFalse(TEXT("from behind while hunting"), From(180.f, true));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertMarkerTest, "ActionRoguelike.Alert.Marker", AR_TEST_FLAGS)
 bool FARAlertMarkerTest::RunTest(const FString& Parameters)
 {

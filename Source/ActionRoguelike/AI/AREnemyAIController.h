@@ -67,6 +67,9 @@ public:
 	/** The noise picked last by HandleHeardNoise; false if none was picked yet. */
 	bool GetLastHeardNoise(ARNoise::FARNoiseEvent& OutNoise) const;
 
+	/** A shot from Location would surprise the pawn, see ARAlert::CanSurprise. */
+	bool CanBeSurprisedFrom(const FVector& Location) const;
+
 	float GetAlertGauge() const { return AlertGauge; }
 	ARAlert::EState GetAlertState() const { return AlertState; }
 
@@ -79,6 +82,12 @@ protected:
 	void OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
 
 	void AlertTimerTick();
+
+	/** The pawn is knocked out: it neither sees nor hears, and its alert stands still. */
+	bool IsUnconscious() const;
+
+	/** Shows the state on the enemy's marker, only when it changed (gauge in 1% steps) so the widget is not rebuilt every tick. */
+	void ShowAlert(ARAlert::EState State, float Gauge);
 
 	/** Location on the nav mesh near Location (within 5 m), or Location itself: MoveTo fails on a point off the nav mesh. */
 	FVector ToNavigable(const FVector& Location) const;

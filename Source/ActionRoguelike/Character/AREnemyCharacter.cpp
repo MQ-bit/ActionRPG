@@ -3,6 +3,7 @@
 #include "Character/AREnemyCharacter.h"
 
 #include "AI/AREnemyAIController.h"
+#include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/WidgetComponent.h"
@@ -12,6 +13,7 @@
 #include "UI/ARAlertMarkerWidget.h"
 #include "UI/ARHealthBarWidget.h"
 #include "UI/ARLockOnMarkerWidget.h"
+#include "UObject/ConstructorHelpers.h"
 
 AAREnemyCharacter::AAREnemyCharacter()
 {
@@ -36,6 +38,11 @@ AAREnemyCharacter::AAREnemyCharacter()
 	GetCharacterMovement()->MaxWalkSpeed = 300.f;
 	// Path following sets the velocity directly by default; the anim Blueprint reads zero acceleration as standing still.
 	GetCharacterMovement()->GetNavMovementProperties()->bUseAccelerationForPaths = true;
+
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> KnockOutAnim(TEXT("/Game/Animations/Enemy/AM_Enemy_KnockedOut.AM_Enemy_KnockedOut"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> GetUpAnim(TEXT("/Game/Animations/Enemy/AM_Enemy_GetUp.AM_Enemy_GetUp"));
+	KnockOutMontage = KnockOutAnim.Object;
+	GetUpMontage = GetUpAnim.Object;
 
 	HealthBarComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("HealthBar"));
 	HealthBarComponent->SetupAttachment(RootComponent);
@@ -136,6 +143,11 @@ void AAREnemyCharacter::OnDeath()
 		SetLifeSpan(DeathLifeSpan);
 	}
 
+	if (IsKnockedOut())
+	{
+		StartRagdoll();
+		return;
+	}
 	// The death clips only start the fall and end on the feet: physics has to finish it, or the body blends back to idle.
 	FTimerHandle RagdollTimer;
 	GetWorldTimerManager().SetTimer(RagdollTimer, this, &AAREnemyCharacter::StartRagdoll, DeathRagdollDelay);

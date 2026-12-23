@@ -16,6 +16,15 @@
 | `S_Throw_Drop` | `impactGeneric_light_000.ogg` | Impact Sounds 1.0 |
 | `S_Throw_Explode` | `explosionCrunch_002.ogg`와 `lowFrequency_explosion_000.ogg`를 겹침(44.1kHz) | Sci-Fi Sounds 1.0 |
 
+## 애니메이션 (`Content/Animations/Enemy`)
+
+Quaternius의 Universal Animation Library 1, 2(CC0, https://creativecommons.org/publicdomain/zero/1.0/) 클립을 마네킹으로 리타깃했습니다. 두 동작이 이어지도록 누운 위치와 팔을 맞췄습니다.
+
+| 자산 | 원본 클립 | 묶음 |
+|---|---|---|
+| `A_Enemy_KnockedOut` | `Death01` | Universal Animation Library |
+| `A_Enemy_GetUp` | `LayToIdle` | Universal Animation Library 2 |
+
 ## 이펙트 텍스처 (`Content/VFX/Throw/Textures`)
 
 Kenney Particle Pack(https://kenney.nl/assets/particle-pack)의 CC0 자산입니다. "PNG (Transparent)" 폴더의 512x512 이미지를 그대로 가져왔습니다.

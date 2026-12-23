@@ -159,6 +159,11 @@ void AAREnemyAIController::UpdateAlert(float Dt)
 	{
 		return;
 	}
+	if (IsUnconscious())
+	{
+		ShowAlert(ARAlert::EState::Unaware, 0.f);
+		return;
+	}
 
 	AActor* Seen = SeenActor.Get();
 	const bool bSearching = BlackboardComp->IsVectorValueSet(ARBlackboard::LastKnownLocation);
@@ -219,22 +224,41 @@ void AAREnemyAIController::UpdateAlert(float Dt)
 		}
 	}
 
-	// Pushed only on change (gauge in 1% steps) so the widget is not rebuilt every tick.
-	if (AlertState != ShownState || FMath::Abs(AlertGauge - ShownGauge) >= 0.01f)
-	{
-		ShownState = AlertState;
-		ShownGauge = AlertGauge;
-		if (AAREnemyCharacter* Enemy = Cast<AAREnemyCharacter>(GetPawn()))
-		{
-			Enemy->SetAlertDisplay(AlertState, AlertGauge);
-		}
-	}
+	ShowAlert(AlertState, AlertGauge);
 
 	if (CVarAlertDebug.GetValueOnGameThread() != 0)
 	{
 		DrawDebugString(GetWorld(), ControlledPawn->GetActorLocation() + FVector(0.f, 0.f, 120.f),
 			FString::Printf(TEXT("%s %.2f"), ARAlert::StateName(AlertState), AlertGauge), nullptr, FColor::Orange, AlertTickSeconds * 1.5f);
 	}
+}
+
+void AAREnemyAIController::ShowAlert(ARAlert::EState State, float Gauge)
+{
+	if (State == ShownState && FMath::Abs(Gauge - ShownGauge) < 0.01f)
+	{
+		return;
+	}
+	ShownState = State;
+	ShownGauge = Gauge;
+	if (AAREnemyCharacter* Enemy = Cast<AAREnemyCharacter>(GetPawn()))
+	{
+		Enemy->SetAlertDisplay(State, Gauge);
+	}
+}
+
+bool AAREnemyAIController::IsUnconscious() const
+{
+	const AARCharacterBase* Body = Cast<AARCharacterBase>(GetPawn());
+	return Body && Body->IsKnockedOut();
+}
+
+bool AAREnemyAIController::CanBeSurprisedFrom(const FVector& Location) const
+{
+	const APawn* Body = GetPawn();
+	// Not AlertState: the timer updates it up to AlertTickSeconds after the hunt began or ended.
+	const bool bHunting = GetBlackboardComponent() && GetBlackboardComponent()->GetValueAsObject(ARBlackboard::TargetActor);
+	return Body && ARAlert::CanSurprise(bHunting, Body->GetActorForwardVector(), Location - Body->GetActorLocation(), AlertTuning);
 }
 
 FVector AAREnemyAIController::ToNavigable(const FVector& Location) const
@@ -258,7 +282,7 @@ void AAREnemyAIController::HandleHeardNoise(const FVector& Location, float Radiu
 
 	const UWorld* World = GetWorld();
 	const APawn* ControlledPawn = GetPawn();
-	if (!World || !ControlledPawn)
+	if (!World || !ControlledPawn || IsUnconscious())
 	{
 		return;
 	}
