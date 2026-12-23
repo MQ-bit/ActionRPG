@@ -32,11 +32,23 @@ struct FARParkourProbeResult
 	TWeakObjectPtr<UPrimitiveComponent> ObstacleComponent;
 };
 
+/** A ledge to hang from: its edge in front of the character, the direction into the wall, and where the capsule stands after climbing up. */
+struct FARHangLedge
+{
+	FVector Edge = FVector::ZeroVector;
+	FVector Inward = FVector::ForwardVector;
+	FVector StandCenter = FVector::ZeroVector;
+	TWeakObjectPtr<UPrimitiveComponent> Component;
+};
+
 /** World queries of the parkour ability; the rules they feed (ARParkour::Classify and the rest) stay free of the world. */
 namespace ARParkourProbe
 {
 	/** Extends the base reach by LookAheadSeconds of ground travel. Returns false if no move is available. */
 	bool Probe(const ACharacter& Character, float BaseReachCm, float LookAheadSeconds, FARParkourProbeResult& Out);
+
+	/** Finds a ledge within ReachCm to hang from (ARLedgeHang), with a flat wall for the toes, room to rise to it and room to stand on top. */
+	bool FindHangLedge(const ACharacter& Character, float ReachCm, FARHangLedge& Out);
 
 	/** The character's capsule overlaps something at Location; Inset shrinks it (cm), so touching a surface does not count. */
 	bool CapsuleBlockedAt(const ACharacter& Character, const FVector& Location, float Inset = 0.f);

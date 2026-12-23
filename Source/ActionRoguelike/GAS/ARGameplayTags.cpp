@@ -4,9 +4,11 @@
 
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_Attack, "Ability.Attack", "Basic attack ability");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_Parkour, "Ability.Parkour", "Vault or mantle over an obstacle in front");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_LedgeHang, "Ability.LedgeHang", "Jump to a ledge above, hang from it and climb up");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_Throw, "Ability.Throw", "Launch the held prop along the aimed arc");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_StunGun, "Ability.StunGun", "Aim and shoot the stun gun");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Parkouring, "State.Parkouring", "Owner is vaulting or mantling");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Hanging, "State.Hanging", "Owner grabs, hangs from or climbs a ledge (always together with State.Parkouring)");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Throwing, "State.Throwing", "Owner is launching a held prop");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_GunAiming, "State.GunAiming", "Owner aims the stun gun or has just shot it");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Attacking, "State.Attacking", "Owner is currently attacking");

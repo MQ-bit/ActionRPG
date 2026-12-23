@@ -5,6 +5,7 @@
 #include "ActionRoguelike.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Core/ARLedgeHang.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -271,6 +272,67 @@ bool ARParkourProbe::Probe(const ACharacter& Character, float BaseReachCm, float
 	Out.Facing = FRotator(0.f, (-Wall.ImpactNormal).Rotation().Yaw, 0.f);
 	Out.WallDistance = static_cast<float>(FVector::DotProduct(Wall.ImpactPoint - Ctx.Origin, Ctx.Forward));
 	Out.TopDepth = TopDepth;
+	return true;
+}
+
+bool ARParkourProbe::FindHangLedge(const ACharacter& Character, float ReachCm, FARHangLedge& Out)
+{
+	UWorld* World = Character.GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	const FProbeContext Ctx(Character, *World);
+	FHitResult Wall;
+	FHitResult Top;
+	if (!FindWallAndTop(Ctx, ReachCm, Wall, Top) || !ARLedgeHang::CanGrab(Top.ImpactPoint.Z - Ctx.FeetZ))
+	{
+		return false;
+	}
+	const double TopZ = Top.ImpactPoint.Z;
+
+	const auto TraceFace = [&Ctx, ReachCm](FHitResult& Hit, double Z)
+	{
+		const FVector From(Ctx.Origin.X, Ctx.Origin.Y, Z);
+		return Ctx.Trace(Hit, From, From + Ctx.Forward * ReachCm) && FMath::Abs(Hit.ImpactNormal.Z) <= 0.1f;
+	};
+	FHitResult HandFace;
+	FHitResult ToeFace;
+	if (!TraceFace(HandFace, TopZ - 10.0) || !TraceFace(ToeFace, TopZ - ARLedgeHang::ToesBelowLedge)
+		|| FMath::Abs(HandFace.Distance - ToeFace.Distance) > 10.f)
+	{
+		return false;
+	}
+
+	const FVector Edge(HandFace.ImpactPoint.X, HandFace.ImpactPoint.Y, TopZ);
+	const FVector Inward = (-HandFace.ImpactNormal).GetSafeNormal2D();
+	const FVector Stand = Edge + Inward * ARLedgeHang::StandInside;
+	FVector MantleTarget;
+	float TopDepth;
+	FHitResult Support;
+	// The mantle's checks (depth, width), but not its spot: that is deeper than the climb clip goes.
+	if (!FindMantleTarget(Ctx, Wall, TopZ, MantleTarget, TopDepth) || !Ctx.TraceDown(Support, Stand))
+	{
+		return false;
+	}
+	const FVector StandCenter(Stand.X, Stand.Y, Ctx.CenterZOn(Support));
+	if (!Ctx.Fits(StandCenter))
+	{
+		return false;
+	}
+
+	FVector InFront = Edge - Inward * (Ctx.Radius + 2.f);
+	InFront.Z = ARLedgeHang::HangFeet(Edge, Inward).Z + Ctx.HalfHeight;
+	// Smaller than the capsule, which may already touch the wall or the floor.
+	if (World->SweepTestByChannel(Ctx.Origin, InFront, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Ctx.Radius - 2.f, Ctx.HalfHeight - 2.f), Ctx.Params))
+	{
+		return false;
+	}
+
+	Out.Edge = Edge;
+	Out.Inward = Inward;
+	Out.StandCenter = StandCenter;
+	Out.Component = Wall.GetComponent();
 	return true;
 }
 
