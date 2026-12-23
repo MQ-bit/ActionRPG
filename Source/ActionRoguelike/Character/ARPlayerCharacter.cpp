@@ -380,7 +380,7 @@ void AARPlayerCharacter::UpdateAimCamera(float DeltaSeconds)
 	const bool bAiming = UsesAimView();
 	if (Crosshair)
 	{
-		Crosshair->SetAiming(bAiming);
+		Crosshair->SetReticle(GetReticle());
 	}
 	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, bAiming ? AimArmLength : FollowArmLength,
 		DeltaSeconds, AimCameraInterpSpeed);
@@ -899,6 +899,32 @@ bool AARPlayerCharacter::IsAimingGun() const
 bool AARPlayerCharacter::UsesAimView() const
 {
 	return ThrowComponent->IsAiming() || ThrowComponent->GetHeld() || IsAimingGun();
+}
+
+EARReticle AARPlayerCharacter::GetReticle() const
+{
+	if (!UsesAimView())
+	{
+		return EARReticle::Hidden;
+	}
+	const UARGA_StunGun* Gun = IsAimingGun() ? FindAbility<UARGA_StunGun>() : nullptr;
+	if (!Gun)
+	{
+		return EARReticle::Normal;
+	}
+	return !Gun->IsCharged() ? EARReticle::Recharging : Gun->WouldKnockOut() ? EARReticle::KnockOut : EARReticle::Normal;
+}
+
+FVector AARPlayerCharacter::GetMuzzleLocation() const
+{
+	const UStaticMesh* Pistol = PistolMeshComponent->GetStaticMesh();
+	if (!Pistol)
+	{
+		return PistolMeshComponent->GetComponentLocation();
+	}
+	// The pistol meshes have no muzzle socket: the front end of the slide, which points along X.
+	const FBox Box = Pistol->GetBoundingBox();
+	return PistolMeshComponent->GetComponentTransform().TransformPosition(FVector(Box.Max.X, Box.GetCenter().Y, Box.Max.Z * 0.85));
 }
 
 void AARPlayerCharacter::OnFirePressed()

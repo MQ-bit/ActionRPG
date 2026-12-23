@@ -10,6 +10,8 @@
 namespace
 {
 	const FLinearColor ReticleColor(1.f, 1.f, 1.f, 0.9f);
+	const FLinearColor KnockOutColor(0.05f, 0.45f, 1.f, 1.f);
+	constexpr float RechargingOpacity = 0.35f;
 	// A dark rim under each mark keeps the reticle readable on the pale walls.
 	const FLinearColor OutlineColor(0.f, 0.f, 0.f, 0.5f);
 	constexpr float OutlineWidth = 1.f;
@@ -19,13 +21,19 @@ namespace
 	constexpr float TickGap = 6.f;
 }
 
-void UARCrosshairWidget::SetAiming(bool bAiming)
+void UARCrosshairWidget::SetReticle(EARReticle Reticle)
 {
-	// Hit-test invisible: the reticle must not take clicks meant for what is under it.
-	const ESlateVisibility Wanted = bAiming ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
-	if (GetVisibility() != Wanted)
+	if (Reticle == Shown)
 	{
-		SetVisibility(Wanted);
+		return;
+	}
+	Shown = Reticle;
+	// Hit-test invisible: the reticle must not take clicks meant for what is under it.
+	SetVisibility(Reticle == EARReticle::Hidden ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	SetRenderOpacity(Reticle == EARReticle::Recharging ? RechargingOpacity : 1.f);
+	for (UImage* Mark : Marks)
+	{
+		Mark->SetColorAndOpacity(Reticle == EARReticle::KnockOut ? KnockOutColor : ReticleColor);
 	}
 }
 
@@ -58,10 +66,10 @@ void UARCrosshairWidget::BuildTree()
 		ImageSlot->SetSize(Size);
 		return Image;
 	};
-	const auto AddMark = [&AddImage](const FVector2D& Offset, const FVector2D& Size)
+	const auto AddMark = [this, &AddImage](const FVector2D& Offset, const FVector2D& Size)
 	{
 		AddImage(Offset, Size + FVector2D(2.f * OutlineWidth), OutlineColor);
-		AddImage(Offset, Size, ReticleColor);
+		Marks.Add(AddImage(Offset, Size, ReticleColor));
 	};
 
 	const float TickCentre = TickGap + TickLength * 0.5f;
@@ -71,5 +79,5 @@ void UARCrosshairWidget::BuildTree()
 	AddMark(FVector2D(0.f, -TickCentre), FVector2D(TickWidth, TickLength));
 	AddMark(FVector2D(0.f, TickCentre), FVector2D(TickWidth, TickLength));
 	WidgetTree->RootWidget = Canvas;
-	SetAiming(false);
+	SetVisibility(ESlateVisibility::Collapsed);
 }

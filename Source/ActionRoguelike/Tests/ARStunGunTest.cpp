@@ -26,6 +26,7 @@
 #include "GAS/ARGE_Damage.h"
 #include "GAS/ARGameplayTags.h"
 #include "Throw/ARThrowable.h"
+#include "UI/ARCrosshairWidget.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -84,9 +85,10 @@ namespace
 			{
 				Gun = Gun ? Gun : Cast<UARGA_StunGun>(Spec.GetPrimaryInstance());
 			}
+			Tick(0.2f);
+			// After the ticks: they can collect garbage, and nothing holds the data before UseBlackboard.
 			UBlackboardData* Data = NewObject<UBlackboardData>(GetTransientPackage());
 			UARAIAssetLibrary::SetupEnemyBlackboard(Data);
-			Tick(0.2f);
 			return Test.TestNotNull(TEXT("the player has the stun gun"), Gun) && Test.TestTrue(TEXT("blackboard in use"), Brain->UseBlackboard(Data, Blackboard));
 		}
 
@@ -263,11 +265,49 @@ bool FARStunGunTraceTest::RunTest(const FString& Parameters)
 
 	F.Enemy->SetActorLocation(FVector(1000.f, 0.f, 97.f));
 	TestNull(TEXT("an enemy 10 m ahead is out of range"), F.Gun->TraceShot(Hit));
+	TestTrue(TEXT("a miss ends at the range"), !Hit.bBlockingHit && FMath::IsNearlyEqual(FVector::Dist(Hit.TraceStart, Hit.TraceEnd), 800.0, 1.0));
 	F.Enemy->SetActorLocation(FVector(800.f, 0.f, 97.f));
 	TestTrue(TEXT("8 m ahead is in range"), F.Gun->TraceShot(Hit) == F.Enemy);
 
 	AARPlayerCharacter* Friend = F.Spawn<AARPlayerCharacter>(FVector(400.f, 0.f, 97.f));
 	TestTrue(TEXT("a teammate stops the shot and is no target"), !F.Gun->TraceShot(Hit) && Hit.GetActor() == Friend);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunReticleTest, "ActionRoguelike.StunGun.ReticleShowsWhatAShotWouldDo", AR_TEST_FLAGS)
+bool FARStunGunReticleTest::RunTest(const FString& Parameters)
+{
+	FARStunGunFixture F;
+	if (!F.Init(*this, 500.f))
+	{
+		return false;
+	}
+	TestTrue(TEXT("not aiming: hidden"), F.Player->GetReticle() == EARReticle::Hidden);
+	F.Player->ARFire(true);
+	F.Tick(0.3f);
+	TestTrue(TEXT("an enemy's back: knockout"), F.Player->GetReticle() == EARReticle::KnockOut);
+
+	F.Enemy->SetActorRotation(FRotator(0.f, 180.f, 0.f));
+	TestTrue(TEXT("its face: normal"), F.Player->GetReticle() == EARReticle::Normal);
+	F.Enemy->SetActorRotation(FRotator::ZeroRotator);
+
+	F.Blackboard->SetValueAsObject(ARBlackboard::TargetActor, F.Player);
+	TestTrue(TEXT("the back of a hunting enemy: normal"), F.Player->GetReticle() == EARReticle::Normal);
+	F.Blackboard->ClearValue(ARBlackboard::TargetActor);
+
+	AStaticMeshActor* Wall = F.SpawnBlock(FVector(250.f, 0.f, 150.f), FVector(0.2f, 3.f, 3.f));
+	TestTrue(TEXT("a wall between: normal"), F.Player->GetReticle() == EARReticle::Normal);
+	Wall->Destroy();
+
+	TestTrue(TEXT("knockout again before the shot"), F.Player->GetReticle() == EARReticle::KnockOut);
+	F.Player->ARFire(false);
+	TestTrue(TEXT("the shot does what the reticle showed"), F.Enemy->IsKnockedOut());
+	TestTrue(TEXT("after the shot: recharging"), F.Player->GetReticle() == EARReticle::Recharging);
+
+	F.Tick(4.2f);
+	F.Player->ARFire(true);
+	F.Tick(0.1f);
+	TestTrue(TEXT("recharged: an enemy that is already out is no target for a knockout"), F.Enemy->IsKnockedOut() && F.Player->GetReticle() == EARReticle::Normal);
 	return true;
 }
 

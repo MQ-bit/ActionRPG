@@ -6,6 +6,18 @@
 #include "Blueprint/UserWidget.h"
 #include "ARCrosshairWidget.generated.h"
 
+class UImage;
+
+enum class EARReticle : uint8
+{
+	Hidden,
+	Normal,
+	/** The stun gun would knock out what it points at. */
+	KnockOut,
+	/** The stun gun cannot shoot yet. */
+	Recharging,
+};
+
 /**
  * Reticle at the screen centre, shown only while aiming: a dot and four short ticks. The throw traces from the view centre
  * (UARThrowComponent::GetAimTarget), so the prop lands where the dot points. Built in code, so it needs no widget asset.
@@ -16,12 +28,17 @@ class ACTIONROGUELIKE_API UARCrosshairWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** Shows the reticle while aiming and hides it otherwise. */
-	void SetAiming(bool bAiming);
+	void SetReticle(EARReticle Reticle);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
 private:
 	void BuildTree();
+
+	/** The dot and the ticks, without their dark rims. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UImage>> Marks;
+
+	EARReticle Shown = EARReticle::Hidden;
 };

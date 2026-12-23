@@ -8,6 +8,8 @@
 
 class AARCharacterBase;
 class UAnimSequenceBase;
+class UNiagaraSystem;
+class USoundBase;
 
 /**
  * Stun gun, active from the trigger press to just after the shot. While active it holds State.GunAiming, which the player's camera,
@@ -42,6 +44,9 @@ public:
 	 * up to Range, and stops at the first thing in its way (OutHit).
 	 */
 	AARCharacterBase* TraceShot(FHitResult& OutHit) const;
+
+	/** A charged shot now would knock out what it hits. */
+	bool WouldKnockOut() const;
 
 protected:
 	UFUNCTION()
@@ -88,7 +93,27 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun")
 	TObjectPtr<UAnimSequenceBase> FireAnim;
 
+	/** Bolt from the muzzle along the component's X to its vector parameter User.BeamEnd. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun|Effects")
+	TObjectPtr<UNiagaraSystem> BoltEffect;
+
+	/** Where the bolt ends, unless it hits nothing within Range. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun|Effects")
+	TObjectPtr<UNiagaraSystem> HitEffect;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun|Effects")
+	TObjectPtr<USoundBase> FireSound;
+
+	/** Plays when the next shot is ready. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun|Effects")
+	TObjectPtr<USoundBase> ReadySound;
+
 private:
+	static bool IsSurprised(const AARCharacterBase& Victim, const FHitResult& Hit);
+	void PlayShotEffects(const FVector& Muzzle, const FHitResult& Hit);
+	void PlayReadySound();
+
+	FTimerHandle ReadyTimer;
 	double PressTime = 0.0;
 	bool bTriggerReleased = false;
 };

@@ -9,12 +9,25 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Character/ARPlayerCharacter.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "GAS/ARGameplayTags.h"
 #include "GAS/ARGE_StunGunCooldown.h"
+#include "Kismet/GameplayStatics.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Perception/AISense_Damage.h"
+#include "Sound/SoundBase.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	/** Distance (cm) from a torso bone to the skin. */
+	constexpr double BoneToSkin = 12.0;
+}
 
 UARGA_StunGun::UARGA_StunGun()
 {
@@ -32,6 +45,14 @@ UARGA_StunGun::UARGA_StunGun()
 
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> Fire(TEXT("/Game/Animations/StunGun/A_StunGun_Fire.A_StunGun_Fire"));
 	FireAnim = Fire.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Bolt(TEXT("/Game/VFX/StunGun/NS_StunGun_Bolt.NS_StunGun_Bolt"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Sparks(TEXT("/Game/VFX/StunGun/NS_StunGun_Sparks.NS_StunGun_Sparks"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Zap(TEXT("/Game/Audio/StunGun/S_StunGun_Fire.S_StunGun_Fire"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Ready(TEXT("/Game/Audio/StunGun/S_StunGun_Ready.S_StunGun_Ready"));
+	BoltEffect = Bolt.Object;
+	HitEffect = Sparks.Object;
+	FireSound = Zap.Object;
+	ReadySound = Ready.Object;
 }
 
 void UARGA_StunGun::ActivateAbility(const FGameplayAbilitySpecHandle /*Handle*/, const FGameplayAbilityActorInfo* /*ActorInfo*/,
@@ -105,8 +126,7 @@ void UARGA_StunGun::Shoot()
 	FHitResult Hit;
 	if (AARCharacterBase* Victim = TraceShot(Hit))
 	{
-		const AAREnemyAIController* Brain = Cast<AAREnemyAIController>(Victim->GetController());
-		if (Brain && Brain->CanBeSurprisedFrom(Hit.TraceStart))
+		if (IsSurprised(*Victim, Hit))
 		{
 			Victim->KnockOut(KnockOutSeconds);
 		}
@@ -117,10 +137,61 @@ void UARGA_StunGun::Shoot()
 		// The amount is only the stimulus strength here: the shot takes no health.
 		UAISense_Damage::ReportDamageEvent(GetWorld(), Victim, Shooter, 1.f, Hit.TraceStart, Hit.ImpactPoint);
 	}
+	if (Shooter)
+	{
+		PlayShotEffects(Shooter->GetMuzzleLocation(), Hit);
+	}
+	GetWorld()->GetTimerManager().SetTimer(ReadyTimer, this, &UARGA_StunGun::PlayReadySound, RechargeSeconds, false);
 
 	UAbilityTask_WaitDelay* FollowThrough = UAbilityTask_WaitDelay::WaitDelay(this, FollowThroughSeconds);
 	FollowThrough->OnFinish.AddDynamic(this, &UARGA_StunGun::EndAim);
 	FollowThrough->ReadyForActivation();
+}
+
+bool UARGA_StunGun::IsSurprised(const AARCharacterBase& Victim, const FHitResult& Hit)
+{
+	const AAREnemyAIController* Brain = Cast<AAREnemyAIController>(Victim.GetController());
+	return Brain && !Victim.IsKnockedOut() && Brain->CanBeSurprisedFrom(Hit.TraceStart);
+}
+
+bool UARGA_StunGun::WouldKnockOut() const
+{
+	FHitResult Hit;
+	const AARCharacterBase* Victim = TraceShot(Hit);
+	return Victim && IsSurprised(*Victim, Hit);
+}
+
+void UARGA_StunGun::PlayShotEffects(const FVector& Muzzle, const FHitResult& Hit)
+{
+	FVector End = Hit.TraceEnd;
+	if (Hit.bBlockingHit)
+	{
+		End = Hit.ImpactPoint;
+		const ACharacter* Body = Cast<ACharacter>(Hit.GetActor());
+		FVector Bone;
+		// The capsule is wider than the body: the bolt would end in the air in front of it.
+		if (Body && !Body->GetMesh()->FindClosestBone(End, &Bone, 0.f, true).IsNone())
+		{
+			End = Bone - (Bone - Muzzle).GetSafeNormal() * BoneToSkin;
+		}
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, HitEffect, End, Hit.ImpactNormal.Rotation());
+	}
+	const FVector Bolt = End - Muzzle;
+	// Activated by hand: the length must be set before the bolt's first frame.
+	if (UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, BoltEffect, Muzzle, Bolt.Rotation(), FVector::OneVector, true, false))
+	{
+		Effect->SetVariableVec3(TEXT("User.BeamEnd"), FVector(Bolt.Size(), 0.0, 0.0));
+		Effect->Activate();
+	}
+	UGameplayStatics::PlaySoundAtLocation(this, FireSound, Muzzle, 1.f, FMath::FRandRange(0.95f, 1.05f));
+}
+
+void UARGA_StunGun::PlayReadySound()
+{
+	if (const AActor* Shooter = GetAvatarActorFromActorInfo())
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, ReadySound, Shooter->GetActorLocation(), 0.5f);
+	}
 }
 
 void UARGA_StunGun::EndAim()
