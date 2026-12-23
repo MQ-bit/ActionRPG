@@ -60,8 +60,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))
 	float StaggerSeconds = 1.f;
 
-	/** How long a surprised enemy is out, falling and getting up included. */
-	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))
+	/** How long a surprised enemy is out, falling (1.6 s) and getting up (2 s) included. */
+	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "4"))
 	float KnockOutSeconds = 10.f;
 
 	/** How far (cm) enemies hear a shot. */

@@ -256,7 +256,9 @@ bool AAREnemyAIController::IsUnconscious() const
 bool AAREnemyAIController::CanBeSurprisedFrom(const FVector& Location) const
 {
 	const APawn* Body = GetPawn();
-	return Body && ARAlert::CanSurprise(AlertState, Body->GetActorForwardVector(), Location - Body->GetActorLocation(), AlertTuning);
+	// Not AlertState: the timer updates it up to AlertTickSeconds after the hunt began or ended.
+	const bool bHunting = GetBlackboardComponent() && GetBlackboardComponent()->GetValueAsObject(ARBlackboard::TargetActor);
+	return Body && ARAlert::CanSurprise(bHunting, Body->GetActorForwardVector(), Location - Body->GetActorLocation(), AlertTuning);
 }
 
 FVector AAREnemyAIController::ToNavigable(const FVector& Location) const

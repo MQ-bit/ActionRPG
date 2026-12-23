@@ -200,6 +200,17 @@ bool FARStunGunKnockOutTest::RunTest(const FString& Parameters)
 	F.Brain->UpdateAlert(0.f);
 	F.Player->ARFire(false);
 	TestTrue(TEXT("a hunting enemy shot in the back staggers"), F.Enemy->IsStunned() && !F.Enemy->IsKnockedOut());
+
+	// The hunt has just ended: the alert state still says hunting until its next update.
+	F.Tick(5.f);
+	F.Enemy->SetActorLocationAndRotation(FVector(500.f, 0.f, 97.f), FRotator::ZeroRotator);
+	F.Player->ARFire(true);
+	F.Tick(0.3f);
+	F.Blackboard->SetValueAsObject(ARBlackboard::TargetActor, F.Player);
+	F.Brain->UpdateAlert(0.f);
+	F.Blackboard->ClearValue(ARBlackboard::TargetActor);
+	F.Player->ARFire(false);
+	TestTrue(TEXT("shot in the back right after it lost the player: knocked out"), F.Enemy->IsKnockedOut());
 	return true;
 }
 

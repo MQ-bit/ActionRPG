@@ -117,17 +117,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertSurpriseTest, "ActionRoguelike.Alert.Ca
 bool FARAlertSurpriseTest::RunTest(const FString& Parameters)
 {
 	const FARAlertTuning T;
-	const auto From = [&T](float Degrees, ARAlert::EState State)
+	const auto From = [&T](float Degrees, bool bHunting)
 	{
 		const FVector Forward(0.f, 1.f, 0.f);
-		return ARAlert::CanSurprise(State, Forward, Forward.RotateAngleAxis(Degrees, FVector::UpVector) * 500.f + FVector(0.f, 0.f, 200.f), T);
+		return ARAlert::CanSurprise(bHunting, Forward, Forward.RotateAngleAxis(Degrees, FVector::UpVector) * 500.f + FVector(0.f, 0.f, 200.f), T);
 	};
-	TestTrue(TEXT("from behind"), From(180.f, ARAlert::EState::Unaware));
-	TestTrue(TEXT("just outside the sight cone, either side"), From(101.f, ARAlert::EState::Unaware) && From(-101.f, ARAlert::EState::Unaware));
-	TestFalse(TEXT("just inside the sight cone"), From(99.f, ARAlert::EState::Unaware) || From(-99.f, ARAlert::EState::Unaware));
-	TestFalse(TEXT("from the front"), From(0.f, ARAlert::EState::Unaware));
-	TestTrue(TEXT("from behind while suspicious or searching"), From(180.f, ARAlert::EState::Suspicious) && From(180.f, ARAlert::EState::Searching));
-	TestFalse(TEXT("from behind while hunting"), From(180.f, ARAlert::EState::Alerted));
+	TestTrue(TEXT("from behind"), From(180.f, false));
+	TestTrue(TEXT("just outside the sight cone, either side"), From(101.f, false) && From(-101.f, false));
+	TestFalse(TEXT("just inside the sight cone"), From(99.f, false) || From(-99.f, false));
+	TestFalse(TEXT("from the front"), From(0.f, false));
+	TestFalse(TEXT("from behind while hunting"), From(180.f, true));
 	return true;
 }
 
