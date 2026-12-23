@@ -119,17 +119,13 @@ void UARGA_LedgeHang::Grab()
 	Movement->SetMovementMode(MOVE_Flying);
 	Movement->StopMovementImmediately();
 
-	const FVector Feet = ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward);
 	if (UAnimMontage* Montage = PlayClip(GrabAnim, StartTime))
 	{
 		// Not before the feet leave the floor: they would slide.
-		WarpFeetTo(Feet, Montage, FMath::Max(StartTime, GrabTakeoffTime), GrabContactTime);
+		WarpFeetTo(ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Montage, FMath::Max(StartTime, GrabTakeoffTime), GrabContactTime);
 		return;
 	}
-	const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
-	FVector Center = Ledge.Edge - Ledge.Inward * (Capsule->GetScaledCapsuleRadius() + 2.f);
-	Center.Z = Feet.Z + Capsule->GetScaledCapsuleHalfHeight();
-	MoveWithoutClip(Center);
+	MoveWithoutClip(Ledge.HangCenter);
 }
 
 void UARGA_LedgeHang::Hang()
@@ -149,7 +145,7 @@ void UARGA_LedgeHang::Hang()
 void UARGA_LedgeHang::ClimbUp()
 {
 	const ACharacter* Character = GetCharacter();
-	if (Phase != EPhase::Hanging || !Character || ARParkourProbe::CapsuleBlockedAt(*Character, Ledge.StandCenter))
+	if (Phase != EPhase::Hanging || !Character || !ARParkourProbe::ClimbPathClear(*Character, Ledge))
 	{
 		return;
 	}
@@ -219,7 +215,9 @@ void UARGA_LedgeHang::OnMoveBroken()
 
 UAnimMontage* UARGA_LedgeHang::PlayClip(UAnimSequenceBase* Clip, float StartTime)
 {
-	if (!Clip || !CurrentActorInfo->GetAnimInstance())
+	UAnimInstance* Anim = CurrentActorInfo->GetAnimInstance();
+	UAnimMontage* Montage = Clip && Anim ? UAnimMontage::CreateSlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), BlendSeconds, BlendSeconds) : nullptr;
+	if (!Montage)
 	{
 		return nullptr;
 	}
@@ -228,12 +226,18 @@ UAnimMontage* UARGA_LedgeHang::PlayClip(UAnimSequenceBase* Clip, float StartTime
 		// Ended first: it would take the next clip for an interruption.
 		ClipTask->EndTask();
 	}
-	UAnimMontage* Montage = UAnimMontage::CreateSlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), BlendSeconds, BlendSeconds);
 	ClipTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage, 1.f, NAME_None, true, 1.f, StartTime);
+	ClipTask->ReadyForActivation();
+	if (!Anim->Montage_IsPlaying(Montage))
+	{
+		ClipTask->EndTask();
+		ClipTask = nullptr;
+		return nullptr;
+	}
+	// Bound after the start: a clip that cannot play cancels at once, which would end the ability instead of moving without it.
 	ClipTask->OnBlendOut.AddDynamic(this, &UARGA_LedgeHang::OnMoveDone);
 	ClipTask->OnInterrupted.AddDynamic(this, &UARGA_LedgeHang::OnMoveBroken);
 	ClipTask->OnCancelled.AddDynamic(this, &UARGA_LedgeHang::OnMoveBroken);
-	ClipTask->ReadyForActivation();
 	return Montage;
 }
 

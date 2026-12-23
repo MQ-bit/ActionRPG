@@ -1101,8 +1101,7 @@ bool AARPlayerCharacter::TryParkour()
 		{
 			return true;
 		}
-		return !ThrowComponent->IsAiming() && !ThrowComponent->GetHeld()
-			&& AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_LedgeHang.GetTag()));
+		return !UsesAimView() && AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_LedgeHang.GetTag()));
 	}
 	return AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Parkour.GetTag()));
 }

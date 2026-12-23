@@ -130,6 +130,9 @@ bool FARLedgeHangProbeTest::RunTest(const FString& Parameters)
 	AActor* Overhang = F.AddBox(FVector(0.f, 0.f, 240.f), FVector(60.f, 300.f, 10.f));
 	TestFalse(TEXT("something above the head on the way up"), F.Finds());
 	Overhang->Destroy();
+	AActor* Beam = F.AddBox(FVector(10.f, 0.f, 420.f), FVector(20.f, 300.f, 20.f));
+	TestFalse(TEXT("something above the hanging body, the spot on top is free"), F.Finds());
+	Beam->Destroy();
 	TestTrue(TEXT("clear again"), F.Finds());
 	Wall->Destroy();
 
@@ -167,6 +170,11 @@ bool FARLedgeHangClimbTest::RunTest(const FString& Parameters)
 	F.Tick(1.f);
 	TestTrue(TEXT("something stands on top: keeps hanging"), F.HasHangTags() && F.Actor->GetActorLocation().Equals(Hanging, 0.1));
 	Blocker->Destroy();
+	AActor* Beam = F.AddBox(FVector(10.f, 0.f, 420.f), FVector(20.f, 300.f, 20.f));
+	F.Ability()->ClimbUp();
+	F.Tick(1.f);
+	TestTrue(TEXT("something came above the body: keeps hanging"), F.HasHangTags() && F.Actor->GetActorLocation().Equals(Hanging, 0.1));
+	Beam->Destroy();
 
 	F.Ability()->ClimbUp();
 	F.Tick(1.2f);

@@ -58,6 +58,12 @@ namespace
 			return !World.OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight), Params);
 		}
 
+		/** Swept a little smaller than the capsule, which may already touch the wall or the floor. */
+		bool PathClear(const FVector& From, const FVector& To) const
+		{
+			return !World.SweepTestByChannel(From, To, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius - 2.f, HalfHeight - 2.f), Params);
+		}
+
 		/** Capsule centre height for standing on a surface point: on a slope the rounded bottom sits higher than on flat ground. */
 		double CenterZOn(const FHitResult& Support) const
 		{
@@ -315,25 +321,26 @@ bool ARParkourProbe::FindHangLedge(const ACharacter& Character, float ReachCm, F
 	{
 		return false;
 	}
-	const FVector StandCenter(Stand.X, Stand.Y, Ctx.CenterZOn(Support));
-	if (!Ctx.Fits(StandCenter))
-	{
-		return false;
-	}
-
-	FVector InFront = Edge - Inward * (Ctx.Radius + 2.f);
-	InFront.Z = ARLedgeHang::HangFeet(Edge, Inward).Z + Ctx.HalfHeight;
-	// Smaller than the capsule, which may already touch the wall or the floor.
-	if (World->SweepTestByChannel(Ctx.Origin, InFront, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Ctx.Radius - 2.f, Ctx.HalfHeight - 2.f), Ctx.Params))
-	{
-		return false;
-	}
 
 	Out.Edge = Edge;
 	Out.Inward = Inward;
-	Out.StandCenter = StandCenter;
+	Out.HangCenter = Edge - Inward * (Ctx.Radius + 2.f);
+	Out.HangCenter.Z = ARLedgeHang::HangFeet(Edge, Inward).Z + Ctx.HalfHeight;
+	Out.StandCenter = FVector(Stand.X, Stand.Y, Ctx.CenterZOn(Support));
 	Out.Component = Wall.GetComponent();
-	return true;
+	return Ctx.PathClear(Ctx.Origin, Out.HangCenter) && ClimbPathClear(Character, Out);
+}
+
+bool ARParkourProbe::ClimbPathClear(const ACharacter& Character, const FARHangLedge& Ledge)
+{
+	UWorld* World = Character.GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	const FProbeContext Ctx(Character, *World);
+	const FVector Above(Ledge.HangCenter.X, Ledge.HangCenter.Y, Ledge.StandCenter.Z);
+	return Ctx.PathClear(Ledge.HangCenter, Above) && Ctx.PathClear(Above, Ledge.StandCenter) && Ctx.Fits(Ledge.StandCenter);
 }
 
 bool ARParkourProbe::CapsuleBlockedAt(const ACharacter& Character, const FVector& Location, float Inset)

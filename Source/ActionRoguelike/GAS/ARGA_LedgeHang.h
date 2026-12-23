@@ -35,7 +35,7 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
-	/** Climbs onto the ledge. Ignored until the body hangs, and while something stands where it would end. */
+	/** Climbs onto the ledge. Ignored until the body hangs, and while something is in the way. */
 	void ClimbUp();
 
 	/** Drops from the ledge. Ignored until the body hangs. */
