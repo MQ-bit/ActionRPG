@@ -20,7 +20,6 @@
 #include "NiagaraSystem.h"
 #include "Perception/AISense_Damage.h"
 #include "Sound/SoundBase.h"
-#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -53,6 +52,14 @@ UARGA_StunGun::UARGA_StunGun()
 	HitEffect = Sparks.Object;
 	FireSound = Zap.Object;
 	ReadySound = Ready.Object;
+}
+
+void UARGA_StunGun::OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec)
+{
+	Super::OnGiveAbility(ActorInfo, Spec);
+	// Not a timer: the ability's timers are cleared when it ends, long before the recharge does.
+	ActorInfo->AbilitySystemComponent->RegisterGameplayTagEvent(TAG_Cooldown_StunGun.GetTag(), EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &UARGA_StunGun::OnCooldownChanged);
 }
 
 void UARGA_StunGun::ActivateAbility(const FGameplayAbilitySpecHandle /*Handle*/, const FGameplayAbilityActorInfo* /*ActorInfo*/,
@@ -141,7 +148,6 @@ void UARGA_StunGun::Shoot()
 	{
 		PlayShotEffects(Shooter->GetMuzzleLocation(), Hit);
 	}
-	GetWorld()->GetTimerManager().SetTimer(ReadyTimer, this, &UARGA_StunGun::PlayReadySound, RechargeSeconds, false);
 
 	UAbilityTask_WaitDelay* FollowThrough = UAbilityTask_WaitDelay::WaitDelay(this, FollowThroughSeconds);
 	FollowThrough->OnFinish.AddDynamic(this, &UARGA_StunGun::EndAim);
@@ -186,9 +192,10 @@ void UARGA_StunGun::PlayShotEffects(const FVector& Muzzle, const FHitResult& Hit
 	UGameplayStatics::PlaySoundAtLocation(this, FireSound, Muzzle, 1.f, FMath::FRandRange(0.95f, 1.05f));
 }
 
-void UARGA_StunGun::PlayReadySound()
+void UARGA_StunGun::OnCooldownChanged(const FGameplayTag /*Tag*/, int32 Count)
 {
-	if (const AActor* Shooter = GetAvatarActorFromActorInfo())
+	const AActor* Shooter = GetAvatarActorFromActorInfo();
+	if (Shooter && Count == 0)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, ReadySound, Shooter->GetActorLocation(), 0.5f);
 	}

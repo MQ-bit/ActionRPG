@@ -28,6 +28,8 @@ public:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
+	virtual void OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
+
 	/** Always passes: the charge gates the shot (IsCharged), not the aim. */
 	virtual bool CheckCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
@@ -111,9 +113,8 @@ protected:
 private:
 	static bool IsSurprised(const AARCharacterBase& Victim, const FHitResult& Hit);
 	void PlayShotEffects(const FVector& Muzzle, const FHitResult& Hit);
-	void PlayReadySound();
+	void OnCooldownChanged(const FGameplayTag Tag, int32 Count);
 
-	FTimerHandle ReadyTimer;
 	double PressTime = 0.0;
 	bool bTriggerReleased = false;
 };
