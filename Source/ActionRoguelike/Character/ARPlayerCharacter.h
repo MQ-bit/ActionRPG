@@ -18,6 +18,7 @@ class UARGaspTraversalComponent;
 class UARParkourIKComponent;
 class UARLockOnComponent;
 class UARCrosshairWidget;
+enum class EARReticle : uint8;
 class UAREnergyBarWidget;
 class UARHealthBarWidget;
 class UARThrowComponent;
@@ -96,6 +97,12 @@ public:
 	void ARFire(bool bPress);
 
 	bool IsAimingGun() const;
+
+	/** What the reticle shows now; for the stun gun, what a shot would do. */
+	EARReticle GetReticle() const;
+
+	/** The front end of the held pistol. */
+	FVector GetMuzzleLocation() const;
 
 	/** Tells hostile listeners (enemy hearing) about a noise of RadiusCm at the feet. 0 or less does nothing. `ar.Noise.Debug 1` draws it. */
 	void ReportNoise(float RadiusCm);
