@@ -114,6 +114,13 @@ namespace ARAlert
 		return EState::Unaware;
 	}
 
+	/** A shot from ToShooter (relative to the enemy) comes as a surprise: the enemy is not hunting and could not see the shooter even in plain view. */
+	inline bool CanSurprise(EState State, const FVector& Forward, const FVector& ToShooter, const FARAlertTuning& T)
+	{
+		const double Cosine = Forward.GetSafeNormal2D() | ToShooter.GetSafeNormal2D();
+		return State != EState::Alerted && Cosine < FMath::Cos(FMath::DegreesToRadians(T.HalfAngleDegrees));
+	}
+
 	/** What the marker above an enemy shows. */
 	struct FMarker
 	{

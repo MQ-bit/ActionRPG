@@ -13,7 +13,9 @@
 #include "BehaviorTree/BlackboardData.h"
 #include "Character/AREnemyCharacter.h"
 #include "Character/ARPlayerCharacter.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -21,6 +23,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GAS/ARAttributeSet.h"
 #include "GAS/ARGA_StunGun.h"
+#include "GAS/ARGE_Damage.h"
 #include "GAS/ARGameplayTags.h"
 #include "Throw/ARThrowable.h"
 
@@ -28,7 +31,7 @@
 
 namespace
 {
-	/** A player at the origin looking along +X and an enemy with the project blackboard in front of it, on a floor. */
+	/** A player at the origin looking along +X and an enemy with the project blackboard in front of it, on a floor. Yaw 0: its back to the player. */
 	struct FARStunGunFixture
 	{
 		FTestWorldWrapper WorldWrapper;
@@ -36,6 +39,7 @@ namespace
 		AAIController* View = nullptr;
 		UARGA_StunGun* Gun = nullptr;
 		AAREnemyCharacter* Enemy = nullptr;
+		AAREnemyAIController* Brain = nullptr;
 		UBlackboardComponent* Blackboard = nullptr;
 
 		template <typename T>
@@ -55,7 +59,7 @@ namespace
 			return Block;
 		}
 
-		bool Init(FAutomationTestBase& Test, float EnemyDistance)
+		bool Init(FAutomationTestBase& Test, float EnemyDistance, float EnemyYaw = 0.f)
 		{
 			if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
 			{
@@ -67,11 +71,13 @@ namespace
 			Player = Spawn<AARPlayerCharacter>(FVector(0.f, 0.f, 97.f));
 			View = Spawn<AAIController>(FVector::ZeroVector);
 			Enemy = Spawn<AAREnemyCharacter>(FVector(EnemyDistance, 0.f, 97.f));
-			AAREnemyAIController* Brain = Enemy ? Cast<AAREnemyAIController>(Enemy->GetController()) : nullptr;
+			Brain = Enemy ? Cast<AAREnemyAIController>(Enemy->GetController()) : nullptr;
 			if (!Test.TestNotNull(TEXT("player"), Player) || !Test.TestNotNull(TEXT("enemy AI"), Brain) || !View)
 			{
 				return false;
 			}
+			Enemy->SetActorRotation(FRotator(0.f, EnemyYaw, 0.f));
+			Brain->SetControlRotation(FRotator(0.f, EnemyYaw, 0.f));
 			View->Possess(Player);
 			View->bSetControlRotationFromPawnOrientation = false;
 			for (const FGameplayAbilitySpec& Spec : Player->GetAbilitySystemComponent()->GetActivatableAbilities())
@@ -92,6 +98,13 @@ namespace
 			}
 		}
 
+		void Shoot()
+		{
+			Player->ARFire(true);
+			Tick(0.3f);
+			Player->ARFire(false);
+		}
+
 		bool Has(const FGameplayTag& Tag) const { return Player->GetAbilitySystemComponent()->HasMatchingGameplayTag(Tag); }
 	};
 }
@@ -100,7 +113,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunShotTest, "ActionRoguelike.StunGun.Sh
 bool FARStunGunShotTest::RunTest(const FString& Parameters)
 {
 	FARStunGunFixture F;
-	if (!F.Init(*this, 500.f))
+	if (!F.Init(*this, 500.f, 180.f))
 	{
 		return false;
 	}
@@ -110,15 +123,12 @@ bool FARStunGunShotTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("held: no shot yet"), F.Enemy->IsStunned() || F.Has(TAG_Cooldown_StunGun.GetTag()));
 
 	F.Player->ARFire(false);
-	TestTrue(TEXT("released: the enemy is staggered"), F.Enemy->IsStunned());
+	TestTrue(TEXT("released: the enemy that faces the player is staggered"), F.Enemy->IsStunned() && !F.Enemy->IsKnockedOut());
 	TestTrue(TEXT("the gun recharges"), F.Has(TAG_Cooldown_StunGun.GetTag()) && !F.Gun->IsCharged());
 	TestEqual(TEXT("no damage"), F.Enemy->GetAttributeSet()->GetHealth(), 100.f);
 	TestEqual(TEXT("no energy spent"), F.Player->GetAttributeSet()->GetEnergy(), 100.f);
 	F.Tick(0.6f);
 	TestFalse(TEXT("the aim ends after the shot"), F.Player->IsAimingGun());
-	const FVector SearchesAt = F.Blackboard->GetValueAsVector(ARBlackboard::LastKnownLocation);
-	TestTrue(FString::Printf(TEXT("the enemy searches where the shot came from (%s)"), *SearchesAt.ToCompactString()),
-		F.Blackboard->IsVectorValueSet(ARBlackboard::LastKnownLocation) && FVector::Dist2D(SearchesAt, F.Player->GetActorLocation()) < 5.f);
 	F.Tick(0.6f);
 	TestFalse(TEXT("the stagger ends after a second"), F.Enemy->IsStunned());
 
@@ -133,10 +143,91 @@ bool FARStunGunShotTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("3.6 s after the shot: not charged"), F.Gun->IsCharged());
 	F.Tick(0.6f);
 	TestTrue(TEXT("4.2 s after the shot: charged"), F.Gun->IsCharged());
-	F.Player->ARFire(true);
-	F.Tick(0.4f);
-	F.Player->ARFire(false);
+	F.Shoot();
 	TestTrue(TEXT("and staggers again"), F.Enemy->IsStunned());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunKnockOutTest, "ActionRoguelike.StunGun.ShotFromBehindKnocksOutForTenSeconds", AR_TEST_FLAGS)
+bool FARStunGunKnockOutTest::RunTest(const FString& Parameters)
+{
+	FARStunGunFixture F;
+	if (!F.Init(*this, 500.f))
+	{
+		return false;
+	}
+	const FVector ShotFrom = F.Player->GetActorLocation();
+	const auto SearchesNear = [&F](const FVector& Place)
+	{
+		return F.Blackboard->IsVectorValueSet(ARBlackboard::LastKnownLocation) && FVector::Dist2D(F.Blackboard->GetValueAsVector(ARBlackboard::LastKnownLocation), Place) < 5.f;
+	};
+	F.Shoot();
+	TestTrue(TEXT("shot in the back: knocked out"), F.Enemy->IsKnockedOut() && F.Enemy->IsStunned());
+	TestEqual(TEXT("no damage"), F.Enemy->GetAttributeSet()->GetHealth(), 100.f);
+	F.Tick(0.5f);
+	TestTrue(TEXT("it will search where the shot came from"), SearchesNear(ShotFrom));
+
+	// The player walks around in front of the body, makes noise, hits it and shoots it again.
+	F.Player->SetActorLocation(FVector(800.f, 0.f, 97.f));
+	F.View->SetControlRotation(FRotator(0.f, 180.f, 0.f));
+	F.Brain->HandleSight(F.Player, true, F.Player->GetActorLocation());
+	F.Brain->HandleHeardNoise(FVector(0.f, 700.f, 0.f), 1500.f);
+	F.Tick(4.f);
+	TestNull(TEXT("does not notice the player in front of it"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor));
+	TestTrue(TEXT("nor the noise"), SearchesNear(ShotFrom));
+	TestFalse(TEXT("no alert marker over the body"), F.Enemy->IsAlertMarkerShown());
+	const FVector LiesAt = F.Enemy->GetActorLocation();
+	F.Enemy->Stagger(FVector(600.f, 0.f, 200.f), 0.2f);
+	F.Shoot();
+	TestFalse(TEXT("the second shot was fired (control case)"), F.Gun->IsCharged());
+	F.Tick(0.5f);
+	TestTrue(TEXT("a stagger does not shorten the knockout"), F.Enemy->IsKnockedOut());
+	TestTrue(TEXT("nor push the body"), FVector::Dist(LiesAt, F.Enemy->GetActorLocation()) < 1.f);
+	F.Tick(4.f);
+	TestTrue(TEXT("9.3 s after the shot: still out"), F.Enemy->IsKnockedOut());
+	F.Tick(1.f);
+	TestFalse(TEXT("10.3 s after it: awake, the second shot did not prolong it"), F.Enemy->IsKnockedOut() || F.Enemy->IsStunned());
+	TestTrue(TEXT("and it sees the player in front of it at once"), F.Blackboard->GetValueAsObject(ARBlackboard::TargetActor) == F.Player);
+
+	// Hunting: a shot in the back only staggers.
+	F.Tick(4.f);
+	F.Player->SetActorLocation(FVector(0.f, 0.f, 97.f));
+	F.View->SetControlRotation(FRotator::ZeroRotator);
+	F.Enemy->SetActorLocationAndRotation(FVector(500.f, 0.f, 97.f), FRotator::ZeroRotator);
+	F.Player->ARFire(true);
+	F.Tick(0.3f);
+	F.Blackboard->SetValueAsObject(ARBlackboard::TargetActor, F.Player);
+	F.Brain->UpdateAlert(0.f);
+	F.Player->ARFire(false);
+	TestTrue(TEXT("a hunting enemy shot in the back staggers"), F.Enemy->IsStunned() && !F.Enemy->IsKnockedOut());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunLyingDeathTest, "ActionRoguelike.StunGun.DeathWhileKnockedOutStaysDown", AR_TEST_FLAGS)
+bool FARStunGunLyingDeathTest::RunTest(const FString& Parameters)
+{
+	for (const bool bKnockedOut : {false, true})
+	{
+		FARStunGunFixture F;
+		if (!F.Init(*this, 500.f))
+		{
+			return false;
+		}
+		USkeletalMeshComponent* Body = F.Enemy->GetMesh();
+		Body->SetSkeletalMeshAsset(LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple")));
+		if (bKnockedOut)
+		{
+			F.Enemy->KnockOut(10.f);
+		}
+		F.Tick(3.f);
+		UAbilitySystemComponent* ASC = F.Enemy->GetAbilitySystemComponent();
+		const FGameplayEffectSpecHandle Kill = ASC->MakeOutgoingSpec(UARGE_Damage::StaticClass(), 1.f, ASC->MakeEffectContext());
+		Kill.Data->SetSetByCallerMagnitude(TAG_Data_Damage.GetTag(), -1000.f);
+		ASC->ApplyGameplayEffectSpecToSelf(*Kill.Data.Get());
+		TestTrue(TEXT("dead"), F.Enemy->IsDead());
+		TestEqual(bKnockedOut ? TEXT("knocked out: physics takes over at once") : TEXT("standing: the death clip starts first (control case)"),
+			Body->IsSimulatingPhysics(), bKnockedOut);
+	}
 	return true;
 }
 

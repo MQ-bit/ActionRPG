@@ -39,10 +39,14 @@ public:
 
 	/**
 	 * Knocked back by LaunchVelocity, then staggered for StunSeconds: abilities are canceled and blocked (State.Stunned), an AI
-	 * controller's behavior tree stops and restarts afterward, StunMontage plays if set. A new hit restarts the stun. Ignored once dead.
+	 * controller's behavior tree stops and restarts afterward, StunMontage plays if set. A new hit restarts the stun. Ignored once dead or while knocked out.
 	 */
 	void Stagger(const FVector& LaunchVelocity, float StunSeconds);
 	bool IsStunned() const;
+
+	/** Falls over and lies unconscious (State.KnockedOut on top of the stun) for Seconds, getting up included. Ignored once dead or while knocked out. */
+	void KnockOut(float Seconds);
+	bool IsKnockedOut() const;
 
 	/** Read access for UI (see UARHealthBarWidget). Change attributes only through Gameplay Effects. */
 	UARAttributeSet* GetAttributeSet() const { return AttributeSet; }
@@ -84,6 +88,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Hit Reaction")
 	TObjectPtr<UAnimMontage> StunMontage;
 
+	/** Falling over, played by KnockOut. Auto blend out must be off: the body lies in its last pose. */
+	UPROPERTY(EditDefaultsOnly, Category = "Hit Reaction")
+	TObjectPtr<UAnimMontage> KnockOutMontage;
+
+	/** Getting up from the last pose of KnockOutMontage; ends with the knockout. */
+	UPROPERTY(EditDefaultsOnly, Category = "Hit Reaction")
+	TObjectPtr<UAnimMontage> GetUpMontage;
+
 	/** Seconds Energy must stay unspent before it starts to refill. */
 	UPROPERTY(EditDefaultsOnly, Category = "Energy", meta = (ClampMin = "0.05"))
 	float EnergyRegenDelay = 1.5f;
@@ -98,10 +110,13 @@ private:
 	void StartEnergyRegen();
 	void StopEnergyRegen();
 	void Die();
+	void BeginStun(float Seconds, UAnimMontage* Montage);
 	void EndStun();
+	void GetUp();
 
 	FTimerHandle EnergyRegenTimer;
 	FTimerHandle StunTimer;
+	FTimerHandle GetUpTimer;
 	/** The stun stopped a running behavior tree, so its end restarts it. */
 	bool bStunStoppedBrain = false;
 	FActiveGameplayEffectHandle EnergyRegenHandle;

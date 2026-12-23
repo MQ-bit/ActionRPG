@@ -12,6 +12,7 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_GunAiming, "State.GunAiming", "Owner ai
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Attacking, "State.Attacking", "Owner is currently attacking");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Dead, "State.Dead", "Owner is dead; abilities cannot be activated");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Stunned, "State.Stunned", "Owner is staggered by a hit; abilities cannot be activated");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_KnockedOut, "State.KnockedOut", "Owner lies unconscious (always together with State.Stunned)");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_LockedOn, "State.LockedOn", "Owner holds a lock-on target");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_InputTag_Attack, "InputTag.Attack", "Input binding for the attack ability");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Event_Attack_Hit, "Event.Attack.Hit", "Sent by the attack montage at the hit frame");

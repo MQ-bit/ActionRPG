@@ -113,6 +113,24 @@ namespace
 	};
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertSurpriseTest, "ActionRoguelike.Alert.CanSurprise", AR_TEST_FLAGS)
+bool FARAlertSurpriseTest::RunTest(const FString& Parameters)
+{
+	const FARAlertTuning T;
+	const auto From = [&T](float Degrees, ARAlert::EState State)
+	{
+		const FVector Forward(0.f, 1.f, 0.f);
+		return ARAlert::CanSurprise(State, Forward, Forward.RotateAngleAxis(Degrees, FVector::UpVector) * 500.f + FVector(0.f, 0.f, 200.f), T);
+	};
+	TestTrue(TEXT("from behind"), From(180.f, ARAlert::EState::Unaware));
+	TestTrue(TEXT("just outside the sight cone, either side"), From(101.f, ARAlert::EState::Unaware) && From(-101.f, ARAlert::EState::Unaware));
+	TestFalse(TEXT("just inside the sight cone"), From(99.f, ARAlert::EState::Unaware) || From(-99.f, ARAlert::EState::Unaware));
+	TestFalse(TEXT("from the front"), From(0.f, ARAlert::EState::Unaware));
+	TestTrue(TEXT("from behind while suspicious or searching"), From(180.f, ARAlert::EState::Suspicious) && From(180.f, ARAlert::EState::Searching));
+	TestFalse(TEXT("from behind while hunting"), From(180.f, ARAlert::EState::Alerted));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARAlertMarkerTest, "ActionRoguelike.Alert.Marker", AR_TEST_FLAGS)
 bool FARAlertMarkerTest::RunTest(const FString& Parameters)
 {

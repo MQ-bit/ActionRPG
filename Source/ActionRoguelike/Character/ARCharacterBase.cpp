@@ -94,6 +94,7 @@ void AARCharacterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	StopEnergyRegen();
 	GetWorldTimerManager().ClearTimer(StunTimer);
+	GetWorldTimerManager().ClearTimer(GetUpTimer);
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -155,10 +156,12 @@ void AARCharacterBase::Die()
 	}
 	bDead = true;
 	GetWorldTimerManager().ClearTimer(StunTimer);
-	if (IsStunned())
+	GetWorldTimerManager().ClearTimer(GetUpTimer);
+	// The tree of a dying AI must not restart.
+	bStunStoppedBrain = false;
+	// A body that lies unconscious stays down.
+	if (IsStunned() && !IsKnockedOut())
 	{
-		// Ends the stun without restarting the tree of a dying AI.
-		bStunStoppedBrain = false;
 		EndStun();
 	}
 
@@ -181,7 +184,7 @@ void AARCharacterBase::Die()
 		}
 	}
 
-	if (DeathMontage)
+	if (DeathMontage && !IsKnockedOut())
 	{
 		PlayAnimMontage(DeathMontage);
 	}
@@ -192,22 +195,45 @@ void AARCharacterBase::Die()
 
 void AARCharacterBase::Stagger(const FVector& LaunchVelocity, float StunSeconds)
 {
-	if (bDead)
+	if (bDead || IsKnockedOut())
 	{
 		return;
 	}
+	if (StunSeconds > 0.f)
+	{
+		// Before the launch: ending a path move can zero the velocity.
+		BeginStun(StunSeconds, StunMontage);
+	}
+	LaunchCharacter(LaunchVelocity, true, true);
+}
+
+void AARCharacterBase::KnockOut(float Seconds)
+{
+	if (bDead || IsKnockedOut() || Seconds <= 0.f)
+	{
+		return;
+	}
+	AbilitySystemComponent->AddLooseGameplayTag(TAG_State_KnockedOut.GetTag());
+	BeginStun(Seconds, KnockOutMontage);
+	if (GetUpMontage)
+	{
+		const float LyingSeconds = FMath::Max(Seconds - GetUpMontage->GetPlayLength(), UE_KINDA_SMALL_NUMBER);
+		GetWorldTimerManager().SetTimer(GetUpTimer, this, &AARCharacterBase::GetUp, LyingSeconds, false);
+	}
+}
+
+void AARCharacterBase::GetUp()
+{
+	PlayAnimMontage(GetUpMontage);
+}
+
+void AARCharacterBase::BeginStun(float Seconds, UAnimMontage* Montage)
+{
 	AAIController* AIController = Cast<AAIController>(GetController());
-	// Before the launch: ending a path move can zero the velocity.
-	if (AIController && StunSeconds > 0.f)
+	if (AIController)
 	{
 		AIController->StopMovement();
 	}
-	LaunchCharacter(LaunchVelocity, true, true);
-	if (StunSeconds <= 0.f)
-	{
-		return;
-	}
-
 	if (!IsStunned())
 	{
 		AbilitySystemComponent->AddLooseGameplayTag(TAG_State_Stunned.GetTag());
@@ -219,11 +245,11 @@ void AARCharacterBase::Stagger(const FVector& LaunchVelocity, float StunSeconds)
 		Brain->StopLogic(TEXT("Stunned"));
 		bStunStoppedBrain = true;
 	}
-	if (StunMontage)
+	if (Montage)
 	{
-		PlayAnimMontage(StunMontage);
+		PlayAnimMontage(Montage);
 	}
-	GetWorldTimerManager().SetTimer(StunTimer, this, &AARCharacterBase::EndStun, StunSeconds, false);
+	GetWorldTimerManager().SetTimer(StunTimer, this, &AARCharacterBase::EndStun, Seconds, false);
 }
 
 bool AARCharacterBase::IsStunned() const
@@ -231,12 +257,21 @@ bool AARCharacterBase::IsStunned() const
 	return AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Stunned.GetTag());
 }
 
+bool AARCharacterBase::IsKnockedOut() const
+{
+	return AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_KnockedOut.GetTag());
+}
+
 void AARCharacterBase::EndStun()
 {
-	AbilitySystemComponent->RemoveLooseGameplayTag(TAG_State_Stunned.GetTag());
-	if (StunMontage)
+	AbilitySystemComponent->SetLooseGameplayTagCount(TAG_State_Stunned.GetTag(), 0);
+	AbilitySystemComponent->SetLooseGameplayTagCount(TAG_State_KnockedOut.GetTag(), 0);
+	for (UAnimMontage* Montage : {StunMontage, KnockOutMontage})
 	{
-		StopAnimMontage(StunMontage);
+		if (Montage)
+		{
+			StopAnimMontage(Montage);
+		}
 	}
 	if (bStunStoppedBrain)
 	{
