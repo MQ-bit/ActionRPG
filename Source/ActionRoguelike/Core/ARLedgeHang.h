@@ -25,6 +25,28 @@ namespace ARLedgeHang
 		return LedgeHeight >= MinLedgeHeight && LedgeHeight <= MaxLedgeHeight;
 	}
 
+	/** One move sideways along the ledge: the length of the shimmy clips. */
+	constexpr double ShimmyStep = 52.0;
+	/** The ledge has to reach this far to both sides of the body: the hands are at 18 cm. */
+	constexpr double HandReach = 25.0;
+	/** How much the edge may rise or fall over one step, and between the hands. */
+	constexpr double MaxLedgeStep = 5.0;
+	/** Cosine of the largest turn of the wall over one step (about 15 degrees); more is a corner. */
+	constexpr double MinWallAlignment = 0.966;
+
+	/** To the right of a body that faces Inward. */
+	inline FVector Rightward(const FVector& Inward)
+	{
+		return FVector::CrossProduct(FVector::UpVector, Inward);
+	}
+
+	/** Which way a push in Direction moves a body that faces Inward: 1 right, -1 left, 0 when it is mostly into or away from the wall. */
+	inline int32 ShimmySide(const FVector& Direction, const FVector& Inward)
+	{
+		const double Along = FVector::DotProduct(Direction.GetSafeNormal2D(), Rightward(Inward));
+		return FMath::Abs(Along) >= 0.7 ? (Along > 0.0 ? 1 : -1) : 0;
+	}
+
 	/** Feet of a body that hangs from Edge and faces Inward (horizontal unit vector into the wall). */
 	inline FVector HangFeet(const FVector& Edge, const FVector& Inward)
 	{

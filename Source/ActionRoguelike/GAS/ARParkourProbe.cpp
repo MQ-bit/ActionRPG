@@ -21,6 +21,8 @@ namespace
 	constexpr float MantleDepthScanExtraCm = 40.f;
 	/** Obstacles deeper than this count as "very thick"; only the vault thickness limit matters. */
 	constexpr float MaxThicknessProbe = 400.f;
+	/** How far behind the plane of the wall the next hold may be (cm): the wall may curve a little. */
+	constexpr float ShimmyWallSearchCm = 20.f;
 
 	struct FProbeContext
 	{
@@ -158,7 +160,7 @@ namespace
 	}
 
 	/** Where a mantle puts the capsule on the top; false when the top is too shallow, too narrow or has no support there. */
-	bool FindMantleTarget(const FProbeContext& Probe, const FHitResult& Wall, float TopZ, FVector& OutTarget, float& OutTopDepth)
+	bool FindMantleTarget(const FProbeContext& Probe, const FHitResult& Wall, float TopZ, FVector& OutTarget, float& OutTopDepth, bool bSidesMayBeOtherPieces = false)
 	{
 		const FVector& Forward = Probe.Forward;
 		const float Radius = Probe.Radius;
@@ -199,7 +201,8 @@ namespace
 		for (const float Sign : {-1.f, 1.f})
 		{
 			FHitResult Beside;
-			if (!Probe.TraceDown(Beside, Spot + Side * (Sign * Radius * ARParkour::MantleSideSupportRadii)) || Beside.GetComponent() != Wall.GetComponent()
+			if (!Probe.TraceDown(Beside, Spot + Side * (Sign * Radius * ARParkour::MantleSideSupportRadii))
+				|| (!bSidesMayBeOtherPieces && Beside.GetComponent() != Wall.GetComponent())
 				|| Beside.ImpactNormal.Z < 0.7f || FMath::Abs(Beside.ImpactPoint.Z - Support.ImpactPoint.Z) > 6.f)
 			{
 				return false;
@@ -207,6 +210,61 @@ namespace
 		}
 		OutTarget = FVector(Spot.X, Spot.Y, Probe.CenterZOn(Support));
 		OutTopDepth = TopDepth;
+		return true;
+	}
+
+	/** The ledge in front of the probe, whatever its height: a flat wall for the toes, an edge under both hands and room to stand on top. */
+	bool MeasureHangLedge(const FProbeContext& Ctx, float ReachCm, FARHangLedge& Out)
+	{
+		FHitResult Wall;
+		FHitResult Top;
+		if (!FindWallAndTop(Ctx, ReachCm, Wall, Top))
+		{
+			return false;
+		}
+		const double TopZ = Top.ImpactPoint.Z;
+
+		const auto TraceFace = [&Ctx, ReachCm](FHitResult& Hit, double Z)
+		{
+			const FVector From(Ctx.Origin.X, Ctx.Origin.Y, Z);
+			return Ctx.Trace(Hit, From, From + Ctx.Forward * ReachCm) && FMath::Abs(Hit.ImpactNormal.Z) <= 0.1f;
+		};
+		FHitResult HandFace;
+		FHitResult ToeFace;
+		if (!TraceFace(HandFace, TopZ - 10.0) || !TraceFace(ToeFace, TopZ - ARLedgeHang::ToesBelowLedge)
+			|| FMath::Abs(HandFace.Distance - ToeFace.Distance) > 10.f)
+		{
+			return false;
+		}
+
+		const FVector Edge(HandFace.ImpactPoint.X, HandFace.ImpactPoint.Y, TopZ);
+		const FVector Inward = (-HandFace.ImpactNormal).GetSafeNormal2D();
+		for (const double Offset : {-ARLedgeHang::HandReach, ARLedgeHang::HandReach})
+		{
+			FHitResult Hold;
+			if (!Ctx.TraceDown(Hold, Edge + ARLedgeHang::Rightward(Inward) * Offset + Inward * 5.0)
+				|| FMath::Abs(Hold.ImpactPoint.Z - TopZ) > ARLedgeHang::MaxLedgeStep)
+			{
+				return false;
+			}
+		}
+
+		const FVector Stand = Edge + Inward * ARLedgeHang::StandInside;
+		FVector MantleTarget;
+		float TopDepth;
+		FHitResult Support;
+		// The mantle's checks (depth, width), but not its spot: that is deeper than the climb clip goes.
+		if (!FindMantleTarget(Ctx, Wall, TopZ, MantleTarget, TopDepth, true) || !Ctx.TraceDown(Support, Stand))
+		{
+			return false;
+		}
+
+		Out.Edge = Edge;
+		Out.Inward = Inward;
+		Out.HangCenter = Edge - Inward * (Ctx.Radius + 2.f);
+		Out.HangCenter.Z = ARLedgeHang::HangFeet(Edge, Inward).Z + Ctx.HalfHeight;
+		Out.StandCenter = FVector(Stand.X, Stand.Y, Ctx.CenterZOn(Support));
+		Out.Component = Wall.GetComponent();
 		return true;
 	}
 }
@@ -289,46 +347,25 @@ bool ARParkourProbe::FindHangLedge(const ACharacter& Character, float ReachCm, F
 		return false;
 	}
 	const FProbeContext Ctx(Character, *World);
-	FHitResult Wall;
-	FHitResult Top;
-	if (!FindWallAndTop(Ctx, ReachCm, Wall, Top) || !ARLedgeHang::CanGrab(Top.ImpactPoint.Z - Ctx.FeetZ))
+	return MeasureHangLedge(Ctx, ReachCm, Out) && ARLedgeHang::CanGrab(Out.Edge.Z - Ctx.FeetZ)
+		&& Ctx.PathClear(Ctx.Origin, Out.HangCenter) && ClimbPathClear(Character, Out);
+}
+
+bool ARParkourProbe::FindHangLedgeBeside(const ACharacter& Character, const FARHangLedge& From, int32 Side, FARHangLedge& Out)
+{
+	UWorld* World = Character.GetWorld();
+	if (!World)
 	{
 		return false;
 	}
-	const double TopZ = Top.ImpactPoint.Z;
-
-	const auto TraceFace = [&Ctx, ReachCm](FHitResult& Hit, double Z)
-	{
-		const FVector From(Ctx.Origin.X, Ctx.Origin.Y, Z);
-		return Ctx.Trace(Hit, From, From + Ctx.Forward * ReachCm) && FMath::Abs(Hit.ImpactNormal.Z) <= 0.1f;
-	};
-	FHitResult HandFace;
-	FHitResult ToeFace;
-	if (!TraceFace(HandFace, TopZ - 10.0) || !TraceFace(ToeFace, TopZ - ARLedgeHang::ToesBelowLedge)
-		|| FMath::Abs(HandFace.Distance - ToeFace.Distance) > 10.f)
-	{
-		return false;
-	}
-
-	const FVector Edge(HandFace.ImpactPoint.X, HandFace.ImpactPoint.Y, TopZ);
-	const FVector Inward = (-HandFace.ImpactNormal).GetSafeNormal2D();
-	const FVector Stand = Edge + Inward * ARLedgeHang::StandInside;
-	FVector MantleTarget;
-	float TopDepth;
-	FHitResult Support;
-	// The mantle's checks (depth, width), but not its spot: that is deeper than the climb clip goes.
-	if (!FindMantleTarget(Ctx, Wall, TopZ, MantleTarget, TopDepth) || !Ctx.TraceDown(Support, Stand))
-	{
-		return false;
-	}
-
-	Out.Edge = Edge;
-	Out.Inward = Inward;
-	Out.HangCenter = Edge - Inward * (Ctx.Radius + 2.f);
-	Out.HangCenter.Z = ARLedgeHang::HangFeet(Edge, Inward).Z + Ctx.HalfHeight;
-	Out.StandCenter = FVector(Stand.X, Stand.Y, Ctx.CenterZOn(Support));
-	Out.Component = Wall.GetComponent();
-	return Ctx.PathClear(Ctx.Origin, Out.HangCenter) && ClimbPathClear(Character, Out);
+	FProbeContext Ctx(Character, *World);
+	const FVector Feet = ARLedgeHang::HangFeet(From.Edge, From.Inward) + ARLedgeHang::Rightward(From.Inward) * (Side * ARLedgeHang::ShimmyStep);
+	Ctx.Origin = Feet + FVector(0.0, 0.0, Ctx.HalfHeight);
+	Ctx.Forward = From.Inward;
+	Ctx.FeetZ = Feet.Z;
+	return MeasureHangLedge(Ctx, ARLedgeHang::WallDistance + ShimmyWallSearchCm, Out)
+		&& FMath::Abs(Out.Edge.Z - From.Edge.Z) <= ARLedgeHang::MaxLedgeStep
+		&& FVector::DotProduct(Out.Inward, From.Inward) >= ARLedgeHang::MinWallAlignment && Ctx.PathClear(From.HangCenter, Out.HangCenter);
 }
 
 bool ARParkourProbe::ClimbPathClear(const ACharacter& Character, const FARHangLedge& Ledge)

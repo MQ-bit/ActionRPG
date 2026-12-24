@@ -748,22 +748,28 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 	// Lock-on, attacks and aiming start and stop without an input of their own here: re-check the sprint while moving.
 	UpdateGroundSpeed();
 
+	const FRotationMatrix Yaw(FRotator(0.f, GetControlRotation().Yaw, 0.f));
+	const FVector Forward = Yaw.GetUnitAxis(EAxis::X);
+	const FVector Right = Yaw.GetUnitAxis(EAxis::Y);
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
+	{
+		FindAbility<UARGA_LedgeHang>()->Shimmy(Forward * Y + Right * X);
+		return;
+	}
+
 	// Attack, parkour and hard-landing clips animate the whole body, so moving during them looks like sliding.
 	// GASP's traversal montages need the input: it is what lets them blend out early (their MontageBlendOut notify).
 	const bool bParkourTakesInput = UsesGaspLocomotion();
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag())
 		|| (!bParkourTakesInput && AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
-		|| AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag())
 		|| IsSliding()
 		|| (HardLandingMontage && GetMesh()->GetAnimInstance() && GetMesh()->GetAnimInstance()->Montage_IsPlaying(HardLandingMontage)))
 	{
 		return;
 	}
 
-	const FRotator YawRotation(0.f, GetControlRotation().Yaw, 0.f);
-
-	AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X), Y);
-	AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y), X);
+	AddMovementInput(Forward, Y);
+	AddMovementInput(Right, X);
 }
 
 void AARPlayerCharacter::OnActionTagChanged(const FGameplayTag /*Tag*/, int32 /*Count*/)
