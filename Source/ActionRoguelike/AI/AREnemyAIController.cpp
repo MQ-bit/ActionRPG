@@ -17,12 +17,19 @@
 #include "Perception/AISense_Damage.h"
 #include "Perception/AISense_Hearing.h"
 #include "DrawDebugHelpers.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 static TAutoConsoleVariable<int32> CVarAlertDebug(TEXT("ar.Alert.Debug"), 0, TEXT("1: show each enemy's alert state and gauge above its head."));
+
+namespace
+{
+	/** Height (cm) above the floor at which a lying body is looked for: low cover hides it. */
+	constexpr double LyingBodyHeight = 30.0;
+}
 
 AAREnemyAIController::AAREnemyAIController()
 {
@@ -162,8 +169,10 @@ void AAREnemyAIController::UpdateAlert(float Dt)
 	if (IsUnconscious())
 	{
 		ShowAlert(ARAlert::EState::Unaware, 0.f);
+		ShowBodyToAllies();
 		return;
 	}
+	FoundBy.Reset();
 
 	AActor* Seen = SeenActor.Get();
 	const bool bSearching = BlackboardComp->IsVectorValueSet(ARBlackboard::LastKnownLocation);
@@ -231,6 +240,50 @@ void AAREnemyAIController::UpdateAlert(float Dt)
 		DrawDebugString(GetWorld(), ControlledPawn->GetActorLocation() + FVector(0.f, 0.f, 120.f),
 			FString::Printf(TEXT("%s %.2f"), ARAlert::StateName(AlertState), AlertGauge), nullptr, FColor::Orange, AlertTickSeconds * 1.5f);
 	}
+}
+
+void AAREnemyAIController::ShowBodyToAllies()
+{
+	for (TActorIterator<AAREnemyAIController> It(GetWorld()); It; ++It)
+	{
+		if (*It != this && !FoundBy.Contains(*It) && It->NoticeBody(*GetPawn()))
+		{
+			FoundBy.Add(*It);
+		}
+	}
+}
+
+bool AAREnemyAIController::NoticeBody(const APawn& Fallen)
+{
+	const APawn* Self = GetPawn();
+	UBlackboardComponent* BlackboardComp = GetBlackboardComponent();
+	if (!Self || !BlackboardComp || IsUnconscious() || GetTeamAttitudeTowards(Fallen) != ETeamAttitude::Friendly)
+	{
+		return false;
+	}
+	if (SeenActor.IsValid() || BlackboardComp->GetValueAsObject(ARBlackboard::TargetActor)
+		|| BlackboardComp->IsVectorValueSet(ARBlackboard::LastKnownLocation) || BlackboardComp->IsVectorValueSet(ARBlackboard::InvestigateLocation))
+	{
+		return false;
+	}
+
+	const FVector Body = Fallen.GetActorLocation() - FVector(0.0, 0.0, Fallen.GetSimpleCollisionHalfHeight() - LyingBodyHeight);
+	const FVector ToBody = Body - Self->GetActorLocation();
+	if (ToBody.Size() > AlertTuning.FarDistance || !ARAlert::InSightCone(Self->GetActorForwardVector(), ToBody, AlertTuning))
+	{
+		return false;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ARNoticeBody), false, Self);
+	Params.AddIgnoredActor(&Fallen);
+	if (GetWorld()->LineTraceTestByChannel(Self->GetPawnViewLocation(), Body, ECC_Visibility, Params))
+	{
+		return false;
+	}
+
+	bInvestigatingNoise = false;
+	BlackboardComp->SetValueAsVector(ARBlackboard::InvestigateLocation, ToNavigable(Body));
+	UE_LOG(LogAR, Verbose, TEXT("[Alert] %s found %s knocked out"), *GetNameSafe(Self), *GetNameSafe(&Fallen));
+	return true;
 }
 
 void AAREnemyAIController::ShowAlert(ARAlert::EState State, float Gauge)

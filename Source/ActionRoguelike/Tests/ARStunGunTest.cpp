@@ -312,6 +312,73 @@ bool FARStunGunLyingBodyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunFoundTest, "ActionRoguelike.StunGun.AlliesInSightCheckOnTheFallen", AR_TEST_FLAGS)
+bool FARStunGunFoundTest::RunTest(const FString& Parameters)
+{
+	FARStunGunFixture F;
+	if (!F.Init(*this, 500.f))
+	{
+		return false;
+	}
+	// Out of everyone's sight: only the fallen enemy is left to notice.
+	F.Player->SetActorLocation(FVector(-1900.f, -1900.f, 97.f));
+	const auto AddAlly = [&F](const FVector& Location, float Yaw)
+	{
+		AAREnemyCharacter* Ally = F.Spawn<AAREnemyCharacter>(Location);
+		Ally->SetActorRotation(FRotator(0.f, Yaw, 0.f));
+		AAREnemyAIController* AllyBrain = CastChecked<AAREnemyAIController>(Ally->GetController());
+		AllyBrain->SetControlRotation(FRotator(0.f, Yaw, 0.f));
+		UBlackboardComponent* AllyBlackboard = nullptr;
+		AllyBrain->UseBlackboard(F.Blackboard->GetBlackboardAsset(), AllyBlackboard);
+		return AllyBrain;
+	};
+	const auto SpotOf = [](const AAREnemyAIController* Ally)
+	{
+		const UBlackboardComponent* Keys = Ally->GetBlackboardComponent();
+		return Keys->IsVectorValueSet(ARBlackboard::InvestigateLocation) ? Keys->GetValueAsVector(ARBlackboard::InvestigateLocation) : FVector::ZeroVector;
+	};
+	const FVector Noise(1900.f, 1500.f, 0.f);
+
+	AAREnemyAIController* Seer = AddAlly(FVector(1500.f, 0.f, 97.f), 180.f);
+	AAREnemyAIController* Turned = AddAlly(FVector(500.f, 900.f, 97.f), 90.f);
+	AAREnemyAIController* Far = AddAlly(FVector(500.f, -1600.f, 97.f), 90.f);
+	AAREnemyAIController* BehindCover = AddAlly(FVector(-300.f, 0.f, 97.f), 0.f);
+	F.SpawnBlock(FVector(430.f, 0.f, 50.f), FVector(0.2f, 2.f, 1.f));
+	AAREnemyAIController* Hunting = AddAlly(FVector(1500.f, 300.f, 97.f), 180.f);
+	Hunting->GetBlackboardComponent()->SetValueAsObject(ARBlackboard::TargetActor, F.Player);
+	AAREnemyAIController* Searching = AddAlly(FVector(1500.f, -300.f, 97.f), 180.f);
+	Searching->GetBlackboardComponent()->SetValueAsVector(ARBlackboard::LastKnownLocation, Noise);
+	AAREnemyAIController* Listening = AddAlly(FVector(1500.f, 600.f, 97.f), 180.f);
+	Listening->GetBlackboardComponent()->SetValueAsVector(ARBlackboard::InvestigateLocation, Noise);
+
+	F.Tick(0.3f);
+	TestTrue(TEXT("everyone on their feet: nothing to check (control case)"), SpotOf(Seer).IsZero());
+
+	F.Enemy->KnockOut(5.f);
+	F.Tick(0.3f);
+	TestTrue(TEXT("an ally in sight goes to the fallen"), FVector::Dist2D(SpotOf(Seer), F.Enemy->GetActorLocation()) < 1.0);
+	TestTrue(TEXT("and shows a question mark"), Seer->GetAlertState() == ARAlert::EState::Suspicious && Cast<AAREnemyCharacter>(Seer->GetPawn())->IsAlertMarkerShown());
+	TestTrue(TEXT("one that looks away does not"), SpotOf(Turned).IsZero());
+	TestTrue(TEXT("nor one 16 m away"), SpotOf(Far).IsZero());
+	TestTrue(TEXT("nor one behind 1 m cover"), SpotOf(BehindCover).IsZero());
+	TestTrue(TEXT("nor one that hunts"), SpotOf(Hunting).IsZero());
+	TestTrue(TEXT("nor one that searches"), SpotOf(Searching).IsZero());
+	TestTrue(TEXT("one on its way to a noise keeps going there"), SpotOf(Listening).Equals(Noise));
+
+	Seer->GetBlackboardComponent()->ClearValue(ARBlackboard::InvestigateLocation);
+	Listening->GetBlackboardComponent()->ClearValue(ARBlackboard::InvestigateLocation);
+	F.Tick(0.3f);
+	TestTrue(TEXT("it has looked: it does not come again"), SpotOf(Seer).IsZero());
+	TestFalse(TEXT("the noise was checked: now the fallen is noticed"), SpotOf(Listening).IsZero());
+
+	F.Tick(5.f);
+	TestFalse(TEXT("awake"), F.Enemy->IsKnockedOut());
+	F.Enemy->KnockOut(5.f);
+	F.Tick(0.3f);
+	TestFalse(TEXT("knocked out again: the ally comes again"), SpotOf(Seer).IsZero());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunTraceTest, "ActionRoguelike.StunGun.WallsRangeAndTeamStopTheShot", AR_TEST_FLAGS)
 bool FARStunGunTraceTest::RunTest(const FString& Parameters)
 {

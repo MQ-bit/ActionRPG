@@ -114,11 +114,16 @@ namespace ARAlert
 		return EState::Unaware;
 	}
 
+	/** ToTarget (relative to the enemy) lies within the sight cone, seen from above. */
+	inline bool InSightCone(const FVector& Forward, const FVector& ToTarget, const FARAlertTuning& T)
+	{
+		return (Forward.GetSafeNormal2D() | ToTarget.GetSafeNormal2D()) >= FMath::Cos(FMath::DegreesToRadians(T.HalfAngleDegrees));
+	}
+
 	/** A shot from ToShooter (relative to the enemy) comes as a surprise: the enemy is not hunting and could not see the shooter even in plain view. */
 	inline bool CanSurprise(bool bHunting, const FVector& Forward, const FVector& ToShooter, const FARAlertTuning& T)
 	{
-		const double Cosine = Forward.GetSafeNormal2D() | ToShooter.GetSafeNormal2D();
-		return !bHunting && Cosine < FMath::Cos(FMath::DegreesToRadians(T.HalfAngleDegrees));
+		return !bHunting && !InSightCone(Forward, ToShooter, T);
 	}
 
 	/** What the marker above an enemy shows. */

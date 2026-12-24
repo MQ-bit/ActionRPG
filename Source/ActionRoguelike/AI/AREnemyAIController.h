@@ -38,8 +38,8 @@ namespace ARAI
 /**
  * Runs the behavior tree set on the possessed AAREnemyCharacter and drives its alert (rules in Core/ARAlert.h):
  * a seen player fills the alert gauge and is investigated, a full gauge starts the hunt (TargetActor), losing sight of the hunted
- * player starts a search around where it was last seen. Heard noises are investigated (or move the search). Hostile means a
- * different team, see ARTeam.
+ * player starts a search around where it was last seen. Heard noises are investigated (or move the search), and so is a knocked out
+ * ally in sight when there is no trace of the player. Hostile means a different team, see ARTeam.
  */
 UCLASS()
 class ACTIONROGUELIKE_API AAREnemyAIController : public AAIController
@@ -86,6 +86,12 @@ protected:
 	/** The pawn is knocked out: it neither sees nor hears, and its alert stands still. */
 	bool IsUnconscious() const;
 
+	/** The unconscious pawn is what allies may find, so nothing is checked while everyone is on their feet. */
+	void ShowBodyToAllies();
+
+	/** Investigates the knocked out Fallen if this enemy sees it and has no trace of the player to follow. */
+	bool NoticeBody(const APawn& Fallen);
+
 	/** Shows the state on the enemy's marker, only when it changed (gauge in 1% steps) so the widget is not rebuilt every tick. */
 	void ShowAlert(ARAlert::EState State, float Gauge);
 
@@ -123,6 +129,9 @@ protected:
 	bool bHasHeardNoise = false;
 	/** The spot to investigate came from LastHeardNoise (not from a glimpse), so a new noise must beat that noise to replace it. */
 	bool bInvestigatingNoise = false;
+
+	/** Allies that have found the pawn during this knockout: each comes once. */
+	TSet<TWeakObjectPtr<AAREnemyAIController>> FoundBy;
 
 	/** World time of the last HandleDamaged; for HitNoiseIgnoreSeconds after it a noise does not move the search. */
 	double DamagedTime = -1.0e9;
