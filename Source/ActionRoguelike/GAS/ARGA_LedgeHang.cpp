@@ -29,12 +29,18 @@ namespace
 	/** Short: the clips start in the hang pose, and a hand that holds the edge slides along it while the pose blends. */
 	constexpr float ShimmyBlendSeconds = 0.05f;
 	constexpr float ShimmyBlendOutTrigger = 0.02f;
+	/** While the key is held a step hands over to the next here (s): the clips nearly stop at both ends, and the two poses are about 7 cm apart at most. */
+	constexpr float ShimmyChainFrom = 0.45f;
+	constexpr float ShimmyChainStart = 0.067f;
+	constexpr float ShimmyChainBlendSeconds = 0.1f;
 	/** Farther than this (cm) from where a step should end, something held the body up. */
 	constexpr double StepMissedCm = 20.0;
 	const FName HandBone[2] = {TEXT("hand_l"), TEXT("hand_r")};
 	/** When each hand leaves the edge in the climb clip (s), and how long the hand takes to let go of its spot. */
 	constexpr float HandLeavesEdge[2] = {0.35f, 0.25f};
 	constexpr float HandRampSeconds = 0.1f;
+	/** The climb's push out of the wall turns from back to up as the hips pass the edge; at the rig's own speed (cm/s) that shows as a jump. */
+	constexpr float ClimbPushSpeed = 100.f;
 	/** Ground speed (cm/s) from which the body counts as moving. */
 	constexpr float MovingSpeed = 50.f;
 }
@@ -183,20 +189,35 @@ void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 	const ACharacter* Character = GetCharacter();
 	const int32 Side = ARLedgeHang::ShimmySide(Direction, Ledge.Inward);
 	FARHangLedge Next;
-	if (Phase != EPhase::Hanging || bClimbAfterStep || !Character || Side == 0 || !ARParkourProbe::FindHangLedgeBeside(*Character, Ledge, Side, Next))
+	const bool bChained = CanChainStep(Side);
+	if ((Phase != EPhase::Hanging && !bChained) || bClimbAfterStep || !Character || Side == 0 || !ARParkourProbe::FindHangLedgeBeside(*Character, Ledge, Side, Next))
 	{
 		return;
 	}
 	Phase = EPhase::Shimmying;
 	StepStart = Ledge;
+	StepSide = Side;
 	Ledge = Next;
 	IgnoreWalls();
-	if (UAnimMontage* Montage = PlayClip(Side > 0 ? ShimmyRightAnim : ShimmyLeftAnim, 0.f, ShimmyBlendSeconds, ShimmyBlendOutTrigger))
+	const float StartTime = bChained ? ShimmyChainStart : 0.f;
+	if (UAnimMontage* Montage = PlayClip(Side > 0 ? ShimmyRightAnim : ShimmyLeftAnim, StartTime, bChained ? ShimmyChainBlendSeconds : ShimmyBlendSeconds, ShimmyBlendOutTrigger))
 	{
-		WarpFeetTo(ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Montage, 0.f, Montage->GetPlayLength() - ShimmyBlendOutTrigger);
+		WarpFeetTo(ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Montage, StartTime, Montage->GetPlayLength() - ShimmyBlendOutTrigger);
 		return;
 	}
 	MoveWithoutClip(Ledge.HangCenter);
+}
+
+bool UARGA_LedgeHang::HasReachedLedge() const
+{
+	return FVector::Dist2D(GetCharacter()->GetActorLocation(), ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward)) <= StepMissedCm;
+}
+
+bool UARGA_LedgeHang::CanChainStep(int32 Side) const
+{
+	const UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	const UAnimMontage* Step = GetCurrentMontage();
+	return Phase == EPhase::Shimmying && Side == StepSide && Anim && Step && Anim->Montage_GetPosition(Step) >= ShimmyChainFrom && HasReachedLedge();
 }
 
 void UARGA_LedgeHang::ClimbUp()
@@ -228,6 +249,7 @@ void UARGA_LedgeHang::BeginClimbIK(UAnimMontage* Montage)
 	}
 	IK->SetLedge(Ledge.Component.Get(), Ledge.Inward);
 	IK->SetPullFeetToWall(false);
+	IK->SetMaxPushSpeed(ClimbPushSpeed);
 	// Keeping the legs out pushes the whole body back, and the hands with it.
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
@@ -263,7 +285,7 @@ void UARGA_LedgeHang::OnMoveDone()
 	else if (Phase == EPhase::Shimmying)
 	{
 		// The clip plays to its end even when the body is held up; the next step has to start from where the body is.
-		if (FVector::Dist2D(GetCharacter()->GetActorLocation(), ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward)) > StepMissedCm)
+		if (!HasReachedLedge())
 		{
 			Ledge = StepStart;
 		}

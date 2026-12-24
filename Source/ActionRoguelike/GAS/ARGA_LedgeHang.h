@@ -41,7 +41,7 @@ public:
 	/** Drops from the ledge. Ignored during the grab and the climb. */
 	void LetGo();
 
-	/** Moves one step along the ledge towards Direction (world), up to where the ledge goes on. Ignored unless the body hangs still: call it as long as the key is held. */
+	/** Moves one step along the ledge towards Direction (world), up to where the ledge goes on. Ignored during any other move: call it as long as the key is held. */
 	void Shimmy(const FVector& Direction);
 
 protected:
@@ -108,6 +108,9 @@ private:
 
 	/** Plays Clip from StartTime; returns null when it cannot play. OnMoveDone comes BlendOutTrigger (s) before its end, by default when it starts to blend out. */
 	UAnimMontage* PlayClip(UAnimSequenceBase* Clip, float StartTime = 0.f, float BlendIn = 0.2f, float BlendOutTrigger = -1.f);
+	bool HasReachedLedge() const;
+	/** The step under way to Side is near its end, where the clip slows down to a hang. */
+	bool CanChainStep(int32 Side) const;
 	/** Bends the root motion of Montage so that the feet are at Feet, facing the wall, at EndTime. */
 	void WarpFeetTo(const FVector& Feet, UAnimMontage* Montage, float StartTime, float EndTime);
 	void MoveWithoutClip(const FVector& Center);
@@ -117,6 +120,7 @@ private:
 	FARHangLedge Ledge;
 	/** Where the step under way began. */
 	FARHangLedge StepStart;
+	int32 StepSide = 0;
 	EPhase Phase = EPhase::None;
 	bool bClimbAfterStep = false;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> IgnoredWalls;

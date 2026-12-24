@@ -33,6 +33,7 @@ void UARParkourIKComponent::End()
 {
 	bActive = false;
 	bPullFeetToWall = true;
+	MaxPushSpeed = 0.f;
 	Ledge.Reset();
 	Inward = FVector::ZeroVector;
 	Montage.Reset();

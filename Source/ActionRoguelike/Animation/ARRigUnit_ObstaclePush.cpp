@@ -52,6 +52,7 @@ FRigUnit_ARObstaclePush_Execute()
 	}
 	const UARParkourIKComponent* IK = Owner ? Owner->FindComponentByClass<UARParkourIKComponent>() : nullptr;
 	const UPrimitiveComponent* Ledge = IK && IK->IsActive() ? IK->GetLedge() : nullptr;
+	const float Speed = IK && IK->GetMaxPushSpeed() > 0.f ? FMath::Min(PushSpeed, IK->GetMaxPushSpeed()) : PushSpeed;
 	FBox Box = Ledge ? Ledge->Bounds.GetBox() : FBox(ForceInit);
 	bool bBoxValid = Ledge && Box.IsValid && (Box.Max - Box.Min).GetMin() > 0.1 && CVarBodyPush.GetValueOnAnyThread() != 0;
 	if (bBoxValid)
@@ -101,7 +102,7 @@ FRigUnit_ARObstaclePush_Execute()
 			}
 			BodyWanted = DeepestNormal * FMath::Min(Deepest, MaxBodyPushCm) * Weight;
 		}
-		BodyApplied = FMath::VInterpConstantTo(BodyApplied, BodyWanted, DeltaTime, PushSpeed);
+		BodyApplied = FMath::VInterpConstantTo(BodyApplied, BodyWanted, DeltaTime, Speed);
 		if (BodyApplied.SizeSquared() > 0.0001)
 		{
 			FTransform BodyTransform = Hierarchy->GetGlobalTransform(BodyKey);
@@ -140,7 +141,7 @@ FRigUnit_ARObstaclePush_Execute()
 			}
 		}
 		FVector& Push = Applied[Index];
-		Push = FMath::VInterpConstantTo(Push, Wanted, DeltaTime, PushSpeed);
+		Push = FMath::VInterpConstantTo(Push, Wanted, DeltaTime, Speed);
 		if (Push.SizeSquared() < 0.0001)
 		{
 			continue;

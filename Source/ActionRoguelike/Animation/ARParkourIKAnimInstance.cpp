@@ -985,7 +985,7 @@ void UARParkourIKAnimInstance::UpdateFoot(int32 Side, const UARParkourIKComponen
 				WallWanted = Wall + Axis * (Gap - FootWallRadiusCm);
 				// A foot in the wall comes out at once (a swinging leg is in it for only a few frames, the speed limit below would be too slow);
 				// only the pull towards the wall is smoothed.
-				if (Gap < FootWallRadiusCm)
+				if (Gap < FootWallRadiusCm && IK->GetMaxPushSpeed() <= 0.f)
 				{
 					Wall = WallWanted;
 				}
