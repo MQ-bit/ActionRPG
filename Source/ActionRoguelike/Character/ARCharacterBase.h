@@ -58,6 +58,7 @@ protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void Landed(const FHitResult& Hit) override;
 
 	/** Extra death handling for subclasses (called once, after the shared handling). */
 	virtual void OnDeath() {}
@@ -114,9 +115,16 @@ private:
 	void EndStun();
 	void GetUp();
 
+	/** Props and shots hit the body where it lies, not the upright capsule. Only on the ground: it turns movement off. */
+	void LieDownCollision();
+	void StandUpCollision();
+	/** A knocked out body can be walked through, until it is awake and nobody stands in it. */
+	void BlockPawnsWhenClear();
+
 	FTimerHandle EnergyRegenTimer;
 	FTimerHandle StunTimer;
 	FTimerHandle GetUpTimer;
+	FTimerHandle StandUpTimer;
 	/** The stun stopped a running behavior tree, so its end restarts it. */
 	bool bStunStoppedBrain = false;
 	FActiveGameplayEffectHandle EnergyRegenHandle;

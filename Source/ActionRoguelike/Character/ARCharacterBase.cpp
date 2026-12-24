@@ -95,6 +95,7 @@ void AARCharacterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	StopEnergyRegen();
 	GetWorldTimerManager().ClearTimer(StunTimer);
 	GetWorldTimerManager().ClearTimer(GetUpTimer);
+	GetWorldTimerManager().ClearTimer(StandUpTimer);
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -157,6 +158,7 @@ void AARCharacterBase::Die()
 	bDead = true;
 	GetWorldTimerManager().ClearTimer(StunTimer);
 	GetWorldTimerManager().ClearTimer(GetUpTimer);
+	GetWorldTimerManager().ClearTimer(StandUpTimer);
 	// The tree of a dying AI must not restart.
 	bStunStoppedBrain = false;
 	// A body that lies unconscious stays down.
@@ -215,6 +217,12 @@ void AARCharacterBase::KnockOut(float Seconds)
 	}
 	AbilitySystemComponent->AddLooseGameplayTag(TAG_State_KnockedOut.GetTag());
 	BeginStun(Seconds, KnockOutMontage);
+	GetWorldTimerManager().ClearTimer(StandUpTimer);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	if (!GetCharacterMovement()->IsFalling())
+	{
+		LieDownCollision();
+	}
 	if (GetUpMontage)
 	{
 		const float LyingSeconds = FMath::Max(Seconds - GetUpMontage->GetPlayLength(), UE_KINDA_SMALL_NUMBER);
@@ -225,6 +233,55 @@ void AARCharacterBase::KnockOut(float Seconds)
 void AARCharacterBase::GetUp()
 {
 	PlayAnimMontage(GetUpMontage);
+}
+
+void AARCharacterBase::LieDownCollision()
+{
+	if (!GetMesh()->GetPhysicsAsset())
+	{
+		return;
+	}
+	// Floors can be of the props' type, so a capsule that ignores it would fall through them if it still moved.
+	GetCharacterMovement()->DisableMovement();
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToAllChannels(ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+}
+
+void AARCharacterBase::StandUpCollision()
+{
+	const AARCharacterBase* Standing = GetClass()->GetDefaultObject<AARCharacterBase>();
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_WorldDynamic, Standing->GetCapsuleComponent()->GetCollisionResponseToChannel(ECC_WorldDynamic));
+	GetMesh()->SetCollisionResponseToChannels(Standing->GetMesh()->GetCollisionResponseToChannels());
+	GetMesh()->SetCollisionEnabled(Standing->GetMesh()->GetCollisionEnabled());
+	if (GetCharacterMovement()->MovementMode == MOVE_None)
+	{
+		GetCharacterMovement()->SetDefaultMovementMode();
+	}
+	BlockPawnsWhenClear();
+}
+
+void AARCharacterBase::BlockPawnsWhenClear()
+{
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARStandUp), false, this);
+	// Blocking right away would push whoever stands here out in a single frame.
+	if (GetWorld()->OverlapAnyTestByObjectType(GetActorLocation(), GetActorQuat(), FCollisionObjectQueryParams(ECC_Pawn),
+			GetCapsuleComponent()->GetCollisionShape(), Params))
+	{
+		GetWorldTimerManager().SetTimer(StandUpTimer, this, &AARCharacterBase::BlockPawnsWhenClear, 0.1f, false);
+		return;
+	}
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+}
+
+void AARCharacterBase::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	if (IsKnockedOut())
+	{
+		LieDownCollision();
+	}
 }
 
 void AARCharacterBase::BeginStun(float Seconds, UAnimMontage* Montage)
@@ -264,6 +321,10 @@ bool AARCharacterBase::IsKnockedOut() const
 
 void AARCharacterBase::EndStun()
 {
+	if (IsKnockedOut())
+	{
+		StandUpCollision();
+	}
 	AbilitySystemComponent->SetLooseGameplayTagCount(TAG_State_Stunned.GetTag(), 0);
 	AbilitySystemComponent->SetLooseGameplayTagCount(TAG_State_KnockedOut.GetTag(), 0);
 	for (UAnimMontage* Montage : {StunMontage, KnockOutMontage})
