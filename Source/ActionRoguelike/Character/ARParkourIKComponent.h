@@ -45,6 +45,10 @@ public:
 	void SetPullFeetToWall(bool bPull) { bPullFeetToWall = bPull; }
 	bool PullsFeetToWall() const { return bPullFeetToWall; }
 
+	/** Limits how fast the body, the limbs and the feet are pushed out of the ledge (cm/s); 0 leaves each its own speed, a foot in the wall comes out at once. Reset by End(). */
+	void SetMaxPushSpeed(float CmPerSecond) { MaxPushSpeed = CmPerSecond; }
+	float GetMaxPushSpeed() const { return MaxPushSpeed; }
+
 	/** True while the montage plays within its last WindowSeconds (not in its blend-out: it no longer counts as playing): the feet may be planted on the ledge then. */
 	bool InFinalPhase(const UAnimInstance* MainAnimInstance, float WindowSeconds) const;
 
@@ -55,6 +59,7 @@ private:
 	bool bActive = false;
 	bool bLedgeClearance = false;
 	bool bPullFeetToWall = true;
+	float MaxPushSpeed = 0.f;
 	TWeakObjectPtr<const UPrimitiveComponent> Ledge;
 	FVector Inward = FVector::ZeroVector;
 	TWeakObjectPtr<UAnimMontage> Montage;
