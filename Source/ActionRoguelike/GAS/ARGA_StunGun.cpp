@@ -5,9 +5,6 @@
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "AbilitySystemComponent.h"
 #include "AI/AREnemyAIController.h"
-#include "Animation/AnimInstance.h"
-#include "Animation/AnimMontage.h"
-#include "Animation/AnimSequenceBase.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -42,8 +39,6 @@ UARGA_StunGun::UARGA_StunGun()
 
 	CooldownGameplayEffectClass = UARGE_StunGunCooldown::StaticClass();
 
-	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> Fire(TEXT("/Game/Animations/StunGun/A_StunGun_Fire.A_StunGun_Fire"));
-	FireAnim = Fire.Object;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Bolt(TEXT("/Game/VFX/StunGun/NS_StunGun_Bolt.NS_StunGun_Bolt"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Sparks(TEXT("/Game/VFX/StunGun/NS_StunGun_Sparks.NS_StunGun_Sparks"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Zap(TEXT("/Game/Audio/StunGun/S_StunGun_Fire.S_StunGun_Fire"));
@@ -118,13 +113,6 @@ void UARGA_StunGun::Shoot()
 	}
 
 	AARPlayerCharacter* Shooter = Cast<AARPlayerCharacter>(GetAvatarActorFromActorInfo());
-	UAnimInstance* Anim = CurrentActorInfo->GetAnimInstance();
-	if (FireAnim && Anim)
-	{
-		// Does not stop the pistol hold: the arms would drop while it blends back in.
-		UAnimMontage* Recoil = UAnimMontage::CreateSlotAnimationAsDynamicMontage(FireAnim, TEXT("UpperBody"), 0.05f, 0.15f);
-		Anim->Montage_Play(Recoil, 1.f, EMontagePlayReturnType::MontageLength, 0.f, false);
-	}
 	if (Shooter)
 	{
 		Shooter->ReportNoise(NoiseRadius);

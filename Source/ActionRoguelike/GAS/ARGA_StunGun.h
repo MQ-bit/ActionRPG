@@ -7,7 +7,6 @@
 #include "ARGA_StunGun.generated.h"
 
 class AARCharacterBase;
-class UAnimSequenceBase;
 class UNiagaraSystem;
 class USoundBase;
 
@@ -44,7 +43,7 @@ public:
 	virtual void ApplyCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo) const override;
 
-	/** Shoots as soon as the gun is up (RaiseSeconds after the press). */
+	/** Shoots at once, but not before RaiseSeconds after the press. */
 	void ReleaseTrigger();
 
 	bool IsCharged() const;
@@ -83,7 +82,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))
 	float NoiseRadius = 400.f;
 
-	/** A quick tap still raises the gun this long before it shoots. */
+	/** A quick tap still aims this long before it shoots. */
 	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))
 	float RaiseSeconds = 0.2f;
 
@@ -98,10 +97,6 @@ protected:
 	/** Radius (cm) of the swept shot. */
 	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun", meta = (ClampMin = "0"))
 	float ShotRadius = 5.f;
-
-	/** Recoil baked onto the pistol hold (Tools/Gasp/bake_stun_gun_recoil.py); an additive clip would weaken the hold in the shared slot. Optional. */
-	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun")
-	TObjectPtr<UAnimSequenceBase> FireAnim;
 
 	/** Bolt from the muzzle along the component's X to its vector parameter User.BeamEnd. Optional. */
 	UPROPERTY(EditDefaultsOnly, Category = "Stun Gun|Effects")

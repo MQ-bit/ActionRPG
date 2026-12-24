@@ -350,7 +350,6 @@ void AARPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateAimCamera(DeltaSeconds);
 	UpdateHangCamera(DeltaSeconds);
 	UpdateCameraHiddenBodies();
-	UpdatePistolHold();
 }
 
 void AARPlayerCharacter::UpdateFacing()
@@ -506,7 +505,7 @@ void AARPlayerCharacter::CrouchIdleTick()
 	const double Now = GetWorld()->GetTimeSeconds();
 	const UAnimInstance* Anim = GetMesh()->GetAnimInstance();
 	// Any montage (a transition, a break or an action) counts as not idle, so the wait starts after it.
-	const bool bStill = bIsCrouched && Anim && !Anim->IsAnyMontagePlaying() && !IsMoveInputHeld() && !IsBodyBusy()
+	const bool bStill = bIsCrouched && Anim && !Anim->IsAnyMontagePlaying() && !IsMoveInputHeld() && !IsBodyBusy() && !IsAimingGun()
 		&& GetVelocity().Size2D() < ARMovement::CrouchStillMaxSpeed;
 	if (!bStill)
 	{
@@ -961,21 +960,13 @@ EARReticle AARPlayerCharacter::GetReticle() const
 
 FVector AARPlayerCharacter::GetMuzzleLocation() const
 {
-	const UStaticMesh* Pistol = PistolMeshComponent->GetStaticMesh();
-	if (!Pistol)
-	{
-		return PistolMeshComponent->GetComponentLocation();
-	}
-	// The pistol meshes have no muzzle socket: the front end of the slide, which points along X.
-	const FBox Box = Pistol->GetBoundingBox();
-	return PistolMeshComponent->GetComponentTransform().TransformPosition(FVector(Box.Max.X, Box.GetCenter().Y, Box.Max.Z * 0.85));
+	return GetMesh()->GetSocketLocation(TEXT("weapon_r"));
 }
 
 void AARPlayerCharacter::OnFirePressed()
 {
 	if (!IsBodyBusy() && AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_StunGun.GetTag())))
 	{
-		bHoldingPistol = true;
 		StopCrouchAnimations();
 	}
 }
@@ -1212,32 +1203,5 @@ void AARPlayerCharacter::ARAttack()
 
 void AARPlayerCharacter::ARPistol()
 {
-	bHoldingPistol = !bHoldingPistol;
-	if (!bHoldingPistol)
-	{
-		CancelGunAim();
-	}
-	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
-	if (!bHoldingPistol && Anim && PistolHoldMontage.IsValid())
-	{
-		Anim->Montage_Stop(0.25f, PistolHoldMontage.Get());
-	}
-}
-
-void AARPlayerCharacter::UpdatePistolHold()
-{
-	// Hidden-in-game, not visibility: the camera's body hiding sets the mesh's visibility down to its children.
-	PistolMeshComponent->SetHiddenInGame(!bHoldingPistol || IsBodyBusy());
-	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
-	// UpperBody shares the slot group with every action montage: the hold yields to them and comes back once none is active.
-	if (!bHoldingPistol || !PistolHoldAnim || !Anim || Anim->GetCurrentActiveMontage())
-	{
-		return;
-	}
-	PistolHoldMontage = Anim->PlaySlotAnimationAsDynamicMontage(PistolHoldAnim, TEXT("UpperBody"), 0.25f, 0.25f);
-	if (PistolHoldMontage.IsValid())
-	{
-		const FName Section = PistolHoldMontage->GetSectionName(0);
-		Anim->Montage_SetNextSection(Section, Section, PistolHoldMontage.Get());
-	}
+	CancelGunAim();
 }

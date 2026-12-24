@@ -12,7 +12,6 @@ class UInputAction;
 class UInputMappingContext;
 class UAnimInstance;
 class UAnimMontage;
-class UAnimSequenceBase;
 class UStaticMeshComponent;
 class UARGaspTraversalComponent;
 class UARParkourIKComponent;
@@ -102,7 +101,7 @@ public:
 	/** What the reticle shows now; for the stun gun, what a shot would do. */
 	EARReticle GetReticle() const;
 
-	/** The front end of the held pistol. */
+	/** Where the stun gun's bolt starts: the right hand, since the pistol is hidden. */
 	FVector GetMuzzleLocation() const;
 
 	/** Tells hostile listeners (enemy hearing) about a noise of RadiusCm at the feet. 0 or less does nothing. `ar.Noise.Debug 1` draws it. */
@@ -272,12 +271,9 @@ protected:
 	UFUNCTION(Exec)
 	void ARAttack();
 
-	/** Console command `ARPistol`: starts or stops holding a pistol (PistolHoldAnim on the upper body); putting it away also stops aiming it. */
+	/** Console command `ARPistol`: stops aiming the stun gun without shooting. */
 	UFUNCTION(Exec)
 	void ARPistol();
-
-	/** Loops the pistol hold on the UpperBody slot while no other montage is active. */
-	void UpdatePistolHold();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<USpringArmComponent> CameraBoom;
@@ -371,7 +367,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> SprintAction;
 
-	/** Pressed to draw the pistol, pressed again to put it away (same as `ARPistol`). */
+	/** Stops aiming the stun gun without shooting (same as `ARPistol`). */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> EquipPistolAction;
 
@@ -480,16 +476,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
 	float CrouchAnimCutBlendSeconds = 0.2f;
 
-	/** Looped on the UpperBody slot while a pistol is held; every other montage takes over and the hold comes back after it. Optional. */
-	UPROPERTY(EditDefaultsOnly, Category = "Animation|Pistol")
-	TObjectPtr<UAnimSequenceBase> PistolHoldAnim;
-
-	/** The held pistol, on the weapon_r bone; shown while the pistol is held and the body is not busy (parkour, slide, attack, throw aim, hard landing). */
+	/** The pistol on the weapon_r bone. Always hidden: without a hold pose the open hand does not grip it. Kept for the Blueprint's mesh and offset. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation|Pistol")
 	TObjectPtr<UStaticMeshComponent> PistolMeshComponent;
-
-	bool bHoldingPistol = false;
-	TWeakObjectPtr<UAnimMontage> PistolHoldMontage;
 
 	/** Camera distance (cm) while aiming, kept through a throw until the prop leaves the hand. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
