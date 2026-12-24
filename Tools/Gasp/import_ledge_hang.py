@@ -1,5 +1,5 @@
 """Ledge hang clips from the traversal pack -> the project's Manny (headless editor `py`). Logs "[LH]".
-LEDGE_HANG_SRC: the pack's RootMotion folder. The clips are git-ignored (/Content/Parkour/); run this again to rebuild them."""
+LEDGE_HANG_SRC: the pack's RootMotion folder. The clips are git-ignored (/Content/Parkour/). Existing A_LedgeHang_* clips are kept: delete one to rebuild it."""
 import os
 import traceback
 
@@ -13,6 +13,8 @@ CLIPS = {
     "Traversal_Movement_Jump_InPlace_to_Wall_Climb_4Limbs_Hold_Idle": "Grab",
     "Traversal_Wall_Climb_4Limbs_Hold_Idle": "Idle",
     "Traversal_Climb_End_toCliffTop": "Climb",
+    "Traversal_Wall_Climb_Left_HalfDistance": "ShimmyLeft",
+    "Traversal_Wall_Climb_Right_HalfDistance": "ShimmyRight",
 }
 EAL = unreal.EditorAssetLibrary
 E = unreal.AnimPoseExtensions
@@ -86,6 +88,9 @@ def run():
     target = unreal.load_asset(TARGET)
     rtg = retargeter(mesh, target)
     for clip, short in CLIPS.items():
+        if EAL.does_asset_exist(OUT_DIR + "/A_LedgeHang_" + short):
+            log(short + " exists, kept")
+            continue
         source = next(a for a in import_fbx(clip, "Src_" + short, mesh.get_editor_property("skeleton")) if isinstance(a, unreal.AnimSequence))
         EAL.save_loaded_asset(source, False)
         unreal.IKRetargetBatchOperation.duplicate_and_retarget([EAL.find_asset_data(source.get_path_name())], mesh, target, rtg,

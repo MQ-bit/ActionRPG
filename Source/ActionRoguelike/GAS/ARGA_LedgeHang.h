@@ -12,7 +12,7 @@ class UAnimMontage;
 class UAnimSequenceBase;
 
 /**
- * Jumps to a ledge too high to climb in one move and hangs from it with the toes on the wall, until ClimbUp or LetGo. Active the whole
+ * Jumps to a ledge too high to climb in one move and hangs from it with the toes on the wall, moving along it, until ClimbUp or LetGo. Active the whole
  * time and holds State.Hanging and State.Parkouring, so everything a parkour move blocks stays blocked. Without the clips (git-ignored)
  * or an anim instance the capsule moves along the same way without an animation.
  */
@@ -35,11 +35,14 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
-	/** Climbs onto the ledge. Ignored until the body hangs, and while something is in the way. */
+	/** Climbs onto the ledge. Waits for the end of a step sideways; ignored during the grab, and while something is in the way. */
 	void ClimbUp();
 
-	/** Drops from the ledge. Ignored until the body hangs. */
+	/** Drops from the ledge. Ignored during the grab and the climb. */
 	void LetGo();
+
+	/** Moves one step along the ledge towards Direction (world), up to where the ledge goes on. Ignored unless the body hangs still: call it as long as the key is held. */
+	void Shimmy(const FVector& Direction);
 
 protected:
 	/** Distance (cm) to the wall from which a ledge can be grabbed. */
@@ -55,6 +58,13 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> ClimbAnim;
+
+	/** One step to the left and to the right (ARLedgeHang::ShimmyStep). */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> ShimmyLeftAnim;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> ShimmyRightAnim;
 
 	/** Time (s) in GrabAnim at which the hands are on the ledge and the body has stopped rising. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
@@ -78,6 +88,7 @@ private:
 		None,
 		Grabbing,
 		Hanging,
+		Shimmying,
 		Climbing
 	};
 
@@ -89,12 +100,14 @@ private:
 
 	void Grab();
 	void Hang();
+	/** Lets the capsule overlap the pieces of wall it hangs on and climbs over at Ledge, until the ability ends. */
+	void IgnoreWalls();
 	/** Keeps the legs out of the wall and the hands on the edge while Montage lifts the body. */
 	void BeginClimbIK(UAnimMontage* Montage);
 	void FinishClimb();
 
-	/** Plays Clip from StartTime; returns null when it cannot play. */
-	UAnimMontage* PlayClip(UAnimSequenceBase* Clip, float StartTime = 0.f);
+	/** Plays Clip from StartTime; returns null when it cannot play. OnMoveDone comes BlendOutTrigger (s) before its end, by default when it starts to blend out. */
+	UAnimMontage* PlayClip(UAnimSequenceBase* Clip, float StartTime = 0.f, float BlendIn = 0.2f, float BlendOutTrigger = -1.f);
 	/** Bends the root motion of Montage so that the feet are at Feet, facing the wall, at EndTime. */
 	void WarpFeetTo(const FVector& Feet, UAnimMontage* Montage, float StartTime, float EndTime);
 	void MoveWithoutClip(const FVector& Center);
@@ -102,7 +115,11 @@ private:
 	ACharacter* GetCharacter() const;
 
 	FARHangLedge Ledge;
+	/** Where the step under way began. */
+	FARHangLedge StepStart;
 	EPhase Phase = EPhase::None;
+	bool bClimbAfterStep = false;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> IgnoredWalls;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAbilityTask_PlayMontageAndWait> ClipTask;

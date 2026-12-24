@@ -82,6 +82,30 @@ namespace
 		EMovementMode Mode() const { return Actor->GetCharacterMovement()->MovementMode; }
 		bool IgnoresAnything() const { return Actor->GetCapsuleComponent()->GetMoveIgnoreComponents().Num() > 0; }
 
+		/** Grabs and hangs from the ledge in front of the origin. */
+		bool HangAtOrigin()
+		{
+			Ability() ? Ability()->LetGo() : void();
+			Actor->SetActorLocation(FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::ResetPhysics);
+			Tick(0.1f);
+			const bool bGrabbed = TryHang();
+			Tick(1.f);
+			return bGrabbed && HasHangTags();
+		}
+
+		/** Holds the key towards Side (1 = +Y, the right of a body that faces +X). */
+		void HoldShimmy(int32 Side, float Seconds)
+		{
+			for (float Time = 0.f; Time < Seconds; Time += 0.02f)
+			{
+				Ability()->Shimmy(FVector(0.0, Side, 0.0));
+				WorldWrapper.TickTestWorld(0.02f);
+			}
+		}
+
+		/** Past the end of a step that is under way. */
+		void FinishStep() { Tick(0.8f); }
+
 		void Tick(float Seconds)
 		{
 			for (float Time = 0.f; Time < Seconds; Time += 0.02f)
@@ -103,6 +127,13 @@ bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 	const FVector Feet = ARLedgeHang::HangFeet(FVector(100.0, 50.0, 300.0), FVector(0.0, 1.0, 0.0));
 	TestEqual(TEXT("in front of the wall and below the ledge"), Feet,
 		FVector(100.0, 50.0 - ARLedgeHang::WallDistance, 300.0 - ARLedgeHang::LedgeAboveFeet));
+
+	const FVector Inward = FVector::ForwardVector;
+	TestEqual(TEXT("right"), ARLedgeHang::ShimmySide(FVector(0.0, 1.0, 0.0), Inward), 1);
+	TestEqual(TEXT("left"), ARLedgeHang::ShimmySide(FVector(0.0, -1.0, 0.0), Inward), -1);
+	TestEqual(TEXT("a light push, the camera turned by 40 degrees"), ARLedgeHang::ShimmySide(FVector(0.0, 0.3, 0.0).RotateAngleAxis(40.0, FVector::UpVector), Inward), 1);
+	TestEqual(TEXT("into the wall"), ARLedgeHang::ShimmySide(FVector::ForwardVector.RotateAngleAxis(40.0, FVector::UpVector), Inward), 0);
+	TestEqual(TEXT("no push"), ARLedgeHang::ShimmySide(FVector::ZeroVector, Inward), 0);
 	return true;
 }
 
@@ -216,6 +247,133 @@ bool FARLedgeHangLeaveTest::RunTest(const FString& Parameters)
 		TestEqual(Case + TEXT("back on the floor"), F.FeetZ(), 0.0, 4.0);
 		TestTrue(Case + TEXT("in front of the wall"), F.Actor->GetActorLocation().X < FARLedgeHangFixture::WallX);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangShimmyTest, "ActionRoguelike.LedgeHang.Shimmy", AR_TEST_FLAGS)
+bool FARLedgeHangShimmyTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this)) { return false; }
+	constexpr double WallEnd = 300.0;
+	constexpr double Step = ARLedgeHang::ShimmyStep;
+	F.AddWall(300.f);
+	if (!TestTrue(TEXT("hangs"), F.HangAtOrigin())) { return false; }
+	const FVector Start = F.Actor->GetActorLocation();
+
+	F.Ability()->Shimmy(FVector::ForwardVector);
+	F.FinishStep();
+	TestTrue(TEXT("a push into the wall does nothing"), F.Actor->GetActorLocation().Equals(Start, 0.1));
+	F.Ability()->Shimmy(FVector::RightVector);
+	F.FinishStep();
+	TestTrue(TEXT("a tap: one step to the right"), F.Actor->GetActorLocation().Equals(Start + FVector(0.0, Step, 0.0), 1.0));
+	F.Ability()->Shimmy(FVector::LeftVector);
+	F.FinishStep();
+	TestTrue(TEXT("and one back"), F.Actor->GetActorLocation().Equals(Start, 1.0));
+
+	for (const int32 Side : {1, -1})
+	{
+		F.HoldShimmy(Side, 9.f);
+		F.FinishStep();
+		const FVector End = F.Actor->GetActorLocation();
+		TestTrue(FString::Printf(TEXT("side %d: still hangs, both hands on the ledge: y %.1f"), Side, End.Y), F.HasHangTags() && Side * End.Y + ARLedgeHang::HandReach <= WallEnd + 1.0);
+		TestTrue(TEXT("no room for another step"), Side * End.Y + ARLedgeHang::HandReach + Step > WallEnd - 1.0);
+		TestTrue(TEXT("same height and distance to the wall"), FMath::IsNearlyEqual(End.Z, Start.Z, 0.5) && FMath::IsNearlyEqual(End.X, Start.X, 0.5));
+	}
+
+	const double HangY = F.Actor->GetActorLocation().Y;
+	F.Ability()->Shimmy(FVector::RightVector);
+	F.Tick(0.2f);
+	F.Ability()->ClimbUp();
+	F.HoldShimmy(1, 2.2f);
+	TestFalse(TEXT("jump during a step: climbs when the step is done, even with the key held"), F.HasHangTags());
+	TestEqual(TEXT("onto the top"), F.FeetZ(), 300.0, 4.0);
+	TestEqual(TEXT("at the end of the step"), F.Actor->GetActorLocation().Y, HangY + Step, 2.0);
+	TestFalse(TEXT("collides with the wall again"), F.IgnoresAnything());
+
+	for (const bool bStagger : {false, true})
+	{
+		const FString Case = bStagger ? TEXT("stagger in the middle of a step: ") : TEXT("lets go in the middle of a step: ");
+		if (!TestTrue(Case + TEXT("hangs"), F.HangAtOrigin())) { return false; }
+		F.Ability()->Shimmy(FVector::RightVector);
+		F.Tick(0.2f);
+		bStagger ? F.Actor->Stagger(FVector::ZeroVector, 0.5f) : F.Ability()->LetGo();
+		F.Tick(0.1f);
+		TestFalse(Case + TEXT("over"), F.HasHangTags() || F.IgnoresAnything());
+		F.Tick(1.5f);
+		TestEqual(Case + TEXT("back on the floor"), F.FeetZ(), 0.0, 4.0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangShimmyBlockedTest, "ActionRoguelike.LedgeHang.ShimmyOverSeamsAndObstacles", AR_TEST_FLAGS)
+bool FARLedgeHangShimmyBlockedTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this)) { return false; }
+	// Pieces of wall side by side along Y, 100 cm wide, and the hang in the middle of the one around y 0.
+	const auto AddPiece = [&F](float Y, float TopZ, float FaceX = FARLedgeHangFixture::WallX)
+	{
+		return F.AddBox(FVector(FaceX + 150.f, Y, TopZ * 0.5f), FVector(150.f, 50.f, TopZ * 0.5f));
+	};
+	AActor* First = AddPiece(0.f, 300.f);
+	const auto StepsRight = [&F]
+	{
+		F.HoldShimmy(1, 5.f);
+		F.FinishStep();
+		return FMath::RoundToInt32(F.Actor->GetActorLocation().Y / ARLedgeHang::ShimmyStep);
+	};
+
+	AActor* Neighbours[] = {AddPiece(100.f, 300.f), AddPiece(200.f, 300.f)};
+	if (!TestTrue(TEXT("hangs"), F.HangAtOrigin())) { return false; }
+	const double HangX = F.Actor->GetActorLocation().X;
+	F.Ability()->Shimmy(FVector::RightVector);
+	F.FinishStep();
+	const auto Ignored = F.Actor->GetCapsuleComponent()->GetMoveIgnoreComponents();
+	TestTrue(TEXT("across a seam: may overlap both pieces"), Ignored.Contains(First->GetRootComponent()) && Ignored.Contains(Neighbours[0]->GetRootComponent()));
+	TestEqual(TEXT("goes on over the seams, to the end of the last piece"), StepsRight(), 4);
+	TestEqual(TEXT("the pieces do not push the body away"), F.Actor->GetActorLocation().X, HangX, 0.5);
+	F.Ability()->LetGo();
+	F.Tick(0.1f);
+	TestFalse(TEXT("collides with every piece again"), F.IgnoresAnything());
+	for (AActor* Piece : Neighbours) { Piece->Destroy(); }
+
+	struct FCase { const TCHAR* What; FVector Center; FVector Extent; };
+	const FCase Cases[] = {
+		{TEXT("the ledge ends"), FVector::ZeroVector, FVector::ZeroVector},
+		{TEXT("20 cm lower"), FVector(230.f, 100.f, 140.f), FVector(150.f, 50.f, 140.f)},
+		{TEXT("20 cm higher"), FVector(230.f, 100.f, 160.f), FVector(150.f, 50.f, 160.f)},
+		{TEXT("a wall across, an inside corner"), FVector(0.f, 100.f, 200.f), FVector(80.f, 50.f, 200.f)},
+	};
+	for (const FCase& Case : Cases)
+	{
+		AActor* Box = Case.Extent.IsZero() ? nullptr : F.AddBox(Case.Center, Case.Extent);
+		if (!TestTrue(FString(TEXT("hangs: ")) + Case.What, F.HangAtOrigin())) { return false; }
+		TestEqual(FString(TEXT("stays: ")) + Case.What, StepsRight(), 0);
+		if (Box) { Box->Destroy(); }
+	}
+
+	for (const float Turn : {10.f, 20.f})
+	{
+		// Turns away from the body around the end of the first piece's face.
+		const FRotator Rotation(0.f, -Turn, 0.f);
+		AActor* Turned = F.AddBox(FVector(FARLedgeHangFixture::WallX, 50.f, 150.f) + Rotation.RotateVector(FVector(150.f, 150.f, 0.f)), FVector(150.f, 150.f, 150.f));
+		Turned->SetActorRotation(Rotation);
+		if (!TestTrue(TEXT("hangs next to a turned wall"), F.HangAtOrigin())) { return false; }
+		const int32 Steps = StepsRight();
+		TestTrue(FString::Printf(TEXT("wall turned by %.0f degrees: %d steps"), Turn, Steps), Turn < 15.f ? Steps >= 3 : Steps <= 1);
+		Turned->Destroy();
+	}
+
+	AActor* Neighbour = AddPiece(100.f, 300.f);
+	if (!TestTrue(TEXT("hangs above a passer-by"), F.HangAtOrigin())) { return false; }
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAREnemyCharacter* Below = F.WorldWrapper.GetTestWorld()->SpawnActor<AAREnemyCharacter>(FVector(20.f, 100.f, 98.f), FRotator::ZeroRotator, Params);
+	TestEqual(TEXT("somebody stands in the way below"), StepsRight(), 0);
+	Below->Destroy();
+	TestEqual(TEXT("goes on when they are gone"), StepsRight(), 2);
+	Neighbour->Destroy();
 	return true;
 }
 
