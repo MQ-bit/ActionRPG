@@ -11,6 +11,14 @@ class UAnimSequenceBase;
 class UNiagaraSystem;
 class USoundBase;
 
+enum class EARStunShot : uint8
+{
+	/** Nobody is hit, or one who is out already. */
+	NoEffect,
+	Stagger,
+	KnockOut,
+};
+
 /**
  * Stun gun, active from the trigger press to just after the shot. While active it holds State.GunAiming, which the player's camera,
  * facing and reticle follow; ReleaseTrigger shoots, a cancel does not. A hit takes no health: an enemy that is surprised (not hunting,
@@ -47,8 +55,8 @@ public:
 	 */
 	AARCharacterBase* TraceShot(FHitResult& OutHit) const;
 
-	/** A charged shot now would knock out what it hits. */
-	bool WouldKnockOut() const;
+	/** What a charged shot would do now. */
+	EARStunShot PredictShot() const;
 
 protected:
 	UFUNCTION()
@@ -111,7 +119,7 @@ protected:
 	TObjectPtr<USoundBase> ReadySound;
 
 private:
-	static bool IsSurprised(const AARCharacterBase& Victim, const FHitResult& Hit);
+	static EARStunShot EffectOn(const AARCharacterBase* Victim, const FHitResult& Hit);
 	void PlayShotEffects(const FVector& Muzzle, const FHitResult& Hit);
 	void OnCooldownChanged(const FGameplayTag Tag, int32 Count);
 

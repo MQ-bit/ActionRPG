@@ -133,11 +133,12 @@ void UARGA_StunGun::Shoot()
 	FHitResult Hit;
 	if (AARCharacterBase* Victim = TraceShot(Hit))
 	{
-		if (IsSurprised(*Victim, Hit))
+		const EARStunShot Effect = EffectOn(Victim, Hit);
+		if (Effect == EARStunShot::KnockOut)
 		{
 			Victim->KnockOut(KnockOutSeconds);
 		}
-		else
+		else if (Effect == EARStunShot::Stagger)
 		{
 			Victim->Stagger(FVector::ZeroVector, StaggerSeconds);
 		}
@@ -154,17 +155,21 @@ void UARGA_StunGun::Shoot()
 	FollowThrough->ReadyForActivation();
 }
 
-bool UARGA_StunGun::IsSurprised(const AARCharacterBase& Victim, const FHitResult& Hit)
+EARStunShot UARGA_StunGun::EffectOn(const AARCharacterBase* Victim, const FHitResult& Hit)
 {
-	const AAREnemyAIController* Brain = Cast<AAREnemyAIController>(Victim.GetController());
-	return Brain && !Victim.IsKnockedOut() && Brain->CanBeSurprisedFrom(Hit.TraceStart);
+	if (!Victim || Victim->IsKnockedOut())
+	{
+		return EARStunShot::NoEffect;
+	}
+	const AAREnemyAIController* Brain = Cast<AAREnemyAIController>(Victim->GetController());
+	return Brain && Brain->CanBeSurprisedFrom(Hit.TraceStart) ? EARStunShot::KnockOut : EARStunShot::Stagger;
 }
 
-bool UARGA_StunGun::WouldKnockOut() const
+EARStunShot UARGA_StunGun::PredictShot() const
 {
 	FHitResult Hit;
 	const AARCharacterBase* Victim = TraceShot(Hit);
-	return Victim && IsSurprised(*Victim, Hit);
+	return EffectOn(Victim, Hit);
 }
 
 void UARGA_StunGun::PlayShotEffects(const FVector& Muzzle, const FHitResult& Hit)
