@@ -450,7 +450,7 @@ bool FARStunGunReticleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunTapTest, "ActionRoguelike.StunGun.TapRaisesFirstAndCancelDoesNotShoot", AR_TEST_FLAGS)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunTapTest, "ActionRoguelike.StunGun.TapAimsFirstAndCancelDoesNotShoot", AR_TEST_FLAGS)
 bool FARStunGunTapTest::RunTest(const FString& Parameters)
 {
 	FARStunGunFixture F;
@@ -458,10 +458,10 @@ bool FARStunGunTapTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	// Putting the pistol away mid-aim, a stagger mid-aim and a stagger between a tap and its shot.
+	// ARPistol mid-aim, a stagger mid-aim and a stagger between a tap and its shot.
 	F.Player->ARFire(true);
 	F.Player->CallFunctionByNameWithArguments(TEXT("ARPistol"), *GLog, nullptr, true);
-	TestFalse(TEXT("putting the pistol away ends the aim"), F.Player->IsAimingGun());
+	TestFalse(TEXT("ARPistol ends the aim"), F.Player->IsAimingGun());
 	F.Player->ARFire(false);
 	F.Tick(0.4f);
 	F.Player->ARFire(true);
@@ -479,7 +479,7 @@ bool FARStunGunTapTest::RunTest(const FString& Parameters)
 	F.Player->ARFire(true);
 	F.Player->ARFire(false);
 	F.Tick(0.1f);
-	TestTrue(TEXT("a tap raises the gun first"), F.Player->IsAimingGun() && F.Gun->IsCharged());
+	TestTrue(TEXT("a tap aims first"), F.Player->IsAimingGun() && F.Gun->IsCharged());
 	F.Tick(0.2f);
 	TestTrue(TEXT("then shoots"), !F.Gun->IsCharged() && F.Enemy->IsStunned());
 	return true;
