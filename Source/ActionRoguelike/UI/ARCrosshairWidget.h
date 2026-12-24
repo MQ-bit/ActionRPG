@@ -7,11 +7,14 @@
 #include "ARCrosshairWidget.generated.h"
 
 class UImage;
+class UWidget;
 
 enum class EARReticle : uint8
 {
 	Hidden,
 	Normal,
+	/** The stun gun would stop nobody: only the dot is left. */
+	NoTarget,
 	/** The stun gun would knock out what it points at. */
 	KnockOut,
 	/** The stun gun cannot shoot yet. */
@@ -39,6 +42,9 @@ private:
 	/** The dot and the ticks, without their dark rims. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UImage>> Marks;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> Ticks;
 
 	EARReticle Shown = EARReticle::Hidden;
 };

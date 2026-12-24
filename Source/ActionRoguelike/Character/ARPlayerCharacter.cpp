@@ -938,7 +938,19 @@ EARReticle AARPlayerCharacter::GetReticle() const
 	{
 		return EARReticle::Normal;
 	}
-	return !Gun->IsCharged() ? EARReticle::Recharging : Gun->WouldKnockOut() ? EARReticle::KnockOut : EARReticle::Normal;
+	if (!Gun->IsCharged())
+	{
+		return EARReticle::Recharging;
+	}
+	switch (Gun->PredictShot())
+	{
+	case EARStunShot::KnockOut:
+		return EARReticle::KnockOut;
+	case EARStunShot::Stagger:
+		return EARReticle::Normal;
+	default:
+		return EARReticle::NoTarget;
+	}
 }
 
 FVector AARPlayerCharacter::GetMuzzleLocation() const

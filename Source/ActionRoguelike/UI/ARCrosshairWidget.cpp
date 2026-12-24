@@ -31,6 +31,10 @@ void UARCrosshairWidget::SetReticle(EARReticle Reticle)
 	// Hit-test invisible: the reticle must not take clicks meant for what is under it.
 	SetVisibility(Reticle == EARReticle::Hidden ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	SetRenderOpacity(Reticle == EARReticle::Recharging ? RechargingOpacity : 1.f);
+	if (Ticks)
+	{
+		Ticks->SetVisibility(Reticle == EARReticle::NoTarget ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
 	for (UImage* Mark : Marks)
 	{
 		Mark->SetColorAndOpacity(Reticle == EARReticle::KnockOut ? KnockOutColor : ReticleColor);
@@ -55,29 +59,35 @@ void UARCrosshairWidget::BuildTree()
 	}
 
 	UCanvasPanel* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Canvas"));
-	const auto AddImage = [this, Canvas](const FVector2D& Offset, const FVector2D& Size, const FLinearColor& Color)
+	UCanvasPanel* TickPanel = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Ticks"));
+	UCanvasPanelSlot* TickSlot = Canvas->AddChildToCanvas(TickPanel);
+	TickSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+	TickSlot->SetOffsets(FMargin(0.f));
+	Ticks = TickPanel;
+
+	const auto AddImage = [this](UCanvasPanel* Panel, const FVector2D& Offset, const FVector2D& Size, const FLinearColor& Color)
 	{
 		UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
 		Image->SetColorAndOpacity(Color);
-		UCanvasPanelSlot* ImageSlot = Canvas->AddChildToCanvas(Image);
+		UCanvasPanelSlot* ImageSlot = Panel->AddChildToCanvas(Image);
 		ImageSlot->SetAnchors(FAnchors(0.5f, 0.5f));
 		ImageSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 		ImageSlot->SetPosition(Offset);
 		ImageSlot->SetSize(Size);
 		return Image;
 	};
-	const auto AddMark = [this, &AddImage](const FVector2D& Offset, const FVector2D& Size)
+	const auto AddMark = [this, &AddImage](UCanvasPanel* Panel, const FVector2D& Offset, const FVector2D& Size)
 	{
-		AddImage(Offset, Size + FVector2D(2.f * OutlineWidth), OutlineColor);
-		Marks.Add(AddImage(Offset, Size, ReticleColor));
+		AddImage(Panel, Offset, Size + FVector2D(2.f * OutlineWidth), OutlineColor);
+		Marks.Add(AddImage(Panel, Offset, Size, ReticleColor));
 	};
 
 	const float TickCentre = TickGap + TickLength * 0.5f;
-	AddMark(FVector2D::ZeroVector, FVector2D(DotSize));
-	AddMark(FVector2D(-TickCentre, 0.f), FVector2D(TickLength, TickWidth));
-	AddMark(FVector2D(TickCentre, 0.f), FVector2D(TickLength, TickWidth));
-	AddMark(FVector2D(0.f, -TickCentre), FVector2D(TickWidth, TickLength));
-	AddMark(FVector2D(0.f, TickCentre), FVector2D(TickWidth, TickLength));
+	AddMark(Canvas, FVector2D::ZeroVector, FVector2D(DotSize));
+	AddMark(TickPanel, FVector2D(-TickCentre, 0.f), FVector2D(TickLength, TickWidth));
+	AddMark(TickPanel, FVector2D(TickCentre, 0.f), FVector2D(TickLength, TickWidth));
+	AddMark(TickPanel, FVector2D(0.f, -TickCentre), FVector2D(TickWidth, TickLength));
+	AddMark(TickPanel, FVector2D(0.f, TickCentre), FVector2D(TickWidth, TickLength));
 	WidgetTree->RootWidget = Canvas;
 	SetVisibility(ESlateVisibility::Collapsed);
 }

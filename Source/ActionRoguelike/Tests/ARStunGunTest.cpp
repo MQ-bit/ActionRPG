@@ -244,6 +244,74 @@ bool FARStunGunLyingDeathTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunLyingBodyTest, "ActionRoguelike.StunGun.LyingBodyDoesNotBlock", AR_TEST_FLAGS)
+bool FARStunGunLyingBodyTest::RunTest(const FString& Parameters)
+{
+	// Floors are of either type in the maps; props have the second.
+	for (const auto& [FloorType, bInAir] : {MakeTuple(ECC_WorldStatic, false), MakeTuple(ECC_WorldDynamic, false), MakeTuple(ECC_WorldDynamic, true)})
+	{
+		FARStunGunFixture F;
+		if (!F.Init(*this, 500.f))
+		{
+			return false;
+		}
+		USkeletalMeshComponent* Body = F.Enemy->GetMesh();
+		Body->SetSkeletalMeshAsset(LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple")));
+		UPrimitiveComponent* Floor = F.Enemy->GetMovementBase();
+		if (!TestNotNull(TEXT("the enemy stands on the floor"), Floor))
+		{
+			return false;
+		}
+		Floor->SetCollisionObjectType(FloorType);
+
+		const auto WalksPast = [&F]()
+		{
+			const FVector Feet = F.Enemy->GetActorLocation();
+			FHitResult Hit;
+			F.Player->SetActorLocation(Feet - FVector(200.f, 0.f, 0.f));
+			F.Player->SetActorLocation(Feet + FVector(200.f, 0.f, 0.f), true, &Hit);
+			return !Hit.bBlockingHit;
+		};
+		const auto PropHits = [&F]()
+		{
+			const FVector At = F.Enemy->GetActorLocation();
+			const FCollisionQueryParams Params(NAME_None, false, F.Player);
+			FHitResult Hit;
+			F.WorldWrapper.GetTestWorld()->SweepSingleByChannel(Hit, At - FVector(0.f, 200.f, 0.f), At + FVector(0.f, 200.f, 0.f), FQuat::Identity,
+				ECC_WorldDynamic, FCollisionShape::MakeSphere(5.f), Params);
+			return Hit.GetComponent();
+		};
+
+		const FVector Stood = F.Enemy->GetActorLocation();
+		TestFalse(TEXT("standing: blocks the player (control case)"), WalksPast());
+		TestTrue(TEXT("standing: a prop hits the capsule (control case)"), PropHits() == F.Enemy->GetRootComponent());
+
+		if (bInAir)
+		{
+			F.Enemy->LaunchCharacter(FVector(0.f, 0.f, 300.f), true, true);
+			F.Tick(0.1f);
+			TestTrue(TEXT("in the air when it is knocked out"), F.Enemy->GetCharacterMovement()->IsFalling());
+		}
+		F.Enemy->KnockOut(5.f);
+		F.Tick(3.f);
+		TestTrue(TEXT("lying: the player walks past"), WalksPast());
+		TestTrue(TEXT("lying: a prop hits the body"), PropHits() == Body);
+		// A walking capsule floats up to 2.4 cm over the floor; one that just landed touches it.
+		TestTrue(TEXT("lying: does not sink through the floor"), F.Enemy->GetActorLocation().Equals(Stood, 2.4f));
+
+		F.Player->SetActorLocation(Stood + FVector(20.f, 0.f, 0.f));
+		F.Tick(2.5f);
+		TestTrue(TEXT("awake and on its feet"), !F.Enemy->IsStunned() && F.Enemy->GetCharacterMovement()->IsMovingOnGround());
+		TestTrue(TEXT("waking does not push the player who stands on the spot"), FVector::Dist2D(F.Player->GetActorLocation(), Stood) < 21.0);
+
+		F.Player->SetActorLocation(Stood + FVector(300.f, 0.f, 0.f));
+		F.Tick(0.3f);
+		TestFalse(TEXT("the player has left: the enemy blocks again"), WalksPast());
+		TestTrue(TEXT("and props hit the capsule again"), PropHits() == F.Enemy->GetRootComponent());
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunTraceTest, "ActionRoguelike.StunGun.WallsRangeAndTeamStopTheShot", AR_TEST_FLAGS)
 bool FARStunGunTraceTest::RunTest(const FString& Parameters)
 {
@@ -296,8 +364,12 @@ bool FARStunGunReticleTest::RunTest(const FString& Parameters)
 	F.Blackboard->ClearValue(ARBlackboard::TargetActor);
 
 	AStaticMeshActor* Wall = F.SpawnBlock(FVector(250.f, 0.f, 150.f), FVector(0.2f, 3.f, 3.f));
-	TestTrue(TEXT("a wall between: normal"), F.Player->GetReticle() == EARReticle::Normal);
+	TestTrue(TEXT("a wall between: no target"), F.Player->GetReticle() == EARReticle::NoTarget);
 	Wall->Destroy();
+
+	F.Enemy->SetActorLocation(FVector(1000.f, 0.f, 97.f));
+	TestTrue(TEXT("out of range: no target"), F.Player->GetReticle() == EARReticle::NoTarget);
+	F.Enemy->SetActorLocation(FVector(500.f, 0.f, 97.f));
 
 	TestTrue(TEXT("knockout again before the shot"), F.Player->GetReticle() == EARReticle::KnockOut);
 	F.Player->ARFire(false);
@@ -307,7 +379,7 @@ bool FARStunGunReticleTest::RunTest(const FString& Parameters)
 	F.Tick(4.2f);
 	F.Player->ARFire(true);
 	F.Tick(0.1f);
-	TestTrue(TEXT("recharged: an enemy that is already out is no target for a knockout"), F.Enemy->IsKnockedOut() && F.Player->GetReticle() == EARReticle::Normal);
+	TestTrue(TEXT("recharged: an enemy that is already out is no target"), F.Enemy->IsKnockedOut() && F.Player->GetReticle() == EARReticle::NoTarget);
 	return true;
 }
 
