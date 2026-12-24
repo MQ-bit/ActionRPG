@@ -99,6 +99,9 @@ public:
 
 	bool IsAimingGun() const;
 
+	/** The upper body shows the pistol hold: false while another montage has replaced it. */
+	bool IsInPistolHold() const;
+
 	/** What the reticle shows now; for the stun gun, what a shot would do. */
 	EARReticle GetReticle() const;
 

@@ -928,6 +928,12 @@ bool AARPlayerCharacter::IsAimingGun() const
 	return AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_GunAiming.GetTag());
 }
 
+bool AARPlayerCharacter::IsInPistolHold() const
+{
+	const UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	return Anim && PistolHoldMontage.IsValid() && Anim->Montage_IsActive(PistolHoldMontage.Get());
+}
+
 bool AARPlayerCharacter::UsesAimView() const
 {
 	return ThrowComponent->IsAiming() || ThrowComponent->GetHeld() || IsAimingGun();
