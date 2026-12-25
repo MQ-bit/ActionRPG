@@ -112,7 +112,7 @@ GASP 폰:
 
 - 상체만 권총 자세로 바꾸면 다리와 따로 놀아서 뺐다. 스턴건을 조준하고 쏠 때도 몸은 GASP 동작 그대로다(decisions 2026-12-24).
 - 권총 메시도 항상 숨긴다. 자세가 없으면 손가락이 펴져 있고 총이 팔뚝에 붙어 보인다. `PistolMesh` 컴포넌트와 블루프린트에 맞춰 둔 메시·위치는 남겨 두었다.
-- 시험용 플레이어에서는 `bPistolStance`를 켰다. 서서 조준하는 동안 온몸이 권총 자세로 서거나 걷고 총이 보인다. 허리 비틀림은 20도까지다(decisions 2026-12-25). 본편 플레이어는 꺼져 있다.
+- 시험용 플레이어에서는 `bPistolStance`를 켰다. 서서 조준하는 동안 온몸이 권총 자세로 서거나 걷고 총이 보인다. 허리 비틀림은 20도까지다. 서서 돌면 몸이 카메라를 따라 돌고 발은 한 발씩 옮긴다(decisions 2026-12-25). 본편 플레이어는 꺼져 있다.
 - `1` 키(`IA_EquipPistol`)와 콘솔 명령 `ARPistol`은 스턴건 조준을 쏘지 않고 끝낸다([스턴건](../combat/README.md)).
 
 ## 구조
@@ -123,6 +123,7 @@ GASP 폰:
 | `Character/ARPlayerCharacter` | 입력 연결, 속도 갱신(`UpdateGroundSpeed`), 웅크리기·스프린트·점프 처리, 슬라이드 시작과 끝, 소음 보고, 큰 착지, 앉기·일어서기·휴식 동작 재생, 스턴건 입력 |
 | `Character/ARCharacterMovementComponent` | 슬라이드 단계와 그 감속(`SetSlidePhase`), 일어나는 자세의 속도 설정(`CopyMovementSettings`) |
 | `Core/ARMovement.h` | 속도 선택, 슬라이드 시작 판정(`CanStartSlide`), 앉기·일어서기 재생 판정, 휴식 동작 고르기와 대기 시간(순수 함수) |
+| `Core/ARTurnSteps.h` | 회전 클립 없이 제자리에서 돌 때 발을 바닥에 두었다가 한 발씩 옮기는 규칙(`FARTurnSteps`, 시험 중인 권총 자세만 쓴다) |
 | `GAS/ARGameplayTags` | 슬라이딩 자세 태그 |
 | `Animation/ARAnimAssetLibrary` | 데이터베이스·선택 표·몽타주를 Python에서 만들 때 쓰는 에디터 도구 |
 | `Animation/ARPlayerAnimInstance` | `ABP_Unarmed`의 C++ 부모. 그래프가 읽을 `bIsCrouching` 계산 |
@@ -149,7 +150,7 @@ GASP 폰:
 - 개발자의 PIE 확인: 스프린트 걸음, 450으로 느려진 조깅 걸음, 웅크림에서 파쿠르로 넘어가는 모습.
 - 걷다가 파쿠르가 끝난 뒤 제자리걸음처럼 보이는 문제는 [../parkour/](../parkour/README.md#남은-일)에 있다.
 - 개발자의 PIE 확인: 두 폰의 슬라이드 모습.
-- 온몸 권총 자세(시험): 제자리 회전, 출발, 정지, 웅크린 조준 클립이 없다. 서서 카메라를 빠르게 돌리면 발이 미끄러지는 순간이 있다.
+- 온몸 권총 자세(시험): 제자리 회전, 출발, 정지, 웅크린 조준 클립이 없다. 180도를 휙 돌거나 앞으로 걷다가 멈추면 발이 잠깐 끌린다.
 - 슬라이드의 한계:
   - 미끄러지는 동안에는 방향을 바꿀 수 없다.
   - 걸어 나가는 끝 클립(`Out_Moving_Walk`)은 임포트만 했고 쓰지 않는다.
