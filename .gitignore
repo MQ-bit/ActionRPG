@@ -135,3 +135,10 @@ Content/__ExternalObjects__/Survival_Character/
 /Content/Animations/Throw/*Telekinesis*.uasset
 /Content/Animations/Throw/*TwoHand*.uasset
 /Content/Animations/Throw/A_Throw_Push_*.uasset
+
+# Trial motions and packs from outside sources (redistribution not cleared): kept local
+/Content/Animations/Pistol/
+/Content/Animations/Throw/*Launch*.uasset
+/Content/ControlPowers/
+/Content/GASP_Manny/
+/Content/TreatmentStation/
