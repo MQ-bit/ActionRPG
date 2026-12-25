@@ -10,6 +10,7 @@
 #include "Character/ARPlayerCharacter.h"
 #include "Core/ARCamera.h"
 #include "Core/ARMovement.h"
+#include "Core/ARTurnSteps.h"
 #include "GAS/ARGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -105,6 +106,64 @@ bool FARMovementLimitTwistTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("no corner at the knee"), FMath::IsNearlyEqual(LimitTwist(35.1f, 35.f, 45.f) - LimitTwist(35.f, 35.f, 45.f), 0.1f, 0.001f));
 	TestEqual(TEXT("max not above the knee: clamps"), LimitTwist(50.f, 35.f, 30.f), 30.f);
 	TestEqual(TEXT("max not above the knee: clamps below the knee too"), LimitTwist(32.f, 35.f, 30.f), 30.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementTurnStepsTest, "ActionRoguelike.Movement.TurnSteps", AR_TEST_FLAGS)
+bool FARMovementTurnStepsTest::RunTest(const FString& Parameters)
+{
+	constexpr float Dt = 1.f / 60.f;
+	auto Feet = [](float Yaw, FTransform(&Out)[2])
+	{
+		const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(Yaw));
+		Out[0] = FTransform(Turn, Turn.RotateVector(FVector(0, -20, 8)));
+		Out[1] = FTransform(Turn, Turn.RotateVector(FVector(0, 20, 8)));
+	};
+	// Turns to EndYaw at Speed (degrees/s), then waits a second. Reports how far a foot on the ground moved, and the feet in the air at once.
+	float Slid = 0.f;
+	int32 MostInAir = 0;
+	bool bStepped = false;
+	FARTurnSteps Steps;
+	auto Turn = [&](float EndYaw, float Speed)
+	{
+		Slid = 0.f;
+		MostInAir = 0;
+		bStepped = false;
+		Steps.Reset();
+		FTransform Animated[2];
+		for (float Yaw = 0.f, Wait = 0.f; Wait < 1.f; Yaw = FMath::Min(Yaw + Speed * Dt, EndYaw), Wait += Yaw >= EndYaw ? Dt : 0.f)
+		{
+			const FTransform Was[2] = {Steps.Foot[0], Steps.Foot[1]};
+			Feet(Yaw, Animated);
+			Steps.Update(Animated, Dt);
+			int32 InAir = 0;
+			for (int32 Side = 0; Side < 2 && Yaw > 0.f; ++Side)
+			{
+				const bool bGround = Steps.Foot[Side].GetLocation().Z < 8.01 && Was[Side].GetLocation().Z < 8.01;
+				InAir += bGround ? 0 : 1;
+				Slid += bGround ? static_cast<float>(FVector::Dist2D(Steps.Foot[Side].GetLocation(), Was[Side].GetLocation())) : 0.f;
+			}
+			MostInAir = FMath::Max(MostInAir, InAir);
+			bStepped |= InAir > 0;
+		}
+		return FMath::Max(Steps.Foot[0].GetRotation().AngularDistance(Animated[0].GetRotation()), Steps.Foot[1].GetRotation().AngularDistance(Animated[1].GetRotation()));
+	};
+	const float SettledRadians = FMath::DegreesToRadians(FARTurnSteps::SettledDegrees);
+	Turn(5.f, 90.f);
+	TestFalse(TEXT("a small turn: no step"), bStepped);
+	TestTrue(TEXT("a quarter turn: both feet end under the body"), Turn(90.f, 90.f) <= SettledRadians);
+	TestTrue(TEXT("a quarter turn: steps, one foot at a time"), bStepped && MostInAir == 1);
+	TestTrue(TEXT("a quarter turn: a foot on the ground does not slide"), Slid < 0.5f);
+	TestTrue(TEXT("a flick: both feet end under the body"), Turn(180.f, 900.f) <= SettledRadians);
+	FTransform Animated[2];
+	Feet(0.f, Animated);
+	const FTransform Flat = Animated[0];
+	Animated[0] = FTransform(FQuat(FVector::RightVector, 0.5), Flat.GetLocation() + FVector(0.0, 0.0, 5.0));
+	Steps.Reset();
+	Steps.Update(Animated, Dt);
+	Animated[0] = Flat;
+	Steps.Update(Animated, Dt);
+	TestTrue(TEXT("a foot planted in the air on its toes comes down flat with the clip"), Steps.Foot[0].Equals(Flat, 0.01));
 	return true;
 }
 
