@@ -4,6 +4,8 @@
 
 #include "Animation/AnimClassInterface.h"
 #include "BoneControllers/AnimNode_StrideWarping.h"
+#include "Core/ARMovement.h"
+#include "GAS/ARGameplayTags.h"
 #include "Types/TagTypes.h"
 
 float UARGaspAnimInstance::GetMatchingBlendTimeWithLanding() const
@@ -19,15 +21,28 @@ EOffsetRootBoneMode UARGaspAnimInstance::GetOffsetRootRotationModeWithAimLock() 
 	{
 		return EOffsetRootBoneMode::Release;
 	}
-	const float YawDifference = FRotator::NormalizeAxis(CharacterInfo.ActorTransform.Rotator().Yaw - CharacterInfo.RootTransform.Rotator().Yaw);
-	return !IsMoving() && RotationMode == RotationTags::Aim && FMath::Abs(YawDifference) >= AimMaxLegLag
+	if (IsInPistolStance())
+	{
+		return bTurningToAim ? EOffsetRootBoneMode::Interpolate : EOffsetRootBoneMode::Accumulate;
+	}
+	return !IsMoving() && RotationMode == RotationTags::Aim && GetLegLag() >= AimMaxLegLag
 		? EOffsetRootBoneMode::LockOffsetAndConsumeAnimation
 		: EOffsetRootBoneMode::Accumulate;
 }
 
 float UARGaspAnimInstance::GetOffsetRootMaxRotationError() const
 {
-	return RotationMode == RotationTags::Aim ? AimMaxLegLag : -1.f;
+	return RotationMode == RotationTags::Aim && !IsInPistolStance() ? AimMaxLegLag : -1.f;
+}
+
+bool UARGaspAnimInstance::IsInPistolStance() const
+{
+	return StanceMode == TAG_Stance_PistolAiming.GetTag();
+}
+
+float UARGaspAnimInstance::GetLegLag() const
+{
+	return FMath::Abs(FRotator::NormalizeAxis(CharacterInfo.ActorTransform.Rotator().Yaw - CharacterInfo.RootTransform.Rotator().Yaw));
 }
 
 void UARGaspAnimInstance::NativeInitializeAnimation()
@@ -57,10 +72,15 @@ void UARGaspAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 	// The plugin never writes this field, so the struct default is its value outside the aim.
 	CharacterInfo.MaxTurnInPlaceAngle = RotationMode == RotationTags::Aim ? AimTurnInPlaceAngle : FCharacterInfo().MaxTurnInPlaceAngle;
 
+	const float LegLag = GetLegLag();
+	bTurningToAim = IsInPistolStance() && (IsMoving() || LegLag >= AimMaxLegLag || (bTurningToAim && LegLag > 2.f));
+
 	// A takeoff clip still plants its push-off foot after the capsule has left the ground; a locked foot would be pinned in mid-air.
 	const UARGaspAnimInstance* Authored = GetDefault<UARGaspAnimInstance>(GetClass());
 	const bool bInAir = MovementMode == MovementModeTags::InAir;
-	PlantSettings_Default.LockType = bInAir ? EFootPlacementLockType::Unlocked : Authored->PlantSettings_Default.LockType;
+	// The pistol stance plants the feet itself once it stands (UARParkourIKAnimInstance): this lock would let them slide round with the body.
+	const bool bOwnSteps = IsInPistolStance() && CharacterInfo.Speed < ARMovement::CrouchStillMaxSpeed;
+	PlantSettings_Default.LockType = bInAir || bOwnSteps ? EFootPlacementLockType::Unlocked : Authored->PlantSettings_Default.LockType;
 	PlantSettings_Stops.LockType = bInAir ? EFootPlacementLockType::Unlocked : Authored->PlantSettings_Stops.LockType;
 
 	const bool bPivotClip = BlendStack.DatabaseTags.Contains(AnimNames.PivotsTag);

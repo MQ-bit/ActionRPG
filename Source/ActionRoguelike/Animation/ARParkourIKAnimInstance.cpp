@@ -15,6 +15,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Core/ARMovement.h"
 #include "Core/ARParkour.h"
+#include "Core/ARTurnSteps.h"
 #include "Engine/World.h"
 #include "GAS/ARGameplayTags.h"
 #include "GameFramework/Character.h"
@@ -108,10 +109,14 @@ namespace
 	// How fast (s) and how far (degrees) the pistol's own direction is brought onto the aim; see UpdateWaistTwist.
 	constexpr float PistolTrimSeconds = 0.4f;
 	constexpr float PistolTrimMaxDegrees = 25.f;
+	// The pistol comes up during this time (s); its direction means nothing until then.
+	constexpr float PistolRaiseSeconds = 0.5f;
+	constexpr double PistolSwingMaxDegrees = 35.0;
 	// The diagonal pistol walk clips twist the chest 45-69 degrees off the hips, the others up to 36.
 	TAutoConsoleVariable<float> CVarPistolTwistMax(TEXT("ar.Movement.PistolTwistMax"), 20.f,
 		TEXT("Most the chest may twist off the hips while a pistol is aimed (degrees); it eases in from half of that."));
 	constexpr float TwistBlendSeconds = 0.2f;
+	constexpr float TurnStepBlendSeconds = 0.15f;
 	const FName ClavicleBone[2] = {TEXT("clavicle_l"), TEXT("clavicle_r")};
 	// The head bone sits at the jaw; the head body's centre is this far from it in bone space (10 cm up, 3 cm forward).
 	const FVector HeadCentreOffset(10.1, 3.3, 0.0);
@@ -238,6 +243,9 @@ namespace
 		float PistolTwistAlpha = 0.f;
 		/** Where the hands should aim, in component space. */
 		FVector PistolAim = FVector::RightVector;
+		/** Weight of the steps while the body turns on the spot (set on the game thread); see StepFeet. */
+		float TurnStepAlpha = 0.f;
+		FARTurnSteps TurnSteps;
 
 		virtual bool Evaluate_WithRoot(FPoseContext& Output, FAnimNode_Base* InRootNode) override
 		{
@@ -249,14 +257,16 @@ namespace
 			if (!LedgeBox.IsValid)
 			{
 				const bool bClear = WallAlpha > 0.f && !WallNormal.IsNearlyZero();
-				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f && PistolTwistAlpha <= 0.f)
+				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f && PistolTwistAlpha <= 0.f && TurnStepAlpha <= 0.f)
 				{
 					bHasAirLeg = false;
+					TurnSteps.Reset();
 					return false;
 				}
 				EvaluateAnimationNode_WithRoot(Output, InRootNode);
 				SmoothAirLegs(Output.Pose);
 				LimitWaistTwists(Output.Pose);
+				StepFeet(Output.Pose);
 				// The lean into the wall first, so the clearance can still take the head back out of it.
 				LeanIntoWall(Output.Pose);
 				if (bClear)
@@ -268,6 +278,7 @@ namespace
 			}
 			EvaluateAnimationNode_WithRoot(Output, InRootNode);
 			bHasAirLeg = false;
+			TurnSteps.Reset();
 			// A move started holding a prop or a pistol: the twist limit eases out instead of snapping off.
 			LimitWaistTwists(Output.Pose);
 			// A parkour move started with the hands on the wall: they ease out into it instead of snapping.
@@ -309,6 +320,48 @@ namespace
 				}
 			}
 			bHasAirLeg = true;
+		}
+
+		/** Standing with a pistol the body turns without a clip: the feet stay on the ground and step after it (FARTurnSteps) instead of sliding round. */
+		void StepFeet(FCompactPose& Local)
+		{
+			FCompactPoseBoneIndex Leg[2][3];
+			if (TurnStepAlpha <= 0.f || !FindLegs(Local, Leg))
+			{
+				TurnSteps.Reset();
+				return;
+			}
+			FCSPose<FCompactPose> Pose;
+			Pose.InitPose(Local);
+			const FTransform& Component = GetComponentTransform();
+			const FTransform Animated[2] = {Pose.GetComponentSpaceTransform(Leg[0][2]) * Component, Pose.GetComponentSpaceTransform(Leg[1][2]) * Component};
+			TurnSteps.Update(Animated, GetDeltaSeconds());
+			const FTransform Feet[2] = {TurnSteps.Foot[0].GetRelativeTransform(Component), TurnSteps.Foot[1].GetRelativeTransform(Component)};
+			PlaceFeet(Local, Pose, Leg, Feet, TurnStepAlpha);
+		}
+
+		static bool FindLegs(const FCompactPose& Local, FCompactPoseBoneIndex (&Leg)[2][3])
+		{
+			bool bAll = true;
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				Leg[Side][0] = FindBone(Local, ThighBone[Side]);
+				Leg[Side][1] = FindBone(Local, CalfBone[Side]);
+				Leg[Side][2] = FindBone(Local, FootBone[Side]);
+				bAll &= Leg[Side][0].IsValid() && Leg[Side][1].IsValid() && Leg[Side][2].IsValid();
+			}
+			return bAll;
+		}
+
+		/** Solves both legs to Feet (component space). Knees towards where the hips face: a nearly straight knee has no bend of its own to keep. */
+		static void PlaceFeet(FCompactPose& Local, FCSPose<FCompactPose>& Pose, const FCompactPoseBoneIndex (&Leg)[2][3], const FTransform (&Feet)[2], float Alpha = 1.f)
+		{
+			const FVector HipsForward = ARMovement::ChestForward(Pose.GetComponentSpaceTransform(Leg[0][0]).GetLocation(), Pose.GetComponentSpaceTransform(Leg[1][0]).GetLocation());
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FVector Knee = Pose.GetComponentSpaceTransform(Leg[Side][1]).GetLocation();
+				SolveLimb(Local, Pose, Leg[Side][0], Leg[Side][1], Leg[Side][2], Feet[Side].GetLocation(), Knee + HipsForward * 30.f, Feet[Side].GetRotation(), Alpha);
+			}
 		}
 
 		void ClearChain(FCompactPose& Local, FCSPose<FCompactPose>& Pose, FName TipName, FVector* OutFootDelta) const
@@ -411,13 +464,9 @@ namespace
 			}
 			FCompactPoseBoneIndex Leg[2][3];
 			FTransform FootBefore[2];
-			bool bLegs = true;
+			const bool bLegs = FindLegs(Local, Leg);
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
-				Leg[Side][0] = FindBone(Local, ThighBone[Side]);
-				Leg[Side][1] = FindBone(Local, CalfBone[Side]);
-				Leg[Side][2] = FindBone(Local, FootBone[Side]);
-				bLegs &= Leg[Side][0].IsValid() && Leg[Side][1].IsValid() && Leg[Side][2].IsValid();
 				FootBefore[Side] = bLegs ? Before.GetComponentSpaceTransform(Leg[Side][2]) : FTransform::Identity;
 			}
 			const FTransform Parent = Before.GetComponentSpaceTransform(Local.GetParentBoneIndex(Pelvis));
@@ -428,13 +477,7 @@ namespace
 			}
 			FCSPose<FCompactPose> Moved;
 			Moved.InitPose(Local);
-			// Knees towards where the hips face: a nearly straight knee has no bend of its own to keep.
-			const FVector HipsForward = ARMovement::ChestForward(Moved.GetComponentSpaceTransform(Leg[0][0]).GetLocation(), Moved.GetComponentSpaceTransform(Leg[1][0]).GetLocation());
-			for (int32 Side = 0; Side < 2; ++Side)
-			{
-				const FVector Knee = Moved.GetComponentSpaceTransform(Leg[Side][1]).GetLocation();
-				SolveLimb(Local, Moved, Leg[Side][0], Leg[Side][1], Leg[Side][2], FootBefore[Side].GetLocation(), Knee + HipsForward * 30.f, FootBefore[Side].GetRotation());
-			}
+			PlaceFeet(Local, Moved, Leg, FootBefore);
 		}
 
 		/** Leans the spine back until the head is HeadWallGapCm out of the wall, then pulls each arm and leg out of it (two-bone IK). */
@@ -546,9 +589,13 @@ namespace
 			TurnChain(Local, Pose, Spine, FVector::UpVector, FMath::DegreesToRadians(Back));
 			if (bPistol)
 			{
-				// The clips aim level and ahead of the root bone, which lags the camera's yaw while the feet catch up.
-				const FVector Ahead = Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(0)).GetRotation().RotateVector(FVector::RightVector);
-				const FQuat Swing = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Ahead.GetSafeNormal2D(), PistolAim), Alpha);
+				// The clips aim level and ahead of the root bone. While the body still turns to the camera the arms only lead it a little:
+				// all the way, they would reach through the back.
+				const FVector Ahead = Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(0)).GetRotation().RotateVector(FVector::RightVector).GetSafeNormal2D();
+				const FRotator Aim = PistolAim.Rotation();
+				const double AheadYaw = Ahead.Rotation().Yaw;
+				const double Yaw = AheadYaw + FMath::Clamp(FMath::FindDeltaAngleDegrees(AheadYaw, Aim.Yaw), -PistolSwingMaxDegrees, PistolSwingMaxDegrees);
+				const FQuat Swing = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Ahead, FRotator(Aim.Pitch, Yaw, 0.0).Vector()), Alpha);
 				KeepAim(Local, Pose, Before, FMath::DegreesToRadians(-Back), Swing);
 				return;
 			}
@@ -717,16 +764,21 @@ void UARParkourIKAnimInstance::UpdateWaistTwist(bool bParkourActive, float Delta
 	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
 	Proxy.TwistAlpha = TwistAlpha;
 	Proxy.PistolTwistAlpha = PistolTwistAlpha;
+	const bool bStanding = bPistol && Owner->GetVelocity().Size2D() < ARMovement::CrouchStillMaxSpeed;
+	Proxy.TurnStepAlpha = FMath::FInterpConstantTo(Proxy.TurnStepAlpha, bStanding ? 1.f : 0.f, DeltaSeconds, 1.f / TurnStepBlendSeconds);
 	if (!bPistol)
 	{
 		PistolTrim = FRotator::ZeroRotator;
+		PistolSeconds = 0.f;
 		return;
 	}
+	PistolSeconds += DeltaSeconds;
 	const FRotator Aim = Player->GetBaseAimRotation();
-	if (PistolTwistAlpha >= 1.f)
+	const FRotator Off = (Aim - Player->GetPistolMesh()->GetComponentRotation()).GetNormalized();
+	if (PistolSeconds >= PistolRaiseSeconds && FMath::Abs(Off.Yaw) < PistolSwingMaxDegrees)
 	{
 		// The clips hold the pistol up to 20 degrees off. Taken out slowly, so the recoil and the sway of the steps stay.
-		PistolTrim += (Aim - Player->GetPistolMesh()->GetComponentRotation()).GetNormalized() * FMath::Min(DeltaSeconds / PistolTrimSeconds, 1.f);
+		PistolTrim += Off * FMath::Min(DeltaSeconds / PistolTrimSeconds, 1.f);
 		PistolTrim = FRotator(FMath::Clamp(PistolTrim.Pitch, -PistolTrimMaxDegrees, PistolTrimMaxDegrees), FMath::Clamp(PistolTrim.Yaw, -PistolTrimMaxDegrees, PistolTrimMaxDegrees), 0.f);
 	}
 	Proxy.PistolAim = GetSkelMeshComponent()->GetComponentTransform().InverseTransformVectorNoScale((Aim + PistolTrim).Vector());

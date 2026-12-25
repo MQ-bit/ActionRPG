@@ -20,11 +20,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BlendStack", meta = (BlueprintThreadSafe))
 	float GetMatchingBlendTimeWithLanding() const;
 
-	/** The plugin's GetOffsetRootRotationMode, but a standing aim locks the legs' lag at AimMaxLegLag instead of 90 degrees. */
+	/**
+	 * The plugin's GetOffsetRootRotationMode, but a standing aim locks the legs' lag at AimMaxLegLag instead of 90 degrees. The lock
+	 * waits for a turn-in-place clip to turn the body; the pistol stance has none, so there the body turns by itself.
+	 */
 	UFUNCTION(BlueprintPure, Category = "RootOffset", meta = (BlueprintThreadSafe))
 	EOffsetRootBoneMode GetOffsetRootRotationModeWithAimLock() const;
 
-	/** The root offset node's MaxRotationError: AimMaxLegLag while aiming, otherwise -1 (no limit, as the plugin leaves it). */
+	/** The root offset node's MaxRotationError: AimMaxLegLag while aiming, otherwise and in the pistol stance -1 (no limit, as the plugin leaves it). */
 	UFUNCTION(BlueprintPure, Category = "RootOffset", meta = (BlueprintThreadSafe))
 	float GetOffsetRootMaxRotationError() const;
 
@@ -60,4 +63,13 @@ protected:
 	/** Blend into the landing pick. The plugin's 0.2 s lets the legs scissor when the land clip leads with the other foot. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BlendStack", meta = (ClampMin = 0, Units = "s"))
 	float LandingBlendTime = 0.35f;
+
+private:
+	/** In the pistol stance: the body is turning to the aim, from AimMaxLegLag of lag (or any while walking) until it is there. */
+	bool bTurningToAim = false;
+
+	bool IsInPistolStance() const;
+
+	/** How far (degrees) the legs' facing is from the actor's. */
+	float GetLegLag() const;
 };
