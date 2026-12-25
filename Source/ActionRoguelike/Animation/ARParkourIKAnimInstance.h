@@ -120,9 +120,12 @@ private:
 	 */
 	void UpdateAirLegs(bool bParkourActive, float DeltaSeconds);
 
-	/** 0..1 weight of the waist twist limit, eased in and out; see UpdateWaistTwist. */
+	/** 0..1 weights of the waist twist limits, eased in and out; see UpdateWaistTwist. */
 	float TwistAlpha = 0.f;
+	float PistolTwistAlpha = 0.f;
+	/** Added to the camera's aim so that the pistol itself, not only the hands, ends up on it. */
+	FRotator PistolTrim = FRotator::ZeroRotator;
 
-	/** While a throw aims, holds or throws (outside parkour moves), the proxy keeps the chest's twist off the hips within a person's range. */
+	/** While a throw aims, holds or throws, or a pistol is aimed (outside parkour moves), the proxy limits the chest's twist off the hips. */
 	void UpdateWaistTwist(bool bParkourActive, float DeltaSeconds);
 };

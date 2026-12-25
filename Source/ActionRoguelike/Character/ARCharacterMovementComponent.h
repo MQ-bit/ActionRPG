@@ -36,6 +36,13 @@ public:
 	 */
 	void SetWalkSpeedCap(float CapCmPerSecond) { WalkSpeedCap = CapCmPerSecond; }
 
+	/** Limits the ground speed whenever this stance is on, apart from SetWalkSpeedCap: neither undoes the other. One stance only. */
+	void SetStanceSpeedCap(const FGameplayTag& Stance, float CapCmPerSecond)
+	{
+		CappedStance = Stance;
+		StanceSpeedCap = CapCmPerSecond;
+	}
+
 	/**
 	 * Slide: outside None the body brakes by this constant deceleration (cm/s2) and without friction, so it glides to a stop
 	 * instead of stopping like a walk; None (or a deceleration of 0) restores the normal braking. Motion matching predicts the path from the same values.
@@ -59,6 +66,8 @@ protected:
 	bool bGaspLocomotion = false;
 
 	float WalkSpeedCap = 0.f;
+	FGameplayTag CappedStance;
+	float StanceSpeedCap = 0.f;
 	/** Speed limit (cm/s) while running straight at a wall, so the body stops at it instead of against it; negative: none. */
 	float WallApproachCap = -1.f;
 	EARSlidePhase SlidePhase = EARSlidePhase::None;

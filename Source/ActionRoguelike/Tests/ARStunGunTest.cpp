@@ -533,4 +533,49 @@ bool FARStunGunInputTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARStunGunPistolStanceTest, "ActionRoguelike.StunGun.PistolStance", AR_TEST_FLAGS)
+bool FARStunGunPistolStanceTest::RunTest(const FString& Parameters)
+{
+	FARStunGunFixture F;
+	if (!F.Init(*this, 500.f))
+	{
+		return false;
+	}
+	const UStaticMeshComponent* Pistol = nullptr;
+	for (const UActorComponent* Component : F.Player->GetComponents())
+	{
+		Pistol = Component->GetFName() == TEXT("PistolMesh") ? Cast<UStaticMeshComponent>(Component) : Pistol;
+	}
+	const FBoolProperty* Enabled = FindFProperty<FBoolProperty>(AARPlayerCharacter::StaticClass(), TEXT("bPistolStance"));
+	if (!TestNotNull(TEXT("pistol"), Pistol) || !TestTrue(TEXT("switch"), Enabled != nullptr))
+	{
+		return false;
+	}
+	F.Player->ARFire(true);
+	F.Tick(0.1f);
+	TestTrue(TEXT("off by default: the aim keeps the normal motion"), F.Player->IsAimingGun() && !F.Player->IsInPistolStance() && Pistol->bHiddenInGame);
+
+	Enabled->SetPropertyValue_InContainer(F.Player, true);
+	F.Tick(0.1f);
+	TestTrue(TEXT("aiming on foot takes the stance and shows the pistol"), F.Player->IsInPistolStance() && !Pistol->bHiddenInGame);
+	TestTrue(TEXT("at the walk clips' speed"), F.Player->GetCharacterMovement()->GetMaxSpeed() <= 300.f);
+	F.Player->Crouch();
+	F.Tick(0.1f);
+	TestTrue(TEXT("crouching leaves it, still aiming"), F.Player->IsAimingGun() && !F.Player->IsInPistolStance() && Pistol->bHiddenInGame);
+	F.Player->UnCrouch();
+	F.Tick(0.1f);
+	TestTrue(TEXT("standing up takes it again"), F.Player->IsInPistolStance());
+	F.Player->LaunchCharacter(FVector(0.f, 0.f, 400.f), true, true);
+	F.Tick(0.1f);
+	TestFalse(TEXT("not in the air"), F.Player->IsInPistolStance());
+	F.Tick(1.2f);
+	TestTrue(TEXT("back after the landing"), F.Player->IsInPistolStance());
+	F.Player->ARFire(false);
+	TestTrue(TEXT("kept through the shot"), F.Player->IsInPistolStance());
+	F.Tick(0.6f);
+	TestTrue(TEXT("over with the aim"), !F.Player->IsInPistolStance() && Pistol->bHiddenInGame);
+	TestTrue(TEXT("at the normal speed again"), F.Player->GetCharacterMovement()->GetMaxSpeed() > 300.f);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

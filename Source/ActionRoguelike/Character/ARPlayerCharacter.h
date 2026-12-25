@@ -12,6 +12,7 @@ class UInputAction;
 class UInputMappingContext;
 class UAnimInstance;
 class UAnimMontage;
+class UAnimSequenceBase;
 class UStaticMeshComponent;
 class UARGaspTraversalComponent;
 class UARParkourIKComponent;
@@ -98,10 +99,18 @@ public:
 
 	bool IsAimingGun() const;
 
+	/** The whole body stands or walks with the pistol aimed (bPistolStance). */
+	bool IsInPistolStance() const;
+
+	const UStaticMeshComponent* GetPistolMesh() const { return PistolMeshComponent; }
+
+	/** Kicks the arms on top of the pistol stance; does nothing outside it. */
+	void PlayPistolRecoil();
+
 	/** What the reticle shows now; for the stun gun, what a shot would do. */
 	EARReticle GetReticle() const;
 
-	/** Where the stun gun's bolt starts: the right hand, since the pistol is hidden. */
+	/** Where the stun gun's bolt starts: the front end of the shown pistol, or the right hand while it is hidden. */
 	FVector GetMuzzleLocation() const;
 
 	/** Tells hostile listeners (enemy hearing) about a noise of RadiusCm at the feet. 0 or less does nothing. `ar.Noise.Debug 1` draws it. */
@@ -270,6 +279,9 @@ protected:
 	/** Console command `ARAttack`: same path as the attack input, for testing without a mouse. */
 	UFUNCTION(Exec)
 	void ARAttack();
+
+	/** Enters and leaves the pistol stance; see bPistolStance. */
+	void UpdatePistolStance();
 
 	/** Console command `ARPistol`: stops aiming the stun gun without shooting. */
 	UFUNCTION(Exec)
@@ -476,7 +488,22 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
 	float CrouchAnimCutBlendSeconds = 0.2f;
 
-	/** The pistol on the weapon_r bone. Always hidden: without a hold pose the open hand does not grip it. Kept for the Blueprint's mesh and offset. */
+	/**
+	 * Aiming the stun gun on foot puts the whole body in the pistol stance (GASP.Stance.PistolAiming) and shows the pistol. The anim
+	 * blueprint's locomotion table needs rows for that stance, or the body freezes. Crouched and airborne aiming keep the normal motion.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Animation|Pistol")
+	bool bPistolStance = false;
+
+	/** Top speed (cm/s) in the pistol stance; the walk clips are shot at about 300. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animation|Pistol", meta = (ClampMin = "1"))
+	float PistolStanceSpeed = 300.f;
+
+	/** Additive recoil for the UpperBody slot. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Animation|Pistol")
+	TObjectPtr<UAnimSequenceBase> PistolRecoilAnim;
+
+	/** The pistol on the weapon_r bone, shown only in the pistol stance: in any other pose the open hand does not grip it. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation|Pistol")
 	TObjectPtr<UStaticMeshComponent> PistolMeshComponent;
 

@@ -25,3 +25,4 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Cooldown_StunGun, "Cooldown.StunGun", "The st
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Stance_Sliding, "GASP.Stance.Sliding", "Gliding on the ground in a slide");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Stance_SlidingToCrouch, "GASP.Stance.SlidingToCrouch", "Getting up from a slide into a crouch");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Stance_SlidingToStand, "GASP.Stance.SlidingToStand", "Getting up from a slide to standing");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Stance_PistolAiming, "GASP.Stance.PistolAiming", "Standing or walking with a pistol aimed in both hands");
