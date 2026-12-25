@@ -142,3 +142,14 @@ Content/__ExternalObjects__/Survival_Character/
 /Content/ControlPowers/
 /Content/GASP_Manny/
 /Content/TreatmentStation/
+
+# Test captures, and trial Blueprints and maps that point at the ignored packs: kept local
+/tmp/
+/Content/Blueprints/Abilities/ThrowStyles/DA_ThrowStyle_Launch.uasset
+/Content/Blueprints/Character/BP_PlayerCharacter_CoreC.uasset
+/Content/Blueprints/Character/BP_PlayerCharacter_Techwear.uasset
+/Content/Blueprints/Enemy/Variants/
+/Content/Maps/L_EnemyVariants.umap
+/Content/Maps/L_GunMotion.umap
+/Content/Maps/L_PlayerLook.umap
+/Content/Maps/L_ZombieMotion.umap
