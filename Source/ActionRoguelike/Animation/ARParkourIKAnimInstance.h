@@ -125,6 +125,8 @@ private:
 	float PistolTwistAlpha = 0.f;
 	/** Added to the camera's aim so that the pistol itself, not only the hands, ends up on it. */
 	FRotator PistolTrim = FRotator::ZeroRotator;
+	/** How long (s) the pistol stance has been on. */
+	float PistolSeconds = 0.f;
 
 	/** While a throw aims, holds or throws, or a pistol is aimed (outside parkour moves), the proxy limits the chest's twist off the hips. */
 	void UpdateWaistTwist(bool bParkourActive, float DeltaSeconds);
