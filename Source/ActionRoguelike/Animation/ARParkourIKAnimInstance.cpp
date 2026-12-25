@@ -9,8 +9,10 @@
 #include "BonePose.h"
 #include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARParkourIKComponent.h"
+#include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Core/ARMovement.h"
 #include "Core/ARParkour.h"
 #include "Engine/World.h"
@@ -84,6 +86,7 @@ namespace
 	const FName UpperArmBone[2] = {TEXT("upperarm_l"), TEXT("upperarm_r")};
 	const FName LowerArmBone[2] = {TEXT("lowerarm_l"), TEXT("lowerarm_r")};
 	const FName HeadBone = TEXT("head");
+	const FName NeckBone[3] = {TEXT("neck_01"), TEXT("neck_02"), HeadBone};
 
 	TAutoConsoleVariable<bool> CVarAirLegSmoothing(TEXT("ar.Movement.AirLegSmoothing"), true,
 		TEXT("Low-passes the legs while falling fast (0 = off, for A/B measurements)."));
@@ -98,10 +101,16 @@ namespace
 	constexpr float AirLegReleaseSeconds = 0.1f;
 	const FName AirLegBone[2][4] = {{TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), TEXT("ball_l")}, {TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), TEXT("ball_r")}};
 	TAutoConsoleVariable<bool> CVarTwistLimit(TEXT("ar.Movement.TwistLimit"), true,
-		TEXT("Limits the chest's twist off the hips while a throw aims, holds or throws (0 = off, for A/B measurements)."));
+		TEXT("Limits the chest's twist off the hips while a throw aims, holds or throws, and while a pistol is aimed (0 = off, for A/B measurements)."));
 	// A person twists the chest about 40-45 degrees off the hips; the Launch clips' own twist (up to ~43) stays almost untouched.
 	constexpr float TwistKneeDegrees = 35.f;
 	constexpr float TwistMaxDegrees = 45.f;
+	// How fast (s) and how far (degrees) the pistol's own direction is brought onto the aim; see UpdateWaistTwist.
+	constexpr float PistolTrimSeconds = 0.4f;
+	constexpr float PistolTrimMaxDegrees = 25.f;
+	// The diagonal pistol walk clips twist the chest 45-69 degrees off the hips, the others up to 36.
+	TAutoConsoleVariable<float> CVarPistolTwistMax(TEXT("ar.Movement.PistolTwistMax"), 20.f,
+		TEXT("Most the chest may twist off the hips while a pistol is aimed (degrees); it eases in from half of that."));
 	constexpr float TwistBlendSeconds = 0.2f;
 	const FName ClavicleBone[2] = {TEXT("clavicle_l"), TEXT("clavicle_r")};
 	// The head bone sits at the jaw; the head body's centre is this far from it in bone space (10 cm up, 3 cm forward).
@@ -184,13 +193,13 @@ namespace
 		return true;
 	}
 
-	/** Turns the spine about the component-space Axis by Angle in all, spread evenly over its five bones, and refreshes Pose. */
-	void LeanSpine(FCompactPose& Local, FCSPose<FCompactPose>& Pose, const FCompactPoseBoneIndex (&Spine)[5], const FVector& Axis, float Angle)
+	/** Turns a chain of bones, each the parent of the next, about the component-space Axis by Angle in all, spread evenly, and refreshes Pose. */
+	void TurnChain(FCompactPose& Local, FCSPose<FCompactPose>& Pose, TConstArrayView<FCompactPoseBoneIndex> Chain, const FVector& Axis, float Angle)
 	{
-		const FQuat Step(Axis, Angle / 5.f);
-		FQuat ParentRotation = Pose.GetComponentSpaceTransform(Local.GetParentBoneIndex(Spine[0])).GetRotation();
+		const FQuat Step(Axis, Angle / Chain.Num());
+		FQuat ParentRotation = Pose.GetComponentSpaceTransform(Local.GetParentBoneIndex(Chain[0])).GetRotation();
 		FQuat Turn = FQuat::Identity;
-		for (const FCompactPoseBoneIndex& Bone : Spine)
+		for (const FCompactPoseBoneIndex& Bone : Chain)
 		{
 			Turn = Step * Turn;
 			const FQuat Rotation = Turn * Pose.GetComponentSpaceTransform(Bone).GetRotation();
@@ -224,8 +233,11 @@ namespace
 		float AirLegAlpha = 0.f;
 		FQuat AirLeg[2][4];
 		bool bHasAirLeg = false;
-		/** Weight of the waist twist limit (set on the game thread); see LimitWaistTwist. */
+		/** Weights of the waist twist limits (set on the game thread); see LimitWaistTwist. */
 		float TwistAlpha = 0.f;
+		float PistolTwistAlpha = 0.f;
+		/** Where the hands should aim, in component space. */
+		FVector PistolAim = FVector::RightVector;
 
 		virtual bool Evaluate_WithRoot(FPoseContext& Output, FAnimNode_Base* InRootNode) override
 		{
@@ -237,14 +249,14 @@ namespace
 			if (!LedgeBox.IsValid)
 			{
 				const bool bClear = WallAlpha > 0.f && !WallNormal.IsNearlyZero();
-				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f)
+				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f && PistolTwistAlpha <= 0.f)
 				{
 					bHasAirLeg = false;
 					return false;
 				}
 				EvaluateAnimationNode_WithRoot(Output, InRootNode);
 				SmoothAirLegs(Output.Pose);
-				LimitWaistTwist(Output.Pose);
+				LimitWaistTwists(Output.Pose);
 				// The lean into the wall first, so the clearance can still take the head back out of it.
 				LeanIntoWall(Output.Pose);
 				if (bClear)
@@ -256,8 +268,8 @@ namespace
 			}
 			EvaluateAnimationNode_WithRoot(Output, InRootNode);
 			bHasAirLeg = false;
-			// A move started holding a prop: the twist limit eases out instead of snapping off.
-			LimitWaistTwist(Output.Pose);
+			// A move started holding a prop or a pistol: the twist limit eases out instead of snapping off.
+			LimitWaistTwists(Output.Pose);
 			// A parkour move started with the hands on the wall: they ease out into it instead of snapping.
 			LeanIntoWall(Output.Pose);
 			TouchWall(Output.Pose);
@@ -451,7 +463,7 @@ namespace
 					FMath::DegreesToRadians(MaxWallLeanDegrees) + LeanAngle);
 				if (Lean > UE_KINDA_SMALL_NUMBER)
 				{
-					LeanSpine(Local, Pose, Spine, FVector::CrossProduct(FVector::UpVector, Normal).GetSafeNormal(), Lean);
+					TurnChain(Local, Pose, Spine, FVector::CrossProduct(FVector::UpVector, Normal).GetSafeNormal(), Lean);
 				}
 			}
 
@@ -504,15 +516,16 @@ namespace
 		/**
 		 * The upper-body slot blends in mesh space, so a power clip's chest facing shows over whatever the legs do (a fast turn, a stop):
 		 * the chest's twist off the hips (clavicle line against thigh line) is held to ARMovement::LimitTwist, turned back over the spine.
-		 * The right arm keeps its direction: it points at the held prop and pushes the throw.
+		 * With a pistol (bPistol) the head stays where it was and both hands turn to the camera's aim. Otherwise only the right arm keeps its
+		 * direction: it points at the held prop and pushes the throw.
 		 */
-		void LimitWaistTwist(FCompactPose& Local) const
+		void LimitWaistTwist(FCompactPose& Local, float Alpha, float KneeDegrees, float MaxDegrees, bool bPistol) const
 		{
 			FCompactPoseBoneIndex Spine[5];
 			const FCompactPoseBoneIndex Thigh[2] = {FindBone(Local, ThighBone[0]), FindBone(Local, ThighBone[1])};
 			const FCompactPoseBoneIndex Clavicle[2] = {FindBone(Local, ClavicleBone[0]), FindBone(Local, ClavicleBone[1])};
 			const FCompactPoseBoneIndex ThrowArm = FindBone(Local, UpperArmBone[1]);
-			if (TwistAlpha <= 0.f || !FindSpine(Local, Spine) || !Thigh[0].IsValid() || !Thigh[1].IsValid() || !Clavicle[0].IsValid() || !Clavicle[1].IsValid())
+			if (Alpha <= 0.f || !FindSpine(Local, Spine) || !Thigh[0].IsValid() || !Thigh[1].IsValid() || !Clavicle[0].IsValid() || !Clavicle[1].IsValid())
 			{
 				return;
 			}
@@ -524,16 +537,63 @@ namespace
 				return FMath::RadiansToDegrees(static_cast<float>(FMath::Atan2(Across.Y, Across.X)));
 			};
 			const float Twist = FMath::FindDeltaAngleDegrees(LineYaw(Thigh[0], Thigh[1]), LineYaw(Clavicle[0], Clavicle[1]));
-			const float Back = TwistAlpha * (ARMovement::LimitTwist(Twist, TwistKneeDegrees, TwistMaxDegrees) - Twist);
-			if (FMath::Abs(Back) < 0.01f)
+			const float Back = Alpha * (ARMovement::LimitTwist(Twist, KneeDegrees, MaxDegrees) - Twist);
+			if (FMath::Abs(Back) < 0.01f && !bPistol)
 			{
 				return;
 			}
-			LeanSpine(Local, Pose, Spine, FVector::UpVector, FMath::DegreesToRadians(Back));
+			FCSPose<FCompactPose> Before = Pose;
+			TurnChain(Local, Pose, Spine, FVector::UpVector, FMath::DegreesToRadians(Back));
+			if (bPistol)
+			{
+				// The clips aim level and ahead of the root bone, which lags the camera's yaw while the feet catch up.
+				const FVector Ahead = Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(0)).GetRotation().RotateVector(FVector::RightVector);
+				const FQuat Swing = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Ahead.GetSafeNormal2D(), PistolAim), Alpha);
+				KeepAim(Local, Pose, Before, FMath::DegreesToRadians(-Back), Swing);
+				return;
+			}
 			if (ThrowArm.IsValid() && ThrowArm.GetInt() > 0)
 			{
 				const FQuat Kept = FQuat(FVector::UpVector, FMath::DegreesToRadians(-Back)) * Pose.GetComponentSpaceTransform(ThrowArm).GetRotation();
 				Local[ThrowArm].SetRotation(Pose.GetComponentSpaceTransform(Local.GetParentBoneIndex(ThrowArm)).GetRotation().Inverse() * Kept);
+			}
+		}
+
+		void LimitWaistTwists(FCompactPose& Local) const
+		{
+			const float PistolMax = CVarPistolTwistMax.GetValueOnAnyThread();
+			LimitWaistTwist(Local, PistolTwistAlpha, PistolMax * 0.5f, PistolMax, true);
+			LimitWaistTwist(Local, TwistAlpha, TwistKneeDegrees, TwistMaxDegrees, false);
+		}
+
+		/** Turns the head back by Angle over the neck and puts both hands where they were in Before, swung about the shoulders, the elbows bent the same way. */
+		void KeepAim(FCompactPose& Local, FCSPose<FCompactPose>& Pose, FCSPose<FCompactPose>& Before, float Angle, const FQuat& Swing) const
+		{
+			const FCompactPoseBoneIndex Neck[3] = {FindBone(Local, NeckBone[0]), FindBone(Local, NeckBone[1]), FindBone(Local, NeckBone[2])};
+			if (Neck[0].IsValid() && Neck[1].IsValid() && Neck[2].IsValid())
+			{
+				TurnChain(Local, Pose, Neck, FVector::UpVector, Angle);
+			}
+			const FCompactPoseBoneIndex Shoulder[2] = {FindBone(Local, UpperArmBone[0]), FindBone(Local, UpperArmBone[1])};
+			if (!Shoulder[0].IsValid() || !Shoulder[1].IsValid())
+			{
+				return;
+			}
+			const FVector Pivot = (Before.GetComponentSpaceTransform(Shoulder[0]).GetLocation() + Before.GetComponentSpaceTransform(Shoulder[1]).GetLocation()) * 0.5;
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FCompactPoseBoneIndex Upper = Shoulder[Side];
+				const FCompactPoseBoneIndex Lower = FindBone(Local, LowerArmBone[Side]);
+				const FCompactPoseBoneIndex Hand = FindBone(Local, HandBone[Side]);
+				if (!Lower.IsValid() || !Hand.IsValid())
+				{
+					continue;
+				}
+				auto Swung = [&](FCompactPoseBoneIndex Bone) { return Pivot + Swing.RotateVector(Before.GetComponentSpaceTransform(Bone).GetLocation() - Pivot); };
+				const FTransform Kept(Swing * Before.GetComponentSpaceTransform(Hand).GetRotation(), Swung(Hand));
+				const FVector Bend = (Swung(Lower) - (Swung(Upper) + Kept.GetLocation()) * 0.5).GetSafeNormal();
+				const FVector NewMiddle = (Pose.GetComponentSpaceTransform(Upper).GetLocation() + Kept.GetLocation()) * 0.5;
+				SolveLimb(Local, Pose, Upper, Lower, Hand, Kept.GetLocation(), NewMiddle + Bend * 30.0, Kept.GetRotation());
 			}
 		}
 
@@ -561,7 +621,7 @@ namespace
 			}
 			if (Angle > UE_KINDA_SMALL_NUMBER)
 			{
-				LeanSpine(Local, Pose, Spine, FVector::CrossProduct(FVector::UpVector, Normal).GetSafeNormal(), -Angle);
+				TurnChain(Local, Pose, Spine, FVector::CrossProduct(FVector::UpVector, Normal).GetSafeNormal(), -Angle);
 			}
 		}
 
@@ -650,8 +710,26 @@ void UARParkourIKAnimInstance::UpdateWaistTwist(bool bParkourActive, float Delta
 	// Parkour turns the whole body itself; a prop held through a vault does not keep the limit.
 	const bool bPower = CVarTwistLimit.GetValueOnGameThread() && !bParkourActive && Throw
 		&& (Throw->IsAiming() || Throw->GetHeld() || (ASC && ASC->HasMatchingGameplayTag(TAG_State_Throwing.GetTag())));
+	const AARPlayerCharacter* Player = Cast<AARPlayerCharacter>(Owner);
+	const bool bPistol = CVarTwistLimit.GetValueOnGameThread() && !bParkourActive && Player && Player->IsInPistolStance();
 	TwistAlpha = FMath::FInterpConstantTo(TwistAlpha, bPower ? 1.f : 0.f, DeltaSeconds, 1.f / TwistBlendSeconds);
-	GetProxyOnGameThread<FParkourIKProxy>().TwistAlpha = TwistAlpha;
+	PistolTwistAlpha = FMath::FInterpConstantTo(PistolTwistAlpha, bPistol ? 1.f : 0.f, DeltaSeconds, 1.f / TwistBlendSeconds);
+	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
+	Proxy.TwistAlpha = TwistAlpha;
+	Proxy.PistolTwistAlpha = PistolTwistAlpha;
+	if (!bPistol)
+	{
+		PistolTrim = FRotator::ZeroRotator;
+		return;
+	}
+	const FRotator Aim = Player->GetBaseAimRotation();
+	if (PistolTwistAlpha >= 1.f)
+	{
+		// The clips hold the pistol up to 20 degrees off. Taken out slowly, so the recoil and the sway of the steps stay.
+		PistolTrim += (Aim - Player->GetPistolMesh()->GetComponentRotation()).GetNormalized() * FMath::Min(DeltaSeconds / PistolTrimSeconds, 1.f);
+		PistolTrim = FRotator(FMath::Clamp(PistolTrim.Pitch, -PistolTrimMaxDegrees, PistolTrimMaxDegrees), FMath::Clamp(PistolTrim.Yaw, -PistolTrimMaxDegrees, PistolTrimMaxDegrees), 0.f);
+	}
+	Proxy.PistolAim = GetSkelMeshComponent()->GetComponentTransform().InverseTransformVectorNoScale((Aim + PistolTrim).Vector());
 }
 
 void UARParkourIKAnimInstance::UpdateAirLegs(bool bParkourActive, float DeltaSeconds)

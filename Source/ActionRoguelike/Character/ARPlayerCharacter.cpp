@@ -347,6 +347,7 @@ void AARPlayerCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	UpdateSlideStance();
 	UpdateFacing();
+	UpdatePistolStance();
 	UpdateAimCamera(DeltaSeconds);
 	UpdateHangCamera(DeltaSeconds);
 	UpdateCameraHiddenBodies();
@@ -530,11 +531,14 @@ void AARPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (UARCharacterMovementComponent* Movement = Cast<UARCharacterMovementComponent>(GetCharacterMovement()); Movement && Movement->UsesGaspLocomotion())
+	UARCharacterMovementComponent* Movement = CastChecked<UARCharacterMovementComponent>(GetCharacterMovement());
+	Movement->SetStanceSpeedCap(TAG_Stance_PistolAiming, PistolStanceSpeed);
+	if (Movement->UsesGaspLocomotion())
 	{
 		// While the body gets up from a slide it moves by input again, at the speeds of the stance it gets up into.
 		Movement->CopyMovementSettings(StanceTags::Crouching, TAG_Stance_SlidingToCrouch);
 		Movement->CopyMovementSettings(StanceTags::Standing, TAG_Stance_SlidingToStand);
+		Movement->CopyMovementSettings(StanceTags::Standing, TAG_Stance_PistolAiming);
 	}
 
 	CameraBoomBaseZ = CameraBoom->GetRelativeLocation().Z;
@@ -927,6 +931,32 @@ bool AARPlayerCharacter::IsAimingGun() const
 	return AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_GunAiming.GetTag());
 }
 
+bool AARPlayerCharacter::IsInPistolStance() const
+{
+	return GetStanceMode() == TAG_Stance_PistolAiming.GetTag();
+}
+
+void AARPlayerCharacter::UpdatePistolStance()
+{
+	const bool bWanted = bPistolStance && IsAimingGun() && !bIsCrouched && GetCharacterMovement()->IsMovingOnGround()
+		&& GetSlidePhase() == EARSlidePhase::None && !IsBodyBusy();
+	// The stance can also end elsewhere (a crouch or a slide sets its own), so the pistol follows it and not bWanted's changes.
+	if (bWanted != IsInPistolStance())
+	{
+		SetStanceMode(bWanted ? TAG_Stance_PistolAiming.GetTag() : StanceTags::Standing.GetTag());
+	}
+	PistolMeshComponent->SetHiddenInGame(!bWanted);
+}
+
+void AARPlayerCharacter::PlayPistolRecoil()
+{
+	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	if (PistolRecoilAnim && Anim && IsInPistolStance())
+	{
+		Anim->PlaySlotAnimationAsDynamicMontage(PistolRecoilAnim, TEXT("UpperBody"), 0.05f, 0.15f);
+	}
+}
+
 bool AARPlayerCharacter::UsesAimView() const
 {
 	return ThrowComponent->IsAiming() || ThrowComponent->GetHeld() || IsAimingGun();
@@ -960,7 +990,14 @@ EARReticle AARPlayerCharacter::GetReticle() const
 
 FVector AARPlayerCharacter::GetMuzzleLocation() const
 {
-	return GetMesh()->GetSocketLocation(TEXT("weapon_r"));
+	const UStaticMesh* Pistol = PistolMeshComponent->GetStaticMesh();
+	if (!Pistol || !IsInPistolStance())
+	{
+		return GetMesh()->GetSocketLocation(TEXT("weapon_r"));
+	}
+	// The pistol meshes have no muzzle socket: the front end of the slide, which points along X.
+	const FBox Box = Pistol->GetBoundingBox();
+	return PistolMeshComponent->GetComponentTransform().TransformPosition(FVector(Box.Max.X, Box.GetCenter().Y, Box.Max.Z * 0.85));
 }
 
 void AARPlayerCharacter::OnFirePressed()

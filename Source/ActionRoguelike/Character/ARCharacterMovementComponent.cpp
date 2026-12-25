@@ -48,6 +48,7 @@ float UARCharacterMovementComponent::GetMaxSpeed() const
 	if (IsMovingOnGround())
 	{
 		Speed = WalkSpeedCap > 0.f ? FMath::Min(Speed, WalkSpeedCap) : Speed;
+		Speed = CappedStance.IsValid() && StanceMode == CappedStance ? FMath::Min(Speed, StanceSpeedCap) : Speed;
 		Speed = WallApproachCap >= 0.f ? FMath::Min(Speed, WallApproachCap) : Speed;
 	}
 	return Speed;

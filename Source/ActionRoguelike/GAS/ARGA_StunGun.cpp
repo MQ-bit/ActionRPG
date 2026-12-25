@@ -136,6 +136,7 @@ void UARGA_StunGun::Shoot()
 	if (Shooter)
 	{
 		PlayShotEffects(Shooter->GetMuzzleLocation(), Hit);
+		Shooter->PlayPistolRecoil();
 	}
 
 	UAbilityTask_WaitDelay* FollowThrough = UAbilityTask_WaitDelay::WaitDelay(this, FollowThroughSeconds);
