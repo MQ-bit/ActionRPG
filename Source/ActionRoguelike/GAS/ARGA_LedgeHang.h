@@ -41,8 +41,11 @@ public:
 	/** Drops from the ledge. Ignored during the grab and the climb. */
 	void LetGo();
 
-	/** Moves one step along the ledge towards Direction (world), up to where the ledge goes on. Ignored during any other move: call it as long as the key is held. */
+	/** Moves one step along the ledge towards Direction (world), or around its corner, up to where the ledge goes on. Ignored during any other move: call it as long as the key is held. */
 	void Shimmy(const FVector& Direction);
+
+	/** Hangs or moves along the ledge: not on the way up to it or onto it. */
+	bool IsOnLedge() const { return Phase == EPhase::Hanging || Phase == EPhase::Shimmying; }
 
 protected:
 	/** Distance (cm) to the wall from which a ledge can be grabbed. */
@@ -65,6 +68,13 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> ShimmyRightAnim;
+
+	/** Around a corner to the left [0] and to the right [1] (ARLedgeHang::PastOutsideCorner, PastInsideCorner). */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> OutsideCornerAnim[2];
+
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> InsideCornerAnim[2];
 
 	/** Time (s) in GrabAnim at which the hands are on the ledge and the body has stopped rising. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
@@ -100,6 +110,8 @@ private:
 
 	void Grab();
 	void Hang();
+	/** Moves Ledge one step to Side, or around the corner there, and picks StepClip; false when there is no way on. */
+	bool TakeNextLedge(int32 Side);
 	/** Lets the capsule overlap the pieces of wall it hangs on and climbs over at Ledge, until the ability ends. */
 	void IgnoreWalls();
 	/** Keeps the legs out of the wall and the hands on the edge while Montage lifts the body. */
@@ -121,9 +133,13 @@ private:
 	/** Where the step under way began. */
 	FARHangLedge StepStart;
 	int32 StepSide = 0;
+	bool bStepTurnsCorner = false;
 	EPhase Phase = EPhase::None;
 	bool bClimbAfterStep = false;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> IgnoredWalls;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> StepClip;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAbilityTask_PlayMontageAndWait> ClipTask;

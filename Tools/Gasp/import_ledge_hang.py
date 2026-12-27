@@ -15,6 +15,10 @@ CLIPS = {
     "Traversal_Climb_End_toCliffTop": "Climb",
     "Traversal_Wall_Climb_Left_HalfDistance": "ShimmyLeft",
     "Traversal_Wall_Climb_Right_HalfDistance": "ShimmyRight",
+    "Traversal_Wall_Climb_OutwardCorner_Left": "CornerOutLeft",
+    "Traversal_Wall_Climb_OutwardCorner_Right": "CornerOutRight",
+    "Traversal_Wall_Climb_InwardCorner_Left": "CornerInLeft",
+    "Traversal_Wall_Climb_InwardCorner_Right": "CornerInRight",
 }
 EAL = unreal.EditorAssetLibrary
 E = unreal.AnimPoseExtensions
