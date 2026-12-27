@@ -51,8 +51,11 @@ namespace ARParkourProbe
 	/** Finds a ledge within ReachCm to hang from (ARLedgeHang), with a flat wall for the toes, room to rise to it and room to stand on top. */
 	bool FindHangLedge(const ACharacter& Character, float ReachCm, FARHangLedge& Out);
 
-	/** The same ledge one ShimmyStep to the side of From (1 right, -1 left); false where it ends, turns a corner or something is in the way. */
-	bool FindHangLedgeBeside(const ACharacter& Character, const FARHangLedge& From, int32 Side, FARHangLedge& Out);
+	/** The same ledge Step (cm) to the side of From (1 right, -1 left); false where it ends, turns a corner or something is in the way. */
+	bool FindHangLedgeBeside(const ACharacter& Character, const FARHangLedge& From, int32 Side, double Step, FARHangLedge& Out);
+
+	/** The ledge around the next corner to the side of From, about 90 degrees and a few steps away at most; false when there is none or something is in the way. */
+	bool FindHangLedgeAround(const ACharacter& Character, const FARHangLedge& From, int32 Side, FARHangLedge& Out);
 
 	/** Nothing is in the way from hanging on Ledge to standing on it. */
 	bool ClimbPathClear(const ACharacter& Character, const FARHangLedge& Ledge);

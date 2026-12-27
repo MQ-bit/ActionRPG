@@ -401,6 +401,14 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 	const bool bHanging = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag());
 	const FVector Back = bHanging ? GetActorForwardVector() * -HangCameraBackCm : FVector::ZeroVector;
 	CameraBoom->TargetOffset = FMath::VInterpTo(CameraBoom->TargetOffset, FollowTargetOffset + Back, DeltaSeconds, AimCameraInterpSpeed);
+
+	const float BodyYaw = GetActorRotation().Yaw;
+	if (bHanging && Controller && FindAbility<UARGA_LedgeHang>()->IsOnLedge())
+	{
+		// The move key is relative to the view: without this a held key points away from the wall after a corner.
+		Controller->SetControlRotation(GetControlRotation() + FRotator(0.f, FMath::FindDeltaAngleDegrees(LastBodyYaw, BodyYaw), 0.f));
+	}
+	LastBodyYaw = BodyYaw;
 }
 
 void AARPlayerCharacter::UpdateCameraHiddenBodies()

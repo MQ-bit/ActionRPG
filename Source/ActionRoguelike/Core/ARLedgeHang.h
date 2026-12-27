@@ -34,6 +34,23 @@ namespace ARLedgeHang
 	/** Cosine of the largest turn of the wall over one step (about 15 degrees); more is a corner. */
 	constexpr double MinWallAlignment = 0.966;
 
+	/** How far past a corner its clip ends: around the end of the wall, and on a wall across the way. */
+	constexpr double PastOutsideCorner = 38.0;
+	constexpr double PastInsideCorner = 70.0;
+	/** The distance to the corner from which the clip cuts the feet through the wall the least (ADR-36). */
+	constexpr double ToOutsideCorner = 32.0;
+	constexpr double ToInsideCorner = 68.0;
+	/** The steps before a corner adjust to end at that distance; longer than this the hands slide more than 8 cm. */
+	constexpr double LongestStep = 54.0;
+	/** Shorter than this a step looks like sliding on the spot; the corner clip covers the difference. */
+	constexpr double ShortestStep = 15.0;
+
+	/** Length of the next step towards a corner that is Excess farther away than its clip wants; 0 to turn now. */
+	inline double StepToCorner(double Excess)
+	{
+		return Excess < ShortestStep ? 0.0 : Excess / FMath::CeilToDouble(Excess / LongestStep);
+	}
+
 	/** To the right of a body that faces Inward. */
 	inline FVector Rightward(const FVector& Inward)
 	{

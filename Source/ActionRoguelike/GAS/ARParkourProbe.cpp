@@ -22,7 +22,9 @@ namespace
 	/** Obstacles deeper than this count as "very thick"; only the vault thickness limit matters. */
 	constexpr float MaxThicknessProbe = 400.f;
 	/** How far behind the plane of the wall the next hold may be (cm): the wall may curve a little. */
-	constexpr float ShimmyWallSearchCm = 20.f;
+	constexpr float NextWallSearchCm = 20.f;
+	/** From this many steps before a corner on, the steps adjust to it. */
+	constexpr int32 CornerLookAheadSteps = 3;
 
 	struct FProbeContext
 	{
@@ -267,6 +269,16 @@ namespace
 		Out.Component = Wall.GetComponent();
 		return true;
 	}
+
+	/** The ledge at about Edge, facing Inward, for a body that comes from From; false where it is higher or lower. Moves Probe there. */
+	bool MeasureNextLedge(FProbeContext& Probe, const FARHangLedge& From, const FVector& Edge, const FVector& Inward, FARHangLedge& Out)
+	{
+		const FVector Feet = ARLedgeHang::HangFeet(Edge, Inward);
+		Probe.Origin = Feet + FVector(0.0, 0.0, Probe.HalfHeight);
+		Probe.Forward = Inward;
+		Probe.FeetZ = Feet.Z;
+		return MeasureHangLedge(Probe, ARLedgeHang::WallDistance + NextWallSearchCm, Out) && FMath::Abs(Out.Edge.Z - From.Edge.Z) <= ARLedgeHang::MaxLedgeStep;
+	}
 }
 
 bool ARParkourProbe::Probe(const ACharacter& Character, float BaseReachCm, float LookAheadSeconds, FARParkourProbeResult& Out)
@@ -351,7 +363,7 @@ bool ARParkourProbe::FindHangLedge(const ACharacter& Character, float ReachCm, F
 		&& Ctx.PathClear(Ctx.Origin, Out.HangCenter) && ClimbPathClear(Character, Out);
 }
 
-bool ARParkourProbe::FindHangLedgeBeside(const ACharacter& Character, const FARHangLedge& From, int32 Side, FARHangLedge& Out)
+bool ARParkourProbe::FindHangLedgeBeside(const ACharacter& Character, const FARHangLedge& From, int32 Side, double Step, FARHangLedge& Out)
 {
 	UWorld* World = Character.GetWorld();
 	if (!World)
@@ -359,13 +371,47 @@ bool ARParkourProbe::FindHangLedgeBeside(const ACharacter& Character, const FARH
 		return false;
 	}
 	FProbeContext Ctx(Character, *World);
-	const FVector Feet = ARLedgeHang::HangFeet(From.Edge, From.Inward) + ARLedgeHang::Rightward(From.Inward) * (Side * ARLedgeHang::ShimmyStep);
-	Ctx.Origin = Feet + FVector(0.0, 0.0, Ctx.HalfHeight);
-	Ctx.Forward = From.Inward;
-	Ctx.FeetZ = Feet.Z;
-	return MeasureHangLedge(Ctx, ARLedgeHang::WallDistance + ShimmyWallSearchCm, Out)
-		&& FMath::Abs(Out.Edge.Z - From.Edge.Z) <= ARLedgeHang::MaxLedgeStep
+	return MeasureNextLedge(Ctx, From, From.Edge + ARLedgeHang::Rightward(From.Inward) * (Side * Step), From.Inward, Out)
 		&& FVector::DotProduct(Out.Inward, From.Inward) >= ARLedgeHang::MinWallAlignment && Ctx.PathClear(From.HangCenter, Out.HangCenter);
+}
+
+bool ARParkourProbe::FindHangLedgeAround(const ACharacter& Character, const FARHangLedge& From, int32 Side, FARHangLedge& Out)
+{
+	UWorld* World = Character.GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	FProbeContext Ctx(Character, *World);
+	const FVector Along = ARLedgeHang::Rightward(From.Inward) * Side;
+	const FVector Hands = From.Edge - FVector(0.0, 0.0, 10.0);
+	const FVector Body = Hands - From.Inward * ARLedgeHang::WallDistance;
+	const FVector Behind = Hands + From.Inward * 10.0;
+
+	// A wall across the way, or else the end of this one, looked back at from beyond it. Nearest first: that look may start in another wall.
+	FHitResult Face;
+	bool bInside = false;
+	bool bOutside = false;
+	for (int32 Steps = 1; Steps <= CornerLookAheadSteps && !bInside && !bOutside; ++Steps)
+	{
+		const double Ahead = Steps * ARLedgeHang::LongestStep;
+		bInside = Ctx.Trace(Face, Body, Body + Along * (ARLedgeHang::ToInsideCorner + Ahead));
+		bOutside = !bInside && Ctx.Trace(Face, Behind + Along * (ARLedgeHang::ToOutsideCorner + Ahead), Behind) && !Face.bStartPenetrating;
+	}
+	if ((!bInside && !bOutside) || FVector::DotProduct(Face.ImpactNormal, bInside ? -Along : Along) < ARLedgeHang::MinWallAlignment)
+	{
+		return false;
+	}
+
+	const FVector Corner = From.Edge + Along * FVector::DotProduct(Face.ImpactPoint - From.Edge, Along);
+	const FVector Edge = Corner + From.Inward * (bInside ? -ARLedgeHang::PastInsideCorner : ARLedgeHang::PastOutsideCorner);
+	if (!MeasureNextLedge(Ctx, From, Edge, (-Face.ImpactNormal).GetSafeNormal2D(), Out))
+	{
+		return false;
+	}
+	// Around the corner, not through it.
+	const FVector Turn = From.HangCenter + Along * FVector::DotProduct(Out.HangCenter - From.HangCenter, Along);
+	return Ctx.PathClear(From.HangCenter, Turn) && Ctx.PathClear(Turn, Out.HangCenter);
 }
 
 bool ARParkourProbe::ClimbPathClear(const ACharacter& Character, const FARHangLedge& Ledge)

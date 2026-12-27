@@ -174,8 +174,9 @@ protected:
 	/** Moves the camera between the follow view and the over-the-shoulder aim view. */
 	void UpdateAimCamera(float DeltaSeconds);
 
-	/** Hanging puts the capsule partly into the wall: the camera's pivot moves back, or its collision test would start inside the wall. */
+	/** Hanging puts the capsule partly into the wall: the camera's pivot moves back, or its collision test would start inside the wall. The view turns with the body around corners. */
 	void UpdateHangCamera(float DeltaSeconds);
+	float LastBodyYaw = 0.f;
 	float FollowArmLength = 0.f;
 	FVector FollowSocketOffset = FVector::ZeroVector;
 	FVector FollowTargetOffset = FVector::ZeroVector;
