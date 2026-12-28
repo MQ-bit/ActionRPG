@@ -359,6 +359,11 @@ bool FARPlayerWalkTest::RunTest(const FString& Parameters)
 	Player->SetWalking(false);
 	TestEqual(TEXT("still the jog speed after repeated presses"), Movement->MaxWalkSpeed, JogSpeed);
 
+	Player->ARToggleWalk();
+	TestEqual(TEXT("one press of the walk key walks"), Movement->MaxWalkSpeed, 300.f);
+	Player->ARToggleWalk();
+	TestEqual(TEXT("the next press jogs"), Movement->MaxWalkSpeed, JogSpeed);
+
 	// The movement input is remembered (the parkour move reads it while the input itself is ignored), and forgotten after a moment.
 	TestFalse(TEXT("no input at first"), Player->IsMoveInputHeld());
 	Player->ARMoveInput(1.f, 0.f);
@@ -395,13 +400,11 @@ bool FARPlayerSprintTest::RunTest(const FString& Parameters)
 	Player->ARSprint(false);
 	TestEqual(TEXT("jog after the release"), Movement->MaxWalkSpeed, 450.f);
 
-	// Walk and sprint held together: sprint wins; releasing the sprint goes back to the walk.
 	Player->SetWalking(true);
 	Player->ARSprint(true);
 	TestEqual(TEXT("sprint wins over walk"), Movement->MaxWalkSpeed, 650.f);
 	Player->ARSprint(false);
-	TestEqual(TEXT("walk again"), Movement->MaxWalkSpeed, 300.f);
-	Player->SetWalking(false);
+	TestEqual(TEXT("a sprint press ended the walk"), Movement->MaxWalkSpeed, 450.f);
 
 	// No sprint while attacking: the swing animates the whole body.
 	ASC->AddLooseGameplayTag(TAG_State_Attacking.GetTag());

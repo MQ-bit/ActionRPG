@@ -95,9 +95,16 @@ void AARPlayerCharacter::SetWalking(bool bWalk)
 	UpdateGroundSpeed();
 }
 
+void AARPlayerCharacter::ARToggleWalk()
+{
+	SetWalking(!bWalking);
+}
+
 void AARPlayerCharacter::ARSprint(bool bSprint)
 {
 	bSprintHeld = bSprint;
+	// A walk left on is easy to forget.
+	bWalking &= !bSprint;
 	if (bSprint && bIsCrouched && !IsSliding())
 	{
 		UnCrouch();
@@ -721,8 +728,7 @@ void AARPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		}
 		if (WalkAction)
 		{
-			EIC->BindAction(WalkAction, ETriggerEvent::Started, this, &AARPlayerCharacter::SetWalking, true);
-			EIC->BindAction(WalkAction, ETriggerEvent::Completed, this, &AARPlayerCharacter::SetWalking, false);
+			EIC->BindAction(WalkAction, ETriggerEvent::Started, this, &AARPlayerCharacter::ARToggleWalk);
 		}
 		if (SprintAction)
 		{

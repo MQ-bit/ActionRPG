@@ -55,8 +55,13 @@ public:
 	/** Jump was pressed during a parkour move and waits for its end. */
 	bool IsParkourJumpBuffered() const { return bJumpPressedDuringParkour; }
 
-	/** Walk (WalkSpeed) while true, jog (JogSpeed) otherwise. Held with WalkAction. */
+	/** Walk (WalkSpeed) while true, jog (JogSpeed) otherwise. */
 	void SetWalking(bool bWalk);
+
+	/** Switches between walk and jog; a sprint press also ends the walk. Bound to WalkAction; also an exec command for tests. */
+	UFUNCTION(Exec)
+	void ARToggleWalk();
+
 	bool IsWalking() const { return bWalking; }
 
 	/** Sprint (SprintSpeed) while held and allowed; a press while crouched stands up. Held with SprintAction; also an exec command for tests. */
@@ -386,7 +391,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> FireAction;
 
-	/** Held to walk instead of jog. */
+	/** Switches between walk and jog. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> WalkAction;
 
