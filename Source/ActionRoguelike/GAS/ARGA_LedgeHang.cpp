@@ -167,7 +167,7 @@ void UARGA_LedgeHang::Grab()
 	Movement->SetMovementMode(MOVE_Flying);
 	Movement->StopMovementImmediately();
 
-	if (UAnimMontage* Montage = PlayClip(GrabAnim, StartTime, BlendSeconds, -1.f, bInAir ? GrabRateInAir : 1.f))
+	if (UAnimMontage* Montage = PlayClip(GrabAnim, StartTime, BlendSeconds, BlendSeconds, bInAir ? GrabRateInAir : 1.f))
 	{
 		// Not before the feet leave the floor: they would slide.
 		WarpFeetTo(ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Montage, FMath::Max(StartTime, GrabTakeoffTime), GrabContactTime);

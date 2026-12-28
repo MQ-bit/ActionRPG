@@ -127,7 +127,7 @@ private:
 	void BeginClimbIK(UAnimMontage* Montage);
 	void FinishClimb();
 
-	/** Plays Clip from StartTime; returns null when it cannot play. OnMoveDone comes BlendOutTrigger (s) before its end, by default when it starts to blend out. */
+	/** Plays Clip from StartTime; returns null when it cannot play. OnMoveDone comes BlendOutTrigger (s) before its end. Needed when a clip follows: by default this one is gone up to a frame too soon, and the pose behind both shows. */
 	UAnimMontage* PlayClip(UAnimSequenceBase* Clip, float StartTime = 0.f, float BlendIn = 0.2f, float BlendOutTrigger = -1.f, float Rate = 1.f);
 	bool HasReachedLedge() const;
 	/** The step under way to Side is near its end, where the clip slows down to a hang. */
