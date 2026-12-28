@@ -11,6 +11,7 @@
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/ARLedgeHang.h"
+#include "Core/ARParkour.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -97,6 +98,19 @@ bool UARGA_LedgeHang::CanActivateAbility(const FGameplayAbilitySpecHandle Handle
 		&& ARParkourProbe::FindHangLedge(*Character, Reach, Found);
 }
 
+bool UARGA_LedgeHang::CanCatchInJump(double FloorZ) const
+{
+	const ACharacter* Character = GetCharacter();
+	FARHangLedge Found;
+	if (!Character || !ARParkourProbe::FindHangLedge(*Character, Reach, Found) || Found.Edge.Z - FloorZ <= ARParkour::MantleMaxHeight)
+	{
+		return false;
+	}
+	const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	const double FeetZ = Character->GetActorLocation().Z - Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	return ARLedgeHang::CatchesInJump(Found.Edge.Z - FeetZ, Movement->Velocity, Movement->GetCurrentAcceleration(), Found.Inward);
+}
+
 void UARGA_LedgeHang::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* /*TriggerEventData*/)
 {
@@ -145,14 +159,15 @@ void UARGA_LedgeHang::Grab()
 {
 	ACharacter* Character = GetCharacter();
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
-	const float StartTime = Movement->IsFalling() ? GrabStartInAir : Movement->Velocity.Size2D() > MovingSpeed ? GrabTakeoffTime : 0.f;
+	const bool bInAir = Movement->IsFalling();
+	const float StartTime = bInAir ? GrabStartInAir : Movement->Velocity.Size2D() > MovingSpeed ? GrabTakeoffTime : 0.f;
 
 	Phase = EPhase::Grabbing;
 	IgnoreWalls();
 	Movement->SetMovementMode(MOVE_Flying);
 	Movement->StopMovementImmediately();
 
-	if (UAnimMontage* Montage = PlayClip(GrabAnim, StartTime))
+	if (UAnimMontage* Montage = PlayClip(GrabAnim, StartTime, BlendSeconds, -1.f, bInAir ? GrabRateInAir : 1.f))
 	{
 		// Not before the feet leave the floor: they would slide.
 		WarpFeetTo(ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Montage, FMath::Max(StartTime, GrabTakeoffTime), GrabContactTime);
@@ -369,7 +384,7 @@ void UARGA_LedgeHang::OnMoveBroken()
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 
-UAnimMontage* UARGA_LedgeHang::PlayClip(UAnimSequenceBase* Clip, float StartTime, float BlendIn, float BlendOutTrigger)
+UAnimMontage* UARGA_LedgeHang::PlayClip(UAnimSequenceBase* Clip, float StartTime, float BlendIn, float BlendOutTrigger, float Rate)
 {
 	UAnimInstance* Anim = CurrentActorInfo->GetAnimInstance();
 	UAnimMontage* Montage = Clip && Anim
@@ -383,7 +398,7 @@ UAnimMontage* UARGA_LedgeHang::PlayClip(UAnimSequenceBase* Clip, float StartTime
 		// Ended first: it would take the next clip for an interruption.
 		ClipTask->EndTask();
 	}
-	ClipTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage, 1.f, NAME_None, true, 1.f, StartTime);
+	ClipTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage, Rate, NAME_None, true, 1.f, StartTime);
 	ClipTask->ReadyForActivation();
 	if (!Anim->Montage_IsPlaying(Montage))
 	{

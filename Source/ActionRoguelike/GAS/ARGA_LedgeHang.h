@@ -44,6 +44,9 @@ public:
 	/** Moves one step along the ledge towards Direction (world), or around its corner, up to where the ledge goes on. Ignored during any other move: call it as long as the key is held. */
 	void Shimmy(const FVector& Direction);
 
+	/** In a jump from the floor at FloorZ: a ledge that is too high to climb from there is within reach. */
+	bool CanCatchInJump(double FloorZ) const;
+
 	/** Hangs or moves along the ledge: not on the way up to it or onto it. */
 	bool IsOnLedge() const { return Phase == EPhase::Hanging || Phase == EPhase::Shimmying; }
 
@@ -86,7 +89,11 @@ protected:
 
 	/** A body in the air starts GrabAnim here (s): the feet are off the floor. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
-	float GrabStartInAir = 0.5f;
+	float GrabStartInAir = 0.45f;
+
+	/** Play rate of GrabAnim for a body in the air: at its own speed the clip pulls the body up faster than any jump. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0.1"))
+	float GrabRateInAir = 0.8f;
 
 	/** Speed (cm/s) away from the wall when the hang ends without a climb: the hanging capsule overlaps the wall. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
@@ -121,7 +128,7 @@ private:
 	void FinishClimb();
 
 	/** Plays Clip from StartTime; returns null when it cannot play. OnMoveDone comes BlendOutTrigger (s) before its end, by default when it starts to blend out. */
-	UAnimMontage* PlayClip(UAnimSequenceBase* Clip, float StartTime = 0.f, float BlendIn = 0.2f, float BlendOutTrigger = -1.f);
+	UAnimMontage* PlayClip(UAnimSequenceBase* Clip, float StartTime = 0.f, float BlendIn = 0.2f, float BlendOutTrigger = -1.f, float Rate = 1.f);
 	bool HasReachedLedge() const;
 	/** The step under way to Side is near its end, where the clip slows down to a hang. */
 	bool CanChainStep(int32 Side) const;

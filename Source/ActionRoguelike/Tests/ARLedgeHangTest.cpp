@@ -168,6 +168,15 @@ bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("reach %d, %.0f cm: ends where the corner clip starts, in %d steps"), bReach, Excess, Steps), FMath::IsNearlyZero(Left, 0.01) && Steps <= 4);
 		}
 	}
+
+	const FVector Up(0.0, 0.0, 400.0);
+	const auto Catches = [&Inward](double LedgeHeight, const FVector& Velocity, const FVector& Push) { return ARLedgeHang::CatchesInJump(LedgeHeight, Velocity, Push, Inward); };
+	TestTrue(TEXT("jumps at the wall"), Catches(250.0, Up + Inward * 500.0, Inward));
+	TestTrue(TEXT("jumps on the spot in front of it"), Catches(250.0, Up, FVector::ZeroVector));
+	TestFalse(TEXT("moves away from it"), Catches(250.0, Up - Inward * 100.0, FVector::ZeroVector));
+	TestFalse(TEXT("the key points away from it"), Catches(250.0, Up + Inward * 500.0, Inward * -1000.0));
+	TestFalse(TEXT("a high ledge: not while the jump still rises"), Catches(310.0, Up, Inward));
+	TestTrue(TEXT("but at its top"), Catches(310.0, FVector::ZeroVector, Inward));
 	return true;
 }
 
@@ -281,6 +290,25 @@ bool FARLedgeHangLeaveTest::RunTest(const FString& Parameters)
 		TestEqual(Case + TEXT("back on the floor"), F.FeetZ(), 0.0, 4.0);
 		TestTrue(Case + TEXT("in front of the wall"), F.Actor->GetActorLocation().X < FARLedgeHangFixture::WallX);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangCatchTest, "ActionRoguelike.LedgeHang.CatchInJump", AR_TEST_FLAGS)
+bool FARLedgeHangCatchTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this)) { return false; }
+	F.AddWall(300.f);
+	F.Actor->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	const auto Catches = [&F](double FeetZ, double DistanceToWall, double FloorZ)
+	{
+		F.Actor->SetActorLocation(FVector(FARLedgeHangFixture::WallX - DistanceToWall, 0.0, FeetZ + 98.0));
+		F.Actor->GetCharacterMovement()->Velocity = FVector(500.0, 0.0, 100.0);
+		return F.Ability()->CanCatchInJump(FloorZ);
+	};
+	TestTrue(TEXT("a 300 cm wall within reach"), Catches(50.0, 100.0, 0.0));
+	TestFalse(TEXT("too far away"), Catches(50.0, 200.0, 0.0));
+	TestFalse(TEXT("jumped from a floor from which it can be climbed"), Catches(80.0, 100.0, 40.0));
 	return true;
 }
 

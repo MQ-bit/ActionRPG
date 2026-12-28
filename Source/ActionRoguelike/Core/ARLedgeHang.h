@@ -17,7 +17,8 @@ namespace ARLedgeHang
 
 	/** Lower than this the hanging feet would be in the floor. */
 	constexpr double MinLedgeHeight = LedgeAboveFeet + 10.0;
-	/** The grab clip jumps to 283 cm; higher ledges stretch the jump. */
+	/** The grab clip jumps to GrabClipHeight; higher ledges stretch the jump. */
+	constexpr double GrabClipHeight = 283.0;
 	constexpr double MaxLedgeHeight = 320.0;
 
 	inline bool CanGrab(double LedgeHeight)
@@ -64,6 +65,12 @@ namespace ARLedgeHang
 		const double Reach = Excess / FMath::Max(1.0, FMath::RoundToDouble(Excess / ShimmyReach));
 		// No whole number of reaches fits: a short step first, so that the rest does.
 		return Reach >= ShortestReach && Reach <= LongestReach ? Reach : FMath::Min(Excess - ShimmyReach, LongestStep);
+	}
+
+	/** A jump catches a ledge LedgeHeight above its feet by itself, once it is high enough for the clip or rises no more, unless the body moves or is pushed away from the wall. */
+	inline bool CatchesInJump(double LedgeHeight, const FVector& Velocity, const FVector& Push, const FVector& Inward)
+	{
+		return (LedgeHeight <= GrabClipHeight || Velocity.Z <= 0.0) && FVector::DotProduct(Velocity, Inward) >= -1.0 && FVector::DotProduct(Push, Inward) >= -1.0;
 	}
 
 	/** To the right of a body that faces Inward. */
