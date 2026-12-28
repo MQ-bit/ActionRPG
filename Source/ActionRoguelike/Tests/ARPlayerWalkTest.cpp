@@ -13,7 +13,11 @@
 #include "Core/ARTurnSteps.h"
 #include "GAS/ARGameplayTags.h"
 #include "Engine/World.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/SpringArmComponent.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -308,6 +312,78 @@ bool FARCameraHideBodyTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("between the limits a shown body stays shown"), ShouldHideBody(70.f, false));
 	TestTrue(TEXT("between the limits a hidden body stays hidden"), ShouldHideBody(70.f, true));
 	TestFalse(TEXT("past the show limit it comes back"), ShouldHideBody(80.f, true));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARCameraVaultTest, "ActionRoguelike.Camera.VaultedWall", AR_TEST_FLAGS)
+bool FARCameraVaultTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	auto SpawnBox = [&](const FVector& Center, const FVector& Size)
+	{
+		UStaticMeshComponent* Box = World->SpawnActor<AStaticMeshActor>(Center, FRotator::ZeroRotator, Params)->GetStaticMeshComponent();
+		Box->SetMobility(EComponentMobility::Movable);
+		Box->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Box->SetWorldScale3D(Size / 100.0);
+		return Box;
+	};
+	auto Wait = [&](float Seconds)
+	{
+		for (float Time = 0.f; Time < Seconds; Time += 1.f / 60.f)
+		{
+			WorldWrapper.TickTestWorld(1.f / 60.f);
+		}
+	};
+	SpawnBox(FVector(0.f, 0.f, -10.f), FVector(4000.f, 4000.f, 20.f));
+	// The body stands just behind the wall and faces away from it, so the camera belongs on the wall's other side.
+	UStaticMeshComponent* Wall = SpawnBox(FVector(-80.f, 0.f, 65.f), FVector(40.f, 400.f, 130.f));
+	const FVector Ledge(-100.f, 0.f, 130.f);
+	AARPlayerCharacter* Player = World->SpawnActor<AARPlayerCharacter>(FVector(0.f, 0.f, 98.f), FRotator::ZeroRotator, Params);
+	USpringArmComponent* Boom = Player ? Player->FindComponentByClass<USpringArmComponent>() : nullptr;
+	if (!TestNotNull(TEXT("player with a camera boom"), Boom))
+	{
+		return false;
+	}
+	auto CameraDistance = [&]() { return static_cast<float>(FVector::Dist(Boom->GetSocketLocation(USpringArmComponent::SocketName), Boom->GetComponentLocation())); };
+
+	Wait(0.2f);
+	const float RestZ = Boom->GetRelativeLocation().Z;
+	TestTrue(TEXT("without a vault the wall pulls the camera in"), CameraDistance() < 100.f);
+
+	Player->BeginVaultCamera(*Wall, FVector(-100.f, 0.f, 90.f), 0.0);
+	Wait(0.5f);
+	TestEqual(TEXT("the camera passes through a low vaulted wall"), CameraDistance(), Boom->TargetArmLength, 1.f);
+	TestEqual(TEXT("without rising"), static_cast<float>(Boom->GetRelativeLocation().Z), RestZ, 0.1f);
+
+	Player->BeginVaultCamera(*Wall, Ledge, 0.0);
+	Wait(1.5f);
+	TestEqual(TEXT("the camera keeps its distance through a high one"), CameraDistance(), Boom->TargetArmLength, 1.f);
+	TestEqual(TEXT("and looks over it"), static_cast<float>(Boom->GetRelativeLocation().Z), RestZ + 80.f, 1.f);
+
+	UStaticMeshComponent* Other = SpawnBox(FVector(-250.f, 0.f, 200.f), FVector(20.f, 400.f, 400.f));
+	Wait(0.2f);
+	TestTrue(TEXT("another wall still stops the camera"), CameraDistance() < 250.f);
+	Other->GetOwner()->Destroy();
+
+	Player->SetActorLocation(FVector(500.f, 0.f, 98.f));
+	Wait(1.5f);
+	TestTrue(TEXT("away from the wall the collision test is back"), Boom->bDoCollisionTest);
+	TestEqual(TEXT("and so is the height"), static_cast<float>(Boom->GetRelativeLocation().Z), RestZ, 1.f);
+
+	Player->BeginVaultCamera(*Wall, Ledge, 0.0);
+	Player->SetActorLocation(FVector(0.f, 0.f, 98.f));
+	Wait(0.2f);
+	Wall->GetOwner()->Destroy();
+	Wait(1.5f);
+	TestTrue(TEXT("a wall destroyed meanwhile gives the camera back"), Boom->bDoCollisionTest);
 	return true;
 }
 

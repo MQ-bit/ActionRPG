@@ -12,6 +12,7 @@ class AARPlayerCharacter;
 class UAnimInstance;
 class UAnimMontage;
 class UMotionWarpingComponent;
+class UPrimitiveComponent;
 class UARParkourIKComponent;
 
 /** Adapts moves selected and played by UGASPTraversalComponent to the player's tags, noise, IK and warp targets (ADR-22–24). */
@@ -39,7 +40,9 @@ protected:
 private:
 	/** Read once per montage: the pose is sampled through the whole clip. */
 	const FARTraversalClip& GetClip(UAnimMontage* Montage);
-	void BeginIK(UAnimMontage* Montage, const FARTraversalClip& Clip);
+	/** The traversal component keeps the obstacle it found to itself: it is traced again, just inside the front edge. */
+	UPrimitiveComponent* FindObstacle() const;
+	void BeginIK(UAnimMontage* Montage, const FARTraversalClip& Clip, UPrimitiveComponent* Obstacle);
 	/** Lands a climb made for a higher ledge on this one when the floor stops its FrontLedge warp from lowering the body (ADR-23). */
 	void WarpRiseOntoLedge(UAnimMontage* Montage, const FARTraversalClip& Clip);
 	/** Lifts the body before the hands reach a ledge much higher than the clip's, so they land on top of it instead of in its face (ADR-24). */

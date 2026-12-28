@@ -21,6 +21,8 @@ namespace
 	DEFINE_LOG_CATEGORY_STATIC(LogTraversalReach, Log, All);
 
 	using ARTraversalClip::FrontLedgeName;
+	// The plugin sets this target only for a move that lands behind the obstacle.
+	const FName BackFloorName(TEXT("BackFloor"));
 
 	// A FrontLedge warp that would have to take the root this far (cm) below the floor is stopped by it.
 	constexpr float FloorBlockedMinCm = 2.f;
@@ -96,11 +98,16 @@ void UARGaspTraversalComponent::SyncState()
 		const FMotionWarpingTarget* FrontLedge = Warping->FindWarpTarget(FrontLedgeName);
 		LedgeZ = FrontLedge ? FrontLedge->GetLocation().Z : TNumericLimits<double>::Max();
 		ASC->AddLooseGameplayTag(TAG_State_Parkouring.GetTag());
+		UPrimitiveComponent* Obstacle = FindObstacle();
+		if (const FMotionWarpingTarget* BackFloor = Warping->FindWarpTarget(BackFloorName); BackFloor && Obstacle)
+		{
+			Player->BeginVaultCamera(*Obstacle, FrontLedge->GetLocation(), BackFloor->GetLocation().Z);
+		}
 		if (UAnimMontage* Montage = Player->GetCurrentMontage())
 		{
 			const FARTraversalClip& Clip = GetClip(Montage);
 			// IK and both warps need the original ledge before the missing-bone offset moves the target.
-			BeginIK(Montage, Clip);
+			BeginIK(Montage, Clip, Obstacle);
 			WarpReachOntoLedge(Montage, Clip);
 			WarpRiseOntoLedge(Montage, Clip);
 			ARTraversalClip::OffsetWarpTargetsForMissingBones(*Player, *Warping, *Montage);
@@ -193,23 +200,28 @@ void UARGaspTraversalComponent::AddPendingReachWarp(UMotionWarpingComponent* War
 	UE_LOG(LogTraversalReach, Verbose, TEXT("%s reach warp %.3f..%.3f"), *Montage->GetName(), Now, PendingReachEnd);
 }
 
-void UARGaspTraversalComponent::BeginIK(UAnimMontage* Montage, const FARTraversalClip& Clip)
+UPrimitiveComponent* UARGaspTraversalComponent::FindObstacle() const
 {
 	const FMotionWarpingTarget* FrontLedge = Warping->FindWarpTarget(FrontLedgeName);
 	if (!FrontLedge)
 	{
-		return;
+		return nullptr;
 	}
-	// The traversal component keeps the obstacle it found to itself: it is traced again, just inside the front edge.
 	const FTransform LedgeTarget = FrontLedge->GetTargetTrasform();
-	const FVector Inward = LedgeTarget.GetUnitAxis(EAxis::X);
-	const FVector OnTop = LedgeTarget.GetLocation() + Inward * 5.f;
+	const FVector OnTop = LedgeTarget.GetLocation() + LedgeTarget.GetUnitAxis(EAxis::X) * 5.f;
 	FHitResult Hit;
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(TraversalLedge), false, GetOwner());
-	if (!GetWorld()->LineTraceSingleByChannel(Hit, OnTop + FVector(0.f, 0.f, 30.f), OnTop - FVector(0.f, 0.f, 30.f), ECC_Visibility, Params))
+	GetWorld()->LineTraceSingleByChannel(Hit, OnTop + FVector(0.f, 0.f, 30.f), OnTop - FVector(0.f, 0.f, 30.f), ECC_Visibility, Params);
+	return Hit.GetComponent();
+}
+
+void UARGaspTraversalComponent::BeginIK(UAnimMontage* Montage, const FARTraversalClip& Clip, UPrimitiveComponent* Obstacle)
+{
+	if (!Obstacle)
 	{
 		return;
 	}
+	const FTransform LedgeTarget = Warping->FindWarpTarget(FrontLedgeName)->GetTargetTrasform();
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		if (Clip.HasHandContact(Side))
@@ -217,7 +229,7 @@ void UARGaspTraversalComponent::BeginIK(UAnimMontage* Montage, const FARTraversa
 			ParkourIK->SetHand(Side, LedgeTarget.TransformPosition(Clip.HandOffset[Side]), Clip.HandStart[Side], Clip.HandEnd[Side]);
 		}
 	}
-	ParkourIK->SetLedge(Hit.GetComponent(), Inward);
+	ParkourIK->SetLedge(Obstacle, LedgeTarget.GetUnitAxis(EAxis::X));
 	// GASP clips already plant the feet on the wall, so extra pull drives the thighs into it (ADR-22).
 	ParkourIK->SetPullFeetToWall(false);
 	// Compatible UEFN montages keep the original rig path. Resolve residual intersections on native clips.
