@@ -178,6 +178,8 @@ protected:
 	/** Hanging puts the capsule partly into the wall: the camera's pivot moves back, or its collision test would start inside the wall. The view turns with the body around corners. */
 	void UpdateHangCamera(float DeltaSeconds);
 	float LastBodyYaw = 0.f;
+	/** How far (degrees) the view still has to turn to follow the hanging body. */
+	float HangViewYawLeft = 0.f;
 	float FollowArmLength = 0.f;
 	FVector FollowSocketOffset = FVector::ZeroVector;
 	FVector FollowTargetOffset = FVector::ZeroVector;
@@ -227,6 +229,10 @@ protected:
 	/** Tries a parkour move: with GASP locomotion the traversal component, then a hang from a ledge too high for it; the parkour ability otherwise. */
 	bool TryParkour();
 	bool TryLedgeHang();
+	/** Stands up at once, without the stand-up clip, so that a probe right after sees the standing capsule. False under a low ceiling: the body stands up once there is room. */
+	bool StandUpNow();
+	/** At the edge of a high wall with the move key over it: climbs down and hangs from it. */
+	bool TryDropToHang();
 	/** One press is enough for a high ledge: the jump it starts catches the ledge when it comes within reach. */
 	void CatchLedgeInJump();
 
@@ -534,6 +540,10 @@ protected:
 	/** How far (cm) the camera's pivot moves away from the wall while hanging from a ledge. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0"))
 	float HangCameraBackCm = 40.f;
+
+	/** Fastest turn (deg/s) of the view with a hanging body: climbing down, the body turns around in half a second. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "1"))
+	float HangViewTurnSpeed = 240.f;
 
 	/** Time (s) the camera takes to follow the capsule's height change when crouching or standing up. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))
