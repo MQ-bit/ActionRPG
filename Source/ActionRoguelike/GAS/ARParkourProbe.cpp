@@ -420,6 +420,27 @@ bool ARParkourProbe::FindHangLedgeAround(const ACharacter& Character, const FARH
 	return Ctx.PathClear(From.HangCenter, Turn) && Ctx.PathClear(Turn, Out.HangCenter);
 }
 
+bool ARParkourProbe::FindHangLedgeBelow(const ACharacter& Character, float ReachCm, FARHangLedge& Out)
+{
+	UWorld* World = Character.GetWorld();
+	if (!World || !Character.GetCharacterMovement()->IsMovingOnGround())
+	{
+		return false;
+	}
+	FProbeContext Ctx(Character, *World);
+	// Looked back at from beyond the edge, just under the floor; where the floor goes on, that starts inside it. A body can stand with its middle past the edge.
+	const FVector Under(Ctx.Origin.X, Ctx.Origin.Y, Ctx.FeetZ - 10.0);
+	FHitResult Face;
+	if (!Ctx.Trace(Face, Under + Ctx.Forward * ReachCm, Under - Ctx.Forward * Character.GetCapsuleComponent()->GetScaledCapsuleRadius()) || Face.bStartPenetrating
+		|| FMath::Abs(Face.ImpactNormal.Z) > 0.1f || FVector::DotProduct(Face.ImpactNormal, Ctx.Forward) < ARLedgeHang::DropFacing)
+	{
+		return false;
+	}
+	FARHangLedge Floor;
+	Floor.Edge = FVector(Face.ImpactPoint.X, Face.ImpactPoint.Y, Ctx.FeetZ);
+	return MeasureNextLedge(Ctx, Floor, Floor.Edge, (-Face.ImpactNormal).GetSafeNormal2D(), Out) && ClimbPathClear(Character, Out);
+}
+
 bool ARParkourProbe::ClimbPathClear(const ACharacter& Character, const FARHangLedge& Ledge)
 {
 	UWorld* World = Character.GetWorld();

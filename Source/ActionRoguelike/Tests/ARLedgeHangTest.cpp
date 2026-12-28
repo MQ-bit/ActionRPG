@@ -150,6 +150,11 @@ bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("into the wall"), ARLedgeHang::ShimmySide(FVector::ForwardVector.RotateAngleAxis(40.0, FVector::UpVector), Inward), 0);
 	TestEqual(TEXT("no push"), ARLedgeHang::ShimmySide(FVector::ZeroVector, Inward), 0);
 
+	const auto Drops = [&Inward](double Degrees) { return ARLedgeHang::DropsTowards(-Inward.RotateAngleAxis(Degrees, FVector::UpVector) * 500.0, Inward); };
+	TestTrue(TEXT("a push over the edge, or up to 45 degrees off"), Drops(0.0) && Drops(40.0) && Drops(-40.0));
+	TestFalse(TEXT("along the edge or away from it"), Drops(60.0) || Drops(-90.0) || Drops(180.0));
+	TestFalse(TEXT("no push: a plain crouch"), ARLedgeHang::DropsTowards(FVector::ZeroVector, Inward));
+
 	for (const bool bReach : {false, true})
 	{
 		TestEqual(TEXT("at the corner or closer: turns"), ARLedgeHang::StepToCorner(-20.0, bReach), 0.0);
@@ -538,6 +543,71 @@ bool FARLedgeHangCornerTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a corner of 45 degrees"), StaysOnFirstFace());
 	Slanted->Destroy();
 	Straight->Destroy();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangDropInTest, "ActionRoguelike.LedgeHang.DropIn", AR_TEST_FLAGS)
+bool FARLedgeHangDropInTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this)) { return false; }
+	constexpr double EdgeX = 100.0;
+	const auto AddPlatform = [&F](float TopZ, float Thickness) { return F.AddBox(FVector(EdgeX - 200.0, 0.0, TopZ - Thickness * 0.5f), FVector(200.f, 300.f, Thickness * 0.5f)); };
+	/** Stands on the platform ToEdge from its edge, turned Yaw away from it, and presses the key in Push. */
+	const auto DropsFrom = [&F](double TopZ, double ToEdge, float Yaw, const FVector& Push)
+	{
+		F.Ability()->LetGo();
+		F.Actor->SetActorLocationAndRotation(FVector(EdgeX - ToEdge, 0.0, TopZ + 98.0), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::ResetPhysics);
+		F.Actor->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		F.Tick(0.2f);
+		return F.Ability()->DropIn(Push);
+	};
+	const FVector Over = FVector::ForwardVector;
+
+	AActor* Platform = AddPlatform(300.f, 300.f);
+	TestTrue(TEXT("jump at the edge stays a jump"), !DropsFrom(300.0, 50.0, 0.f, FVector::ZeroVector) && !F.TryHang());
+	TestFalse(TEXT("pushes back from the edge"), DropsFrom(300.0, 50.0, 0.f, -Over));
+	TestFalse(TEXT("the edge is too far ahead"), DropsFrom(300.0, 100.0, 0.f, Over));
+	TestFalse(TEXT("turned away from the edge"), DropsFrom(300.0, 50.0, 45.f, Over));
+	AActor* Crate = F.AddBox(FVector(EdgeX + 45.0, 0.0, 40.0), FVector(40.f, 40.f, 40.f));
+	TestFalse(TEXT("a crate where the legs would be"), DropsFrom(300.0, 50.0, 0.f, Over));
+	Crate->Destroy();
+	TestFalse(TEXT("none of these started anything"), F.HasHangTags() || F.IgnoresAnything());
+
+	for (const TPair<double, float>& Start : {TPair<double, float>(50.0, 0.f), TPair<double, float>(50.0, 25.f), TPair<double, float>(-10.0, 0.f)})
+	{
+		if (!TestTrue(FString::Printf(TEXT("climbs down from %.0f cm, turned %.0f"), Start.Key, Start.Value), DropsFrom(300.0, Start.Key, Start.Value, Over))) { return false; }
+		TestFalse(TEXT("a second press does nothing"), F.Ability()->DropIn(Over));
+		F.Tick(1.2f);
+		TestTrue(TEXT("hangs, in the air for GASP"), F.HasHangTags() && F.Ability()->IsOnLedge() && F.Actor->GetMovementMode() == MovementModeTags::InAir);
+		TestEqual(TEXT("below the edge"), F.FeetZ(), 300.0 - ARLedgeHang::LedgeAboveFeet, 1.0);
+		TestTrue(TEXT("outside, facing the wall"), F.Actor->GetActorLocation().X > EdgeX + ARLedgeHang::WallDistance - 1.0
+			&& FVector::DotProduct(F.Actor->GetActorForwardVector(), -Over) > 0.999);
+	}
+	F.Ability()->ClimbUp();
+	F.Tick(1.2f);
+	TestEqual(TEXT("and back up"), F.FeetZ(), 300.0, 4.0);
+	TestFalse(TEXT("collides with the platform again"), F.HasHangTags() || F.IgnoresAnything());
+
+	if (!TestTrue(TEXT("climbs down again"), DropsFrom(300.0, 50.0, 0.f, Over))) { return false; }
+	F.Tick(0.3f);
+	F.Actor->Stagger(FVector::ZeroVector, 0.5f);
+	F.Tick(0.1f);
+	TestFalse(TEXT("hit on the way down: over"), F.HasHangTags() || F.IgnoresAnything());
+	F.Tick(1.5f);
+	TestTrue(TEXT("lands on a floor"), F.Actor->GetCharacterMovement()->IsMovingOnGround());
+	Platform->Destroy();
+
+	AActor* Low = AddPlatform(220.f, 220.f);
+	TestFalse(TEXT("220 cm: the legs would reach the floor"), DropsFrom(220.0, 50.0, 0.f, Over));
+	Low->Destroy();
+	Low = AddPlatform(240.f, 240.f);
+	TestTrue(TEXT("240 cm: they do not"), DropsFrom(240.0, 50.0, 0.f, Over));
+	F.Ability()->LetGo();
+	Low->Destroy();
+	AActor* Slab = AddPlatform(300.f, 30.f);
+	TestFalse(TEXT("a slab without a wall below its edge"), DropsFrom(300.0, 50.0, 0.f, Over));
+	Slab->Destroy();
 	return true;
 }
 

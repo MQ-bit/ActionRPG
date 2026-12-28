@@ -25,6 +25,11 @@
 namespace
 {
 	const FName WarpTargetName(TEXT("LedgeHang"));
+	const FName DropTurnTargetName(TEXT("LedgeHangTurn"));
+	/** When the hands take the edge in the drop clip (s): the body is in line with it by then, or the hands would slide. */
+	constexpr float DropTurnTime = 0.267f;
+	/** The pack's clip is a sped-up one: its feet move 34 cm in a frame. */
+	constexpr float DropRate = 0.85f;
 	constexpr float BlendSeconds = 0.2f;
 	constexpr float MoveWithoutClipSeconds = 0.6f;
 	/** Short: the clips start in the hang pose, and a hand that holds the edge slides along it while the pose blends. */
@@ -64,6 +69,7 @@ UARGA_LedgeHang::UARGA_LedgeHang()
 	static UAnimSequenceBase* const Grab = LoadClip(TEXT("Grab"));
 	static UAnimSequenceBase* const Hang = LoadClip(TEXT("Idle"));
 	static UAnimSequenceBase* const Climb = LoadClip(TEXT("Climb"));
+	static UAnimSequenceBase* const DropDown = LoadClip(TEXT("Drop"));
 	static UAnimSequenceBase* const Shimmy[2] = {LoadClip(TEXT("ShimmyLeft")), LoadClip(TEXT("ShimmyRight"))};
 	static UAnimSequenceBase* const ShimmyReach[2] = {LoadClip(TEXT("ReachLeft")), LoadClip(TEXT("ReachRight"))};
 	static UAnimSequenceBase* const OutsideCorner[2] = {LoadClip(TEXT("CornerOutLeft")), LoadClip(TEXT("CornerOutRight"))};
@@ -71,6 +77,7 @@ UARGA_LedgeHang::UARGA_LedgeHang()
 	GrabAnim = Grab;
 	HangAnim = Hang;
 	ClimbAnim = Climb;
+	DropAnim = DropDown;
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		ShimmyAnim[Side] = Shimmy[Side];
@@ -91,7 +98,21 @@ bool UARGA_LedgeHang::CanActivateAbility(const FGameplayAbilitySpecHandle Handle
 	const ACharacter* Character = ActorInfo ? Cast<ACharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
 	FARHangLedge Found;
 	return Character && Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags)
-		&& ARParkourProbe::FindHangLedge(*Character, Reach, Found);
+		&& (bDroppingIn || ARParkourProbe::FindHangLedge(*Character, Reach, Found));
+}
+
+bool UARGA_LedgeHang::DropIn(const FVector& Push)
+{
+	const ACharacter* Character = GetCharacter();
+	FARHangLedge Below;
+	if (IsActive() || !Character || !ARParkourProbe::FindHangLedgeBelow(*Character, ARLedgeHang::DropReach, Below)
+		|| !ARLedgeHang::DropsTowards(Push, Below.Inward))
+	{
+		return false;
+	}
+	Ledge = Below;
+	TGuardValue<bool> Guard(bDroppingIn, true);
+	return GetAbilitySystemComponentFromActorInfo()->TryActivateAbility(CurrentSpecHandle);
 }
 
 bool UARGA_LedgeHang::CanCatchInJump(double FloorZ) const
@@ -111,12 +132,12 @@ void UARGA_LedgeHang::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* /*TriggerEventData*/)
 {
 	const ACharacter* Character = GetCharacter();
-	if (!Character || !ARParkourProbe::FindHangLedge(*Character, Reach, Ledge) || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	if (!Character || (!bDroppingIn && !ARParkourProbe::FindHangLedge(*Character, Reach, Ledge)) || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
-	Grab();
+	bDroppingIn ? Drop() : Grab();
 }
 
 void UARGA_LedgeHang::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -135,6 +156,7 @@ void UARGA_LedgeHang::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 		if (UMotionWarpingComponent* Warping = Character->FindComponentByClass<UMotionWarpingComponent>())
 		{
 			Warping->RemoveWarpTarget(WarpTargetName);
+			Warping->RemoveWarpTarget(DropTurnTargetName);
 		}
 		if (UARParkourIKComponent* IK = Character->FindComponentByClass<UARParkourIKComponent>())
 		{
@@ -166,20 +188,38 @@ void UARGA_LedgeHang::Grab()
 	if (UAnimMontage* Montage = PlayClip(GrabAnim, StartTime, BlendSeconds, BlendSeconds, bInAir ? GrabRateInAir : 1.f))
 	{
 		// Not before the feet leave the floor: they would slide.
-		WarpFeetTo(ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Montage, FMath::Max(StartTime, GrabTakeoffTime), GrabContactTime);
+		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, FMath::Max(StartTime, GrabTakeoffTime), GrabContactTime);
 		return;
 	}
 	MoveWithoutClip(Ledge.HangCenter);
 }
 
-void UARGA_LedgeHang::IgnoreWalls()
+void UARGA_LedgeHang::Drop()
+{
+	UCharacterMovementComponent* Movement = GetCharacter()->GetCharacterMovement();
+	Phase = EPhase::Dropping;
+	IgnoreWalls();
+	IgnoreWalls(ARLedgeHang::DropTurnAside);
+	Movement->SetMovementMode(MOVE_Flying);
+	Movement->StopMovementImmediately();
+
+	if (UAnimMontage* Montage = PlayClip(DropAnim, 0.f, BlendSeconds, ShimmyBlendOutTrigger, DropRate))
+	{
+		WarpFeetTo(DropTurnTargetName, ARLedgeHang::DropTurnFeet(Ledge.Edge, Ledge.Inward), -ARLedgeHang::Rightward(Ledge.Inward), Montage, 0.f, DropTurnTime);
+		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, DropTurnTime, Montage->GetPlayLength() - ShimmyBlendOutTrigger);
+		return;
+	}
+	MoveWithoutClip(Ledge.HangCenter);
+}
+
+void UARGA_LedgeHang::IgnoreWalls(double Aside)
 {
 	const ACharacter* Character = GetCharacter();
 	UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	// From just behind the face of the wall to where the capsule ends up on top, as high as the hanging body.
 	const FVector Extent((ARLedgeHang::StandInside + Radius) * 0.5 - 1.0, Radius, Capsule->GetScaledCapsuleHalfHeight());
-	FVector Center = Ledge.Edge + Ledge.Inward * (Extent.X + 1.0);
+	FVector Center = Ledge.Edge + Ledge.Inward * (Extent.X + 1.0) + ARLedgeHang::Rightward(Ledge.Inward) * Aside;
 	Center.Z = Ledge.HangCenter.Z;
 	TArray<FOverlapResult> Overlaps;
 	GetWorld()->OverlapMultiByChannel(Overlaps, Center, Ledge.Inward.ToOrientationQuat(), ECC_Pawn, FCollisionShape::MakeBox(Extent),
@@ -218,7 +258,7 @@ void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 	const float StartTime = !bChained ? 0.f : bStepTurnsCorner ? CornerChainSeconds : ShimmyChainStart;
 	if (UAnimMontage* Montage = PlayClip(StepClip, StartTime, bChained ? ShimmyChainBlendSeconds : ShimmyBlendSeconds, ShimmyBlendOutTrigger))
 	{
-		WarpFeetTo(ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Montage, StartTime, Montage->GetPlayLength() - ShimmyBlendOutTrigger);
+		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, StartTime, Montage->GetPlayLength() - ShimmyBlendOutTrigger);
 		return;
 	}
 	MoveWithoutClip(Ledge.HangCenter);
@@ -265,8 +305,7 @@ bool UARGA_LedgeHang::TakeNextLedge(int32 Side, bool bReach)
 	{
 		StepClip = (bOutside ? OutsideCornerAnim : InsideCornerAnim)[Side > 0];
 		// The body also passes the pieces of wall at the corner itself.
-		Ledge.Edge += Along * ToCorner;
-		IgnoreWalls();
+		IgnoreWalls(Side * ToCorner);
 	}
 	Ledge = Next;
 	IgnoreWalls();
@@ -275,7 +314,9 @@ bool UARGA_LedgeHang::TakeNextLedge(int32 Side, bool bReach)
 
 bool UARGA_LedgeHang::HasReachedLedge() const
 {
-	return FVector::Dist2D(GetCharacter()->GetActorLocation(), ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward)) <= StepMissedCm;
+	const ACharacter* Character = GetCharacter();
+	const FVector Feet = Character->GetActorLocation() - FVector(0.0, 0.0, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	return FVector::Dist(Feet, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward)) <= StepMissedCm;
 }
 
 bool UARGA_LedgeHang::CanChainStep(int32 Side) const
@@ -299,7 +340,7 @@ void UARGA_LedgeHang::ClimbUp()
 	if (UAnimMontage* Montage = PlayClip(ClimbAnim))
 	{
 		const FVector Feet = Ledge.StandCenter - FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-		WarpFeetTo(Feet, Montage, 0.f, Montage->GetPlayLength() - BlendSeconds);
+		WarpFeetTo(WarpTargetName, Feet, Ledge.Inward, Montage, 0.f, Montage->GetPlayLength() - BlendSeconds);
 		BeginClimbIK(Montage);
 		return;
 	}
@@ -339,9 +380,14 @@ void UARGA_LedgeHang::LetGo()
 
 void UARGA_LedgeHang::OnMoveDone()
 {
-	if (Phase == EPhase::Grabbing)
+	if (Phase == EPhase::Grabbing || (Phase == EPhase::Dropping && HasReachedLedge()))
 	{
 		Hang();
+	}
+	else if (Phase == EPhase::Dropping)
+	{
+		// Held up on the way: the edge is out of reach.
+		OnMoveBroken();
 	}
 	else if (Phase == EPhase::Shimmying)
 	{
@@ -403,15 +449,15 @@ UAnimMontage* UARGA_LedgeHang::PlayClip(UAnimSequenceBase* Clip, float StartTime
 	return Montage;
 }
 
-void UARGA_LedgeHang::WarpFeetTo(const FVector& Feet, UAnimMontage* Montage, float StartTime, float EndTime)
+void UARGA_LedgeHang::WarpFeetTo(FName TargetName, const FVector& Feet, const FVector& Facing, UAnimMontage* Montage, float StartTime, float EndTime)
 {
 	UMotionWarpingComponent* Warping = GetCharacter()->FindComponentByClass<UMotionWarpingComponent>();
 	if (!Warping)
 	{
 		return;
 	}
-	Warping->AddOrUpdateWarpTargetFromLocationAndRotation(WarpTargetName, Feet, Ledge.Inward.Rotation());
-	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(Warping, Montage, StartTime, EndTime, WarpTargetName,
+	Warping->AddOrUpdateWarpTargetFromLocationAndRotation(TargetName, Feet, Facing.Rotation());
+	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(Warping, Montage, StartTime, EndTime, TargetName,
 		EWarpPointAnimProvider::None, FTransform::Identity, NAME_None, true, false, true);
 }
 

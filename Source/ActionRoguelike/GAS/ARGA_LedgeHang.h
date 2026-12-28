@@ -12,7 +12,7 @@ class UAnimMontage;
 class UAnimSequenceBase;
 
 /**
- * Jumps to a ledge too high to climb in one move and hangs from it by the hands, moving along it, until ClimbUp or LetGo. Active the whole
+ * Jumps to a ledge too high to climb in one move, or climbs down to one from on top (DropIn), and hangs from it by the hands, moving along it, until ClimbUp or LetGo. Active the whole
  * time and holds State.Hanging and State.Parkouring, so everything a parkour move blocks stays blocked. Without the clips (git-ignored)
  * or an anim instance the capsule moves along the same way without an animation.
  */
@@ -24,7 +24,7 @@ class ACTIONROGUELIKE_API UARGA_LedgeHang : public UARGameplayAbility
 public:
 	UARGA_LedgeHang();
 
-	/** Also needs a ledge in reach. */
+	/** Also needs a ledge in reach, except from DropIn, which has found its own. */
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr,
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
@@ -35,10 +35,13 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
+	/** Turns around and climbs down to hang from the edge the character stands at, when Push (world) goes over it. False where it cannot hang there. */
+	bool DropIn(const FVector& Push);
+
 	/** Climbs onto the ledge. Waits for the end of a step sideways; ignored during the grab, and while something is in the way. */
 	void ClimbUp();
 
-	/** Drops from the ledge. Ignored during the grab and the climb. */
+	/** Drops from the ledge. Ignored on the way to the ledge and during the climb. */
 	void LetGo();
 
 	/** Moves one step along the ledge towards Direction (world), or around its corner, up to where the ledge goes on. Ignored during any other move: call it as long as the key is held. */
@@ -47,8 +50,11 @@ public:
 	/** In a jump from the floor at FloorZ: a ledge that is too high to climb from there is within reach. */
 	bool CanCatchInJump(double FloorZ) const;
 
-	/** Hangs or moves along the ledge: not on the way up to it or onto it. */
+	/** Hangs or moves along the ledge: not on the way to it or onto it. */
 	bool IsOnLedge() const { return Phase == EPhase::Hanging || Phase == EPhase::Shimmying; }
+
+	/** The way a body on the ledge faces. */
+	FRotator GetHangRotation() const { return Ledge.Inward.Rotation(); }
 
 protected:
 	/** Distance (cm) to the wall from which a ledge can be grabbed. */
@@ -64,6 +70,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> ClimbAnim;
+
+	/** From standing on top to hanging. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> DropAnim;
 
 	/** One step along the ledge to the left [0] and to the right [1] (ARLedgeHang::ShimmyStep), and the same with the key held (ShimmyReach). */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
@@ -104,6 +114,7 @@ private:
 	{
 		None,
 		Grabbing,
+		Dropping,
 		Hanging,
 		Shimmying,
 		Climbing
@@ -116,13 +127,14 @@ private:
 	void OnMoveBroken();
 
 	void Grab();
+	void Drop();
 	void Hang();
 	/** Moves Ledge one step (or reach) to Side, or around the corner there, and picks StepClip; false when there is no way on. */
 	bool TakeNextLedge(int32 Side, bool bReach);
 	/** The ledge Length to Side; for a reach also with a hold half way. */
 	bool FindHoldBeside(int32 Side, double Length, FARHangLedge& Out) const;
-	/** Lets the capsule overlap the pieces of wall it hangs on and climbs over at Ledge, until the ability ends. */
-	void IgnoreWalls();
+	/** Lets the capsule overlap the pieces of wall it hangs on and climbs over at Ledge, or Aside (cm) to the right of it, until the ability ends. */
+	void IgnoreWalls(double Aside = 0.0);
 	/** Keeps the legs out of the wall while Montage lifts the body. */
 	void BeginClimbIK(UAnimMontage* Montage);
 	void FinishClimb();
@@ -132,8 +144,8 @@ private:
 	bool HasReachedLedge() const;
 	/** The step under way to Side is near its end, where the clip slows down to a hang. */
 	bool CanChainStep(int32 Side) const;
-	/** Bends the root motion of Montage so that the feet are at Feet, facing the wall, at EndTime. */
-	void WarpFeetTo(const FVector& Feet, UAnimMontage* Montage, float StartTime, float EndTime);
+	/** Bends the root motion of Montage so that the feet are at Feet, facing Facing, at EndTime. Windows that follow each other need their own TargetName. */
+	void WarpFeetTo(FName TargetName, const FVector& Feet, const FVector& Facing, UAnimMontage* Montage, float StartTime, float EndTime);
 	void MoveWithoutClip(const FVector& Center);
 
 	ACharacter* GetCharacter() const;
@@ -145,6 +157,8 @@ private:
 	bool bStepTurnsCorner = false;
 	EPhase Phase = EPhase::None;
 	bool bClimbAfterStep = false;
+	/** On only while DropIn starts the ability. */
+	bool bDroppingIn = false;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> IgnoredWalls;
 
 	UPROPERTY(Transient)
