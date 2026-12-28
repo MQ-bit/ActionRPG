@@ -12,7 +12,7 @@ class UAnimMontage;
 class UAnimSequenceBase;
 
 /**
- * Jumps to a ledge too high to climb in one move and hangs from it with the toes on the wall, moving along it, until ClimbUp or LetGo. Active the whole
+ * Jumps to a ledge too high to climb in one move and hangs from it by the hands, moving along it, until ClimbUp or LetGo. Active the whole
  * time and holds State.Hanging and State.Parkouring, so everything a parkour move blocks stays blocked. Without the clips (git-ignored)
  * or an anim instance the capsule moves along the same way without an animation.
  */
@@ -123,7 +123,7 @@ private:
 	bool FindHoldBeside(int32 Side, double Length, FARHangLedge& Out) const;
 	/** Lets the capsule overlap the pieces of wall it hangs on and climbs over at Ledge, until the ability ends. */
 	void IgnoreWalls();
-	/** Keeps the legs out of the wall and the hands on the edge while Montage lifts the body. */
+	/** Keeps the legs out of the wall while Montage lifts the body. */
 	void BeginClimbIK(UAnimMontage* Montage);
 	void FinishClimb();
 

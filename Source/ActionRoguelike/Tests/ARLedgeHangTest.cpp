@@ -134,7 +134,7 @@ namespace
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangRuleTest, "ActionRoguelike.LedgeHang.Rules", AR_TEST_FLAGS)
 bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 {
-	TestFalse(TEXT("too low: the feet would be in the floor"), ARLedgeHang::CanGrab(ARLedgeHang::MinLedgeHeight - 1.0));
+	TestFalse(TEXT("too low: the grab would pull a jumping body down"), ARLedgeHang::CanGrab(ARLedgeHang::MinLedgeHeight - 1.0));
 	TestTrue(TEXT("lowest"), ARLedgeHang::CanGrab(ARLedgeHang::MinLedgeHeight));
 	TestTrue(TEXT("highest"), ARLedgeHang::CanGrab(ARLedgeHang::MaxLedgeHeight));
 	TestFalse(TEXT("too high"), ARLedgeHang::CanGrab(ARLedgeHang::MaxLedgeHeight + 1.0));
@@ -211,10 +211,11 @@ bool FARLedgeHangProbeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("clear again"), F.Finds());
 	Wall->Destroy();
 
-	for (const float Height : {200.f, 340.f})
+	// At 230 cm the legs would be in the floor.
+	for (const float Height : {200.f, 230.f, 240.f, 340.f})
 	{
 		AActor* Other = F.AddWall(Height);
-		TestFalse(FString::Printf(TEXT("%.0f cm wall"), Height), F.Finds());
+		TestEqual(FString::Printf(TEXT("%.0f cm wall"), Height), F.Finds(), Height == 240.f);
 		Other->Destroy();
 	}
 	return true;
@@ -403,7 +404,7 @@ bool FARLedgeHangShimmyBlockedTest::RunTest(const FString& Parameters)
 	F.FinishStep();
 	const auto Ignored = F.Actor->GetCapsuleComponent()->GetMoveIgnoreComponents();
 	TestTrue(TEXT("across a seam: may overlap both pieces"), Ignored.Contains(First->GetRootComponent()) && Ignored.Contains(Neighbours[0]->GetRootComponent()));
-	TestEqual(TEXT("goes on over the seams, to the end of the last piece"), StepsRight(), 4);
+	TestEqual(TEXT("goes on over the seams, to the end of the last piece"), StepsRight(), 3);
 	TestEqual(TEXT("the pieces do not push the body away"), F.Actor->GetActorLocation().X, HangX, 0.5);
 	F.Ability()->LetGo();
 	F.Tick(0.1f);
@@ -444,6 +445,9 @@ bool FARLedgeHangShimmyBlockedTest::RunTest(const FString& Parameters)
 	AAREnemyCharacter* Below = F.WorldWrapper.GetTestWorld()->SpawnActor<AAREnemyCharacter>(FVector(20.f, 100.f, 98.f), FRotator::ZeroRotator, Params);
 	TestEqual(TEXT("somebody stands in the way below"), StepsRight(), 0);
 	Below->Destroy();
+	AActor* Crate = F.AddBox(FVector(40.f, 100.f, 40.f), FVector(40.f, 50.f, 40.f));
+	TestEqual(TEXT("a crate where the legs would be, lower than the capsule"), StepsRight(), 0);
+	Crate->Destroy();
 	TestEqual(TEXT("goes on when they are gone"), StepsRight(), 2);
 	Neighbour->Destroy();
 	return true;

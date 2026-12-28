@@ -215,7 +215,7 @@ namespace
 		return true;
 	}
 
-	/** The ledge in front of the probe, whatever its height: a flat wall for the toes, an edge under both hands and room to stand on top. */
+	/** The ledge in front of the probe, whatever its height: a flat wall, an edge under both hands, room for the legs and to stand on top. */
 	bool MeasureHangLedge(const FProbeContext& Ctx, float ReachCm, FARHangLedge& Out)
 	{
 		FHitResult Wall;
@@ -233,7 +233,7 @@ namespace
 		};
 		FHitResult HandFace;
 		FHitResult ToeFace;
-		if (!TraceFace(HandFace, TopZ - 10.0) || !TraceFace(ToeFace, TopZ - ARLedgeHang::ToesBelowLedge)
+		if (!TraceFace(HandFace, TopZ - 10.0) || !TraceFace(ToeFace, TopZ - ARLedgeHang::BraceBelowLedge)
 			|| FMath::Abs(HandFace.Distance - ToeFace.Distance) > 10.f)
 		{
 			return false;
@@ -261,10 +261,16 @@ namespace
 			return false;
 		}
 
+		FVector HangCenter = Edge - Inward * (Ctx.Radius + 2.f);
+		HangCenter.Z = ARLedgeHang::HangFeet(Edge, Inward).Z + Ctx.HalfHeight;
+		if (!Ctx.PathClear(HangCenter, HangCenter - FVector(0.0, 0.0, ARLedgeHang::LegRoom)))
+		{
+			return false;
+		}
+
 		Out.Edge = Edge;
 		Out.Inward = Inward;
-		Out.HangCenter = Edge - Inward * (Ctx.Radius + 2.f);
-		Out.HangCenter.Z = ARLedgeHang::HangFeet(Edge, Inward).Z + Ctx.HalfHeight;
+		Out.HangCenter = HangCenter;
 		Out.StandCenter = FVector(Stand.X, Stand.Y, Ctx.CenterZOn(Support));
 		Out.Component = Wall.GetComponent();
 		return true;
