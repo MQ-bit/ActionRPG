@@ -4,18 +4,22 @@
 
 #include "CoreMinimal.h"
 
-/** Where a braced hang (hands on the ledge, toes on the wall) puts the body. Centimetres; heights are measured from the character's feet. */
+/** Where a hang by the hands, with the legs straight down, puts the body. Centimetres; heights are measured from the character's feet. */
 namespace ARLedgeHang
 {
-	/** The hang pose on the player's mesh: the ledge above the feet, and the wall in front of the body's axis (ADR-33). */
+	/** Where the clips are baked to have the body: the ledge above the bottom of the capsule, and the wall in front of its axis (ADR-33, ADR-39). */
 	constexpr double LedgeAboveFeet = 198.0;
 	constexpr double WallDistance = 33.0;
-	constexpr double ToesBelowLedge = 150.0;
+	/** The climb first puts the feet on the wall here. */
+	constexpr double BraceBelowLedge = 150.0;
+	/** The legs hang lower than the capsule: nothing may be this far under it. */
+	constexpr double ToesBelowLedge = 225.0;
+	constexpr double LegRoom = ToesBelowLedge - LedgeAboveFeet + 10.0;
 
 	/** How far behind the edge the climb clip ends; stretched further, the body goes through the edge. */
 	constexpr double StandInside = 34.0;
 
-	/** Lower than this the hanging feet would be in the floor. */
+	/** Lower than this the grab would pull a jumping body down. */
 	constexpr double MinLedgeHeight = LedgeAboveFeet + 10.0;
 	/** The grab clip jumps to GrabClipHeight; higher ledges stretch the jump. */
 	constexpr double GrabClipHeight = 283.0;
@@ -27,9 +31,9 @@ namespace ARLedgeHang
 	}
 
 	/** One move sideways along the ledge, as long as its clips: the step of a tap, and the reach of a held key. */
-	constexpr double ShimmyStep = 52.0;
-	constexpr double ShimmyReach = 104.0;
-	/** The ledge has to reach this far to both sides of the body: the hands are at 18 cm. */
+	constexpr double ShimmyStep = 62.0;
+	constexpr double ShimmyReach = 124.0;
+	/** The ledge has to reach this far to both sides of the body: the hands are at about 20 cm. */
 	constexpr double HandReach = 25.0;
 	/** How much the edge may rise or fall over one step, and between the hands. */
 	constexpr double MaxLedgeStep = 5.0;
@@ -37,19 +41,19 @@ namespace ARLedgeHang
 	constexpr double MinWallAlignment = 0.966;
 
 	/** How far past a corner its clip ends: around the end of the wall, and on a wall across the way. */
-	constexpr double PastOutsideCorner = 38.0;
-	constexpr double PastInsideCorner = 70.0;
-	/** The distance to the corner from which the clip cuts the feet through the wall the least (ADR-36). */
-	constexpr double ToOutsideCorner = 32.0;
-	constexpr double ToInsideCorner = 68.0;
-	/** The steps before a corner adjust to end at that distance; longer than this the hands slide more than 8 cm. */
-	constexpr double LongestStep = 54.0;
-	/** Shorter than this a step looks like sliding on the spot; the corner clip covers the difference. */
-	constexpr double ShortestStep = 15.0;
+	constexpr double PastOutsideCorner = 48.0;
+	constexpr double PastInsideCorner = 68.0;
+	/** The nearest to a corner that its clip starts; up to ShortestStep farther the arms stay out of the wall (ADR-39). */
+	constexpr double ToOutsideCorner = 34.0;
+	constexpr double ToInsideCorner = 66.0;
+	/** The steps before a corner adjust to end at that distance, between these lengths. */
+	constexpr double LongestStep = 64.0;
+	/** The shorter a step, the more the hands slide: up to 18 cm at 31 cm. The corner clip covers anything less than this. */
+	constexpr double ShortestStep = 24.0;
 
 	/** The same limits for a reach. */
-	constexpr double ShortestReach = 90.0;
-	constexpr double LongestReach = ShimmyReach + ShortestStep;
+	constexpr double ShortestReach = 107.0;
+	constexpr double LongestReach = 139.0;
 
 	/** Length of the next move towards a corner that is Excess farther away than its clip wants; 0 to turn now. */
 	inline double StepToCorner(double Excess, bool bReach)
@@ -64,7 +68,7 @@ namespace ARLedgeHang
 		}
 		const double Reach = Excess / FMath::Max(1.0, FMath::RoundToDouble(Excess / ShimmyReach));
 		// No whole number of reaches fits: a short step first, so that the rest does.
-		return Reach >= ShortestReach && Reach <= LongestReach ? Reach : FMath::Min(Excess - ShimmyReach, LongestStep);
+		return Reach >= ShortestReach && Reach <= LongestReach ? Reach : FMath::Clamp(Excess - ShimmyReach, ShortestStep, LongestStep);
 	}
 
 	/** A jump catches a ledge LedgeHeight above its feet by itself, once it is high enough for the clip or rises no more, unless the body moves or is pushed away from the wall. */

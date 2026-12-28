@@ -38,10 +38,6 @@ namespace
 	constexpr float CornerChainSeconds = 0.03f;
 	/** Farther than this (cm) from where a step should end, something held the body up. */
 	constexpr double StepMissedCm = 20.0;
-	const FName HandBone[2] = {TEXT("hand_l"), TEXT("hand_r")};
-	/** When each hand leaves the edge in the climb clip (s), and how long the hand takes to let go of its spot. */
-	constexpr float HandLeavesEdge[2] = {0.35f, 0.25f};
-	constexpr float HandRampSeconds = 0.1f;
 	/** The climb's push out of the wall turns from back to up as the hips pass the edge; at the rig's own speed (cm/s) that shows as a jump. */
 	constexpr float ClimbPushSpeed = 100.f;
 	/** Ground speed (cm/s) from which the body counts as moving. */
@@ -167,7 +163,7 @@ void UARGA_LedgeHang::Grab()
 	Movement->SetMovementMode(MOVE_Flying);
 	Movement->StopMovementImmediately();
 
-	if (UAnimMontage* Montage = PlayClip(GrabAnim, StartTime, BlendSeconds, -1.f, bInAir ? GrabRateInAir : 1.f))
+	if (UAnimMontage* Montage = PlayClip(GrabAnim, StartTime, BlendSeconds, BlendSeconds, bInAir ? GrabRateInAir : 1.f))
 	{
 		// Not before the feet leave the floor: they would slide.
 		WarpFeetTo(ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Montage, FMath::Max(StartTime, GrabTakeoffTime), GrabContactTime);
@@ -312,8 +308,7 @@ void UARGA_LedgeHang::ClimbUp()
 
 void UARGA_LedgeHang::BeginClimbIK(UAnimMontage* Montage)
 {
-	const ACharacter* Character = GetCharacter();
-	UARParkourIKComponent* IK = Character->FindComponentByClass<UARParkourIKComponent>();
+	UARParkourIKComponent* IK = GetCharacter()->FindComponentByClass<UARParkourIKComponent>();
 	if (!IK)
 	{
 		return;
@@ -321,12 +316,7 @@ void UARGA_LedgeHang::BeginClimbIK(UAnimMontage* Montage)
 	IK->SetLedge(Ledge.Component.Get(), Ledge.Inward);
 	IK->SetPullFeetToWall(false);
 	IK->SetMaxPushSpeed(ClimbPushSpeed);
-	// Keeping the legs out pushes the whole body back, and the hands with it.
-	for (int32 Side = 0; Side < 2; ++Side)
-	{
-		IK->SetHand(Side, Character->GetMesh()->GetSocketLocation(HandBone[Side]), -HandRampSeconds, HandLeavesEdge[Side]);
-	}
-	IK->Begin(Montage, HandRampSeconds, true);
+	IK->Begin(Montage, 0.f, true);
 }
 
 void UARGA_LedgeHang::FinishClimb()
