@@ -20,6 +20,7 @@ CLIPS = {
     "CornerOutRight": "Traversal_Ledge_Climb_OutwardCorner_Right",
     "CornerInLeft": "Traversal_Ledge_Climb_InwardCorner_Left",
     "CornerInRight": "Traversal_Ledge_Climb_InwardCorner_Right",
+    "Drop": "Traversal_Ledge_Climb_Standing_To_HangingIdle_Quick",
     "ToBraced": "Traversal_Ledge_Climb_HangingIdle_To_4Limbs_Hold_Idle",
     "BracedIdle": "Traversal_Wall_Climb_4Limbs_Hold_Idle",
     "BracedClimb": "Traversal_Climb_End_toCliffTop",
@@ -37,6 +38,7 @@ EXPECTED = {
     "Idle": (None, (0, 0, 0)),
     "Grab": (None, (0, None, 85)),
     "Climb": (1.6, None),
+    "Drop": (1.0, None),
     "ShimmyLeft": (1.0, (62, 0, 0)),
     "ShimmyRight": (1.0, (62, 0, 0)),
     "ReachLeft": (1.4, (124, 0, 0)),
@@ -147,11 +149,12 @@ def read_frames(name):
     return frames
 
 
-def grip(path):
-    """Between the middle fingers, from the root, in the first frame."""
-    pose = pose_at(unreal.load_asset(path), 0.0)
+def grip(path, time=0.0):
+    """Between the middle fingers, from the root and as it is turned."""
+    pose = pose_at(unreal.load_asset(path), time)
+    root = E.get_bone_pose(pose, "root", WORLD)
     at = lambda bone: E.get_bone_pose(pose, bone, WORLD).translation
-    return (at("middle_03_l") + at("middle_03_r")) * 0.5 - at("root")
+    return root.rotation.unrotate_vector((at("middle_03_l") + at("middle_03_r")) * 0.5 - root.translation)
 
 
 def smooth(w):
@@ -270,9 +273,9 @@ def bake():
     offset = unreal.Vector(0, offset.y + FINGERS_OFF_WALL, offset.z)
     log("root moved by (%.1f %.1f %.1f)" % (offset.x, offset.y, offset.z))
 
-    def hanging(name, weight=always, still_from=None):
+    def hanging(name, weight=always, still_from=None, hands_off=unreal.Vector(0, 0, 0)):
         frames = read_frames(name)
-        move_root(frames, offset, weight)
+        move_root(frames, offset + hands_off, weight)
         if still_from is not None:
             hold_root(frames[still_from:], frames[-1]["root"])
         lean_back(frames, braced, weight)
@@ -280,6 +283,10 @@ def bake():
 
     # In the air the body is as in the pack; it is in place when the hands are on the edge (0.7 s).
     write("Grab", "Grab", hanging("Grab", lambda time: smooth((time - 0.45) / 0.25), 21))
+    # Until the hands take the edge the feet are on the top. The clip ends with the idle's body but its hands farther in: they decide.
+    hands_off = grip(retargeted("Drop"), 10.0) - grip(retargeted("Idle"))
+    log("the hands end (%.1f %.1f %.1f) off the idle's" % (hands_off.x, hands_off.y, hands_off.z))
+    write("Drop", "Drop", hanging("Drop", lambda time: smooth((time - 0.3) / 0.35), None, unreal.Vector(0, hands_off.y, hands_off.z)))
     for name in ("Idle", "CornerOutLeft", "CornerOutRight", "CornerInLeft", "CornerInRight"):
         write(name, name, hanging(name))
     for side in ("Left", "Right"):
