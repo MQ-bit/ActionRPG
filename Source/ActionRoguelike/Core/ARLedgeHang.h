@@ -17,7 +17,8 @@ namespace ARLedgeHang
 
 	/** Lower than this the hanging feet would be in the floor. */
 	constexpr double MinLedgeHeight = LedgeAboveFeet + 10.0;
-	/** The grab clip jumps to 283 cm; higher ledges stretch the jump. */
+	/** The grab clip jumps to GrabClipHeight; higher ledges stretch the jump. */
+	constexpr double GrabClipHeight = 283.0;
 	constexpr double MaxLedgeHeight = 320.0;
 
 	inline bool CanGrab(double LedgeHeight)
@@ -25,8 +26,9 @@ namespace ARLedgeHang
 		return LedgeHeight >= MinLedgeHeight && LedgeHeight <= MaxLedgeHeight;
 	}
 
-	/** One move sideways along the ledge: the length of the shimmy clips. */
+	/** One move sideways along the ledge, as long as its clips: the step of a tap, and the reach of a held key. */
 	constexpr double ShimmyStep = 52.0;
+	constexpr double ShimmyReach = 104.0;
 	/** The ledge has to reach this far to both sides of the body: the hands are at 18 cm. */
 	constexpr double HandReach = 25.0;
 	/** How much the edge may rise or fall over one step, and between the hands. */
@@ -45,10 +47,30 @@ namespace ARLedgeHang
 	/** Shorter than this a step looks like sliding on the spot; the corner clip covers the difference. */
 	constexpr double ShortestStep = 15.0;
 
-	/** Length of the next step towards a corner that is Excess farther away than its clip wants; 0 to turn now. */
-	inline double StepToCorner(double Excess)
+	/** The same limits for a reach. */
+	constexpr double ShortestReach = 90.0;
+	constexpr double LongestReach = ShimmyReach + ShortestStep;
+
+	/** Length of the next move towards a corner that is Excess farther away than its clip wants; 0 to turn now. */
+	inline double StepToCorner(double Excess, bool bReach)
 	{
-		return Excess < ShortestStep ? 0.0 : Excess / FMath::CeilToDouble(Excess / LongestStep);
+		if (Excess < ShortestStep)
+		{
+			return 0.0;
+		}
+		if (!bReach || Excess < ShortestReach)
+		{
+			return Excess / FMath::CeilToDouble(Excess / LongestStep);
+		}
+		const double Reach = Excess / FMath::Max(1.0, FMath::RoundToDouble(Excess / ShimmyReach));
+		// No whole number of reaches fits: a short step first, so that the rest does.
+		return Reach >= ShortestReach && Reach <= LongestReach ? Reach : FMath::Min(Excess - ShimmyReach, LongestStep);
+	}
+
+	/** A jump catches a ledge LedgeHeight above its feet by itself, once it is high enough for the clip or rises no more, unless the body moves or is pushed away from the wall. */
+	inline bool CatchesInJump(double LedgeHeight, const FVector& Velocity, const FVector& Push, const FVector& Inward)
+	{
+		return (LedgeHeight <= GrabClipHeight || Velocity.Z <= 0.0) && FVector::DotProduct(Velocity, Inward) >= -1.0 && FVector::DotProduct(Push, Inward) >= -1.0;
 	}
 
 	/** To the right of a body that faces Inward. */

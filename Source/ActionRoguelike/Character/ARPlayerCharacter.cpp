@@ -182,6 +182,7 @@ void AARPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, u
 	{
 		EndSlideStance();
 	}
+	bInJump = false;
 	if (GetCharacterMovement()->MovementMode == MOVE_Falling)
 	{
 		FallStartZ = GetActorLocation().Z;
@@ -349,6 +350,7 @@ void AARPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateFacing();
 	UpdatePistolStance();
 	UpdateAimCamera(DeltaSeconds);
+	CatchLedgeInJump();
 	UpdateHangCamera(DeltaSeconds);
 	UpdateCameraHiddenBodies();
 }
@@ -1155,9 +1157,30 @@ bool AARPlayerCharacter::TryParkour()
 		{
 			return true;
 		}
-		return !UsesAimView() && AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_LedgeHang.GetTag()));
+		return TryLedgeHang();
 	}
 	return AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Parkour.GetTag()));
+}
+
+bool AARPlayerCharacter::TryLedgeHang()
+{
+	return !UsesAimView() && AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_LedgeHang.GetTag()));
+}
+
+void AARPlayerCharacter::OnJumped_Implementation()
+{
+	Super::OnJumped_Implementation();
+	bInJump = true;
+	JumpFloorZ = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+}
+
+void AARPlayerCharacter::CatchLedgeInJump()
+{
+	const UARGA_LedgeHang* LedgeHang = bInJump && UsesGaspLocomotion() ? FindAbility<UARGA_LedgeHang>() : nullptr;
+	if (LedgeHang && LedgeHang->CanCatchInJump(JumpFloorZ) && TryLedgeHang())
+	{
+		LockOn->Release();
+	}
 }
 
 bool AARPlayerCharacter::ShouldBufferParkour() const

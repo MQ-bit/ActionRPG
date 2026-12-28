@@ -128,6 +128,7 @@ protected:
 	virtual void OnDeath() override;
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 	virtual void Landed(const FHitResult& Hit) override;
+	virtual void OnJumped_Implementation() override;
 	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 
@@ -225,6 +226,9 @@ protected:
 
 	/** Tries a parkour move: with GASP locomotion the traversal component, then a hang from a ledge too high for it; the parkour ability otherwise. */
 	bool TryParkour();
+	bool TryLedgeHang();
+	/** One press is enough for a high ledge: the jump it starts catches the ledge when it comes within reach. */
+	void CatchLedgeInJump();
 
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	double LastMoveInputTime = -1000.0;
@@ -258,6 +262,10 @@ protected:
 	void StartParkourBuffer();
 	void ParkourBufferTick();
 	void ClearParkourBuffer();
+
+	/** From the take-off of a jump until it lands or anything else takes over. */
+	bool bInJump = false;
+	double JumpFloorZ = 0.0;
 
 	FTimerHandle ParkourBufferTimer;
 	double ParkourBufferEnd = 0.0;

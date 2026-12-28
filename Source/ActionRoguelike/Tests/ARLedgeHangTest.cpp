@@ -149,20 +149,34 @@ bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("into the wall"), ARLedgeHang::ShimmySide(FVector::ForwardVector.RotateAngleAxis(40.0, FVector::UpVector), Inward), 0);
 	TestEqual(TEXT("no push"), ARLedgeHang::ShimmySide(FVector::ZeroVector, Inward), 0);
 
-	TestEqual(TEXT("at the corner or closer: turns"), ARLedgeHang::StepToCorner(-20.0), 0.0);
-	TestEqual(TEXT("a little too far: turns"), ARLedgeHang::StepToCorner(ARLedgeHang::ShortestStep - 1.0), 0.0);
-	for (double Excess = ARLedgeHang::ShortestStep; Excess < 200.0; Excess += 7.0)
+	for (const bool bReach : {false, true})
 	{
-		double Left = Excess;
-		int32 Steps = 0;
-		for (; Left >= ARLedgeHang::ShortestStep && Steps < 10; ++Steps)
+		TestEqual(TEXT("at the corner or closer: turns"), ARLedgeHang::StepToCorner(-20.0, bReach), 0.0);
+		TestEqual(TEXT("a little too far: turns"), ARLedgeHang::StepToCorner(ARLedgeHang::ShortestStep - 1.0, bReach), 0.0);
+		for (double Excess = ARLedgeHang::ShortestStep; Excess < 200.0; Excess += 1.0)
 		{
-			const double Step = ARLedgeHang::StepToCorner(Left);
-			TestTrue(FString::Printf(TEXT("step of %.1f cm with %.1f cm to go"), Step, Left), Step >= ARLedgeHang::ShortestStep && Step <= ARLedgeHang::LongestStep + 0.01);
-			Left -= Step;
+			double Left = Excess;
+			int32 Steps = 0;
+			for (; Left >= ARLedgeHang::ShortestStep && Steps < 10; ++Steps)
+			{
+				const double Step = ARLedgeHang::StepToCorner(Left, bReach);
+				const bool bStepFits = Step >= ARLedgeHang::ShortestStep - 0.01 && Step <= ARLedgeHang::LongestStep + 0.01;
+				const bool bReachFits = bReach && Step >= ARLedgeHang::ShortestReach && Step <= ARLedgeHang::LongestReach;
+				TestTrue(FString::Printf(TEXT("reach %d: %.1f cm with %.1f cm to go"), bReach, Step, Left), bStepFits || bReachFits);
+				Left -= Step;
+			}
+			TestTrue(FString::Printf(TEXT("reach %d, %.0f cm: ends where the corner clip starts, in %d steps"), bReach, Excess, Steps), FMath::IsNearlyZero(Left, 0.01) && Steps <= 4);
 		}
-		TestTrue(FString::Printf(TEXT("%.0f cm: ends where the corner clip starts, in %d steps"), Excess, Steps), FMath::IsNearlyZero(Left, 0.01) && Steps <= 4);
 	}
+
+	const FVector Up(0.0, 0.0, 400.0);
+	const auto Catches = [&Inward](double LedgeHeight, const FVector& Velocity, const FVector& Push) { return ARLedgeHang::CatchesInJump(LedgeHeight, Velocity, Push, Inward); };
+	TestTrue(TEXT("jumps at the wall"), Catches(250.0, Up + Inward * 500.0, Inward));
+	TestTrue(TEXT("jumps on the spot in front of it"), Catches(250.0, Up, FVector::ZeroVector));
+	TestFalse(TEXT("moves away from it"), Catches(250.0, Up - Inward * 100.0, FVector::ZeroVector));
+	TestFalse(TEXT("the key points away from it"), Catches(250.0, Up + Inward * 500.0, Inward * -1000.0));
+	TestFalse(TEXT("a high ledge: not while the jump still rises"), Catches(310.0, Up, Inward));
+	TestTrue(TEXT("but at its top"), Catches(310.0, FVector::ZeroVector, Inward));
 	return true;
 }
 
@@ -276,6 +290,25 @@ bool FARLedgeHangLeaveTest::RunTest(const FString& Parameters)
 		TestEqual(Case + TEXT("back on the floor"), F.FeetZ(), 0.0, 4.0);
 		TestTrue(Case + TEXT("in front of the wall"), F.Actor->GetActorLocation().X < FARLedgeHangFixture::WallX);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangCatchTest, "ActionRoguelike.LedgeHang.CatchInJump", AR_TEST_FLAGS)
+bool FARLedgeHangCatchTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this)) { return false; }
+	F.AddWall(300.f);
+	F.Actor->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	const auto Catches = [&F](double FeetZ, double DistanceToWall, double FloorZ)
+	{
+		F.Actor->SetActorLocation(FVector(FARLedgeHangFixture::WallX - DistanceToWall, 0.0, FeetZ + 98.0));
+		F.Actor->GetCharacterMovement()->Velocity = FVector(500.0, 0.0, 100.0);
+		return F.Ability()->CanCatchInJump(FloorZ);
+	};
+	TestTrue(TEXT("a 300 cm wall within reach"), Catches(50.0, 100.0, 0.0));
+	TestFalse(TEXT("too far away"), Catches(50.0, 200.0, 0.0));
+	TestFalse(TEXT("jumped from a floor from which it can be climbed"), Catches(80.0, 100.0, 40.0));
 	return true;
 }
 

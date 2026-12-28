@@ -11,6 +11,7 @@
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/ARLedgeHang.h"
+#include "Core/ARParkour.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -67,17 +68,17 @@ UARGA_LedgeHang::UARGA_LedgeHang()
 	static UAnimSequenceBase* const Grab = LoadClip(TEXT("Grab"));
 	static UAnimSequenceBase* const Hang = LoadClip(TEXT("Idle"));
 	static UAnimSequenceBase* const Climb = LoadClip(TEXT("Climb"));
-	static UAnimSequenceBase* const ShimmyLeft = LoadClip(TEXT("ShimmyLeft"));
-	static UAnimSequenceBase* const ShimmyRight = LoadClip(TEXT("ShimmyRight"));
+	static UAnimSequenceBase* const Shimmy[2] = {LoadClip(TEXT("ShimmyLeft")), LoadClip(TEXT("ShimmyRight"))};
+	static UAnimSequenceBase* const ShimmyReach[2] = {LoadClip(TEXT("ReachLeft")), LoadClip(TEXT("ReachRight"))};
 	static UAnimSequenceBase* const OutsideCorner[2] = {LoadClip(TEXT("CornerOutLeft")), LoadClip(TEXT("CornerOutRight"))};
 	static UAnimSequenceBase* const InsideCorner[2] = {LoadClip(TEXT("CornerInLeft")), LoadClip(TEXT("CornerInRight"))};
 	GrabAnim = Grab;
 	HangAnim = Hang;
 	ClimbAnim = Climb;
-	ShimmyLeftAnim = ShimmyLeft;
-	ShimmyRightAnim = ShimmyRight;
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
+		ShimmyAnim[Side] = Shimmy[Side];
+		ReachAnim[Side] = ShimmyReach[Side];
 		OutsideCornerAnim[Side] = OutsideCorner[Side];
 		InsideCornerAnim[Side] = InsideCorner[Side];
 	}
@@ -95,6 +96,19 @@ bool UARGA_LedgeHang::CanActivateAbility(const FGameplayAbilitySpecHandle Handle
 	FARHangLedge Found;
 	return Character && Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags)
 		&& ARParkourProbe::FindHangLedge(*Character, Reach, Found);
+}
+
+bool UARGA_LedgeHang::CanCatchInJump(double FloorZ) const
+{
+	const ACharacter* Character = GetCharacter();
+	FARHangLedge Found;
+	if (!Character || !ARParkourProbe::FindHangLedge(*Character, Reach, Found) || Found.Edge.Z - FloorZ <= ARParkour::MantleMaxHeight)
+	{
+		return false;
+	}
+	const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	const double FeetZ = Character->GetActorLocation().Z - Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	return ARLedgeHang::CatchesInJump(Found.Edge.Z - FeetZ, Movement->Velocity, Movement->GetCurrentAcceleration(), Found.Inward);
 }
 
 void UARGA_LedgeHang::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -145,14 +159,15 @@ void UARGA_LedgeHang::Grab()
 {
 	ACharacter* Character = GetCharacter();
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
-	const float StartTime = Movement->IsFalling() ? GrabStartInAir : Movement->Velocity.Size2D() > MovingSpeed ? GrabTakeoffTime : 0.f;
+	const bool bInAir = Movement->IsFalling();
+	const float StartTime = bInAir ? GrabStartInAir : Movement->Velocity.Size2D() > MovingSpeed ? GrabTakeoffTime : 0.f;
 
 	Phase = EPhase::Grabbing;
 	IgnoreWalls();
 	Movement->SetMovementMode(MOVE_Flying);
 	Movement->StopMovementImmediately();
 
-	if (UAnimMontage* Montage = PlayClip(GrabAnim, StartTime))
+	if (UAnimMontage* Montage = PlayClip(GrabAnim, StartTime, BlendSeconds, -1.f, bInAir ? GrabRateInAir : 1.f))
 	{
 		// Not before the feet leave the floor: they would slide.
 		WarpFeetTo(ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Montage, FMath::Max(StartTime, GrabTakeoffTime), GrabContactTime);
@@ -198,7 +213,7 @@ void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 {
 	const int32 Side = ARLedgeHang::ShimmySide(Direction, Ledge.Inward);
 	const bool bChained = CanChainStep(Side);
-	if ((Phase != EPhase::Hanging && !bChained) || bClimbAfterStep || Side == 0 || !TakeNextLedge(Side))
+	if ((Phase != EPhase::Hanging && !bChained) || bClimbAfterStep || Side == 0 || !TakeNextLedge(Side, bChained))
 	{
 		return;
 	}
@@ -213,29 +228,43 @@ void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 	MoveWithoutClip(Ledge.HangCenter);
 }
 
-bool UARGA_LedgeHang::TakeNextLedge(int32 Side)
+bool UARGA_LedgeHang::FindHoldBeside(int32 Side, double Length, FARHangLedge& Out) const
 {
 	const ACharacter* Character = GetCharacter();
+	if (Length < ARLedgeHang::ShortestReach)
+	{
+		return ARParkourProbe::FindHangLedgeBeside(*Character, Ledge, Side, Length, Out);
+	}
+	FARHangLedge HalfWay;
+	return ARParkourProbe::FindHangLedgeBeside(*Character, Ledge, Side, Length * 0.5, HalfWay)
+		&& ARParkourProbe::FindHangLedgeBeside(*Character, HalfWay, Side, Length * 0.5, Out);
+}
+
+bool UARGA_LedgeHang::TakeNextLedge(int32 Side, bool bReach)
+{
 	const FVector Along = ARLedgeHang::Rightward(Ledge.Inward) * Side;
 	FARHangLedge Next;
-	double Step = ARLedgeHang::ShimmyStep;
+	double Step = bReach ? ARLedgeHang::ShimmyReach : ARLedgeHang::ShimmyStep;
 	double ToCorner = 0.0;
 	bool bOutside = false;
-	if (ARParkourProbe::FindHangLedgeAround(*Character, Ledge, Side, Next))
+	if (ARParkourProbe::FindHangLedgeAround(*GetCharacter(), Ledge, Side, Next))
 	{
 		bOutside = FVector::DotProduct(Next.Inward, Along) < 0.0;
 		ToCorner = FVector::DotProduct(Next.Edge - Ledge.Edge, Along);
-		Step = ARLedgeHang::StepToCorner(ToCorner - (bOutside ? ARLedgeHang::ToOutsideCorner : ARLedgeHang::ToInsideCorner));
+		Step = ARLedgeHang::StepToCorner(ToCorner - (bOutside ? ARLedgeHang::ToOutsideCorner : ARLedgeHang::ToInsideCorner), bReach);
 	}
 	const bool bTurn = Step == 0.0;
-	if (!bTurn && !ARParkourProbe::FindHangLedgeBeside(*Character, Ledge, Side, Step, Next)
-		&& !ARParkourProbe::FindHangLedgeBeside(*Character, Ledge, Side, ARLedgeHang::ShimmyStep, Next))
+	if (!bTurn && !FindHoldBeside(Side, Step, Next))
 	{
-		return false;
+		Step = ARLedgeHang::ShimmyStep;
+		if (!FindHoldBeside(Side, Step, Next))
+		{
+			return false;
+		}
 	}
 	StepStart = Ledge;
 	bStepTurnsCorner = bTurn;
-	StepClip = Side > 0 ? ShimmyRightAnim : ShimmyLeftAnim;
+	StepClip = (Step >= ARLedgeHang::ShortestReach ? ReachAnim : ShimmyAnim)[Side > 0];
 	if (bTurn)
 	{
 		StepClip = (bOutside ? OutsideCornerAnim : InsideCornerAnim)[Side > 0];
@@ -355,7 +384,7 @@ void UARGA_LedgeHang::OnMoveBroken()
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 
-UAnimMontage* UARGA_LedgeHang::PlayClip(UAnimSequenceBase* Clip, float StartTime, float BlendIn, float BlendOutTrigger)
+UAnimMontage* UARGA_LedgeHang::PlayClip(UAnimSequenceBase* Clip, float StartTime, float BlendIn, float BlendOutTrigger, float Rate)
 {
 	UAnimInstance* Anim = CurrentActorInfo->GetAnimInstance();
 	UAnimMontage* Montage = Clip && Anim
@@ -369,7 +398,7 @@ UAnimMontage* UARGA_LedgeHang::PlayClip(UAnimSequenceBase* Clip, float StartTime
 		// Ended first: it would take the next clip for an interruption.
 		ClipTask->EndTask();
 	}
-	ClipTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage, 1.f, NAME_None, true, 1.f, StartTime);
+	ClipTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage, Rate, NAME_None, true, 1.f, StartTime);
 	ClipTask->ReadyForActivation();
 	if (!Anim->Montage_IsPlaying(Montage))
 	{

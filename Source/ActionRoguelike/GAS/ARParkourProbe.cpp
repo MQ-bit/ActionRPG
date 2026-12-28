@@ -23,8 +23,8 @@ namespace
 	constexpr float MaxThicknessProbe = 400.f;
 	/** How far behind the plane of the wall the next hold may be (cm): the wall may curve a little. */
 	constexpr float NextWallSearchCm = 20.f;
-	/** From this many steps before a corner on, the steps adjust to it. */
-	constexpr int32 CornerLookAheadSteps = 3;
+	/** From this many steps before a corner on, the steps adjust to it: far enough to share the way out between two reaches. */
+	constexpr int32 CornerLookAheadSteps = 5;
 
 	struct FProbeContext
 	{
