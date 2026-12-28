@@ -55,8 +55,13 @@ public:
 	/** Jump was pressed during a parkour move and waits for its end. */
 	bool IsParkourJumpBuffered() const { return bJumpPressedDuringParkour; }
 
-	/** Walk (WalkSpeed) while true, jog (JogSpeed) otherwise. Held with WalkAction. */
+	/** Walk (WalkSpeed) while true, jog (JogSpeed) otherwise. */
 	void SetWalking(bool bWalk);
+
+	/** Switches between walk and jog; a sprint press also ends the walk. Bound to WalkAction; also an exec command for tests. */
+	UFUNCTION(Exec)
+	void ARToggleWalk();
+
 	bool IsWalking() const { return bWalking; }
 
 	/** Sprint (SprintSpeed) while held and allowed; a press while crouched stands up. Held with SprintAction; also an exec command for tests. */
@@ -116,6 +121,12 @@ public:
 	/** Tells hostile listeners (enemy hearing) about a noise of RadiusCm at the feet. 0 or less does nothing. `ar.Noise.Debug 1` draws it. */
 	void ReportNoise(float RadiusCm);
 
+	/**
+	 * Call when a vault over Wall starts: the camera passes through the wall until it no longer stands between the camera and the body, and
+	 * rises if the wall is VaultCameraRaiseWallCm or more above the landing floor (parkour ADR-41).
+	 */
+	void BeginVaultCamera(UPrimitiveComponent& Wall, const FVector& Ledge, double LandingFloorZ);
+
 	/** Noise at the end of a finished vault or mantle (called by UARGA_Parkour). */
 	void ReportParkourNoise(bool bMantle);
 
@@ -167,10 +178,17 @@ protected:
 	bool bSelfHiddenForCamera = false;
 	TArray<TWeakObjectPtr<ACharacter>> CameraHiddenBodies;
 	void UpdateCrouchCamera();
+	void UpdateBoomHeight();
 	float CrouchCameraOffsetZ = 0.f;
 	float CrouchCameraSpeed = 0.f;
 	float CameraBoomBaseZ = 0.f;
 	FTimerHandle CrouchCameraTimer;
+
+	void UpdateVaultCamera(float DeltaSeconds);
+	TWeakObjectPtr<UPrimitiveComponent> VaultedWall;
+	FVector VaultedLedge = FVector::ZeroVector;
+	bool bRaiseVaultCamera = false;
+	float VaultCameraRaise = 0.f;
 
 	/** Moves the camera between the follow view and the over-the-shoulder aim view. */
 	void UpdateAimCamera(float DeltaSeconds);
@@ -386,7 +404,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> FireAction;
 
-	/** Held to walk instead of jog. */
+	/** Switches between walk and jog. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> WalkAction;
 
@@ -544,6 +562,18 @@ protected:
 	/** Fastest turn (deg/s) of the view with a hanging body: climbing down, the body turns around in half a second. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "1"))
 	float HangViewTurnSpeed = 240.f;
+
+	/** From this height (cm) above the landing floor on, a vaulted wall hides most of the body from a camera behind it. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Vault", meta = (ClampMin = "0"))
+	float VaultCameraRaiseWallCm = 100.f;
+
+	/** How far (cm) the camera rises to look over such a wall. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Vault", meta = (ClampMin = "0"))
+	float VaultCameraRaiseCm = 80.f;
+
+	/** How fast the camera rises and comes back down; 0 switches at once. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Vault", meta = (ClampMin = "0"))
+	float VaultCameraInterpSpeed = 5.f;
 
 	/** Time (s) the camera takes to follow the capsule's height change when crouching or standing up. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0"))

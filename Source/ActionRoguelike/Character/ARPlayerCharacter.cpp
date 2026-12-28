@@ -95,9 +95,16 @@ void AARPlayerCharacter::SetWalking(bool bWalk)
 	UpdateGroundSpeed();
 }
 
+void AARPlayerCharacter::ARToggleWalk()
+{
+	SetWalking(!bWalking);
+}
+
 void AARPlayerCharacter::ARSprint(bool bSprint)
 {
 	bSprintHeld = bSprint;
+	// A walk left on is easy to forget.
+	bWalking &= !bSprint;
 	if (bSprint && bIsCrouched && !IsSliding())
 	{
 		UnCrouch();
@@ -334,9 +341,7 @@ void AARPlayerCharacter::OffsetCameraForCrouch(float CapsuleDeltaZ)
 	}
 	CrouchCameraOffsetZ -= CapsuleDeltaZ;
 	CrouchCameraSpeed = FMath::Abs(CrouchCameraOffsetZ) / CrouchCameraBlendSeconds;
-	FVector Location = CameraBoom->GetRelativeLocation();
-	Location.Z = CameraBoomBaseZ + CrouchCameraOffsetZ;
-	CameraBoom->SetRelativeLocation(Location);
+	UpdateBoomHeight();
 	if (!GetWorldTimerManager().TimerExists(CrouchCameraTimer))
 	{
 		CrouchCameraTimer = GetWorldTimerManager().SetTimerForNextTick(this, &AARPlayerCharacter::UpdateCrouchCamera);
@@ -352,6 +357,7 @@ void AARPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateAimCamera(DeltaSeconds);
 	CatchLedgeInJump();
 	UpdateHangCamera(DeltaSeconds);
+	UpdateVaultCamera(DeltaSeconds);
 	UpdateCameraHiddenBodies();
 }
 
@@ -420,6 +426,49 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 	LastBodyYaw = BodyYaw;
 }
 
+void AARPlayerCharacter::BeginVaultCamera(UPrimitiveComponent& Wall, const FVector& Ledge, double LandingFloorZ)
+{
+	VaultedWall = &Wall;
+	VaultedLedge = Ledge;
+	bRaiseVaultCamera = Ledge.Z - LandingFloorZ >= VaultCameraRaiseWallCm;
+}
+
+void AARPlayerCharacter::UpdateVaultCamera(float DeltaSeconds)
+{
+	// Not IsValid: a wall destroyed meanwhile still has to give the collision test back.
+	if (!VaultedWall.IsExplicitlyNull())
+	{
+		UPrimitiveComponent* Wall = VaultedWall.Get();
+		const FRotator View = CameraBoom->GetTargetRotation();
+		const FVector Arm = View.RotateVector(CameraBoom->SocketOffset) - View.Vector() * CameraBoom->TargetArmLength;
+		const FVector Pivot = CameraBoom->GetComponentLocation() + CameraBoom->TargetOffset;
+		const FVector LowPivot = Pivot - FVector(0.f, 0.f, VaultCameraRaise);
+		const FCollisionShape Probe = FCollisionShape::MakeSphere(CameraBoom->ProbeSize);
+
+		// Measured without the raise: the raised camera sees over the wall, and lowering it then would drop it behind the wall again.
+		FHitResult Hit;
+		const bool bNear = FVector::DistSquared2D(GetActorLocation(), VaultedLedge) < FMath::Square(CameraBoom->TargetArmLength);
+		if (Wall && (IsDoingTraversal() || (bNear && Wall->SweepComponent(Hit, LowPivot, LowPivot + Arm, FQuat::Identity, Probe))))
+		{
+			// The boom cannot ignore a single component, so its own test is off only while nothing else is in the way.
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(ARVaultCamera), false, this);
+			Params.AddIgnoredComponent(Wall);
+			CameraBoom->bDoCollisionTest = GetWorld()->SweepSingleByChannel(Hit, Pivot, Pivot + Arm, FQuat::Identity, CameraBoom->ProbeChannel, Probe, Params);
+		}
+		else
+		{
+			VaultedWall.Reset();
+			CameraBoom->bDoCollisionTest = true;
+		}
+	}
+	const float Raise = FMath::FInterpTo(VaultCameraRaise, bRaiseVaultCamera && VaultedWall.IsValid() ? VaultCameraRaiseCm : 0.f, DeltaSeconds, VaultCameraInterpSpeed);
+	if (Raise != VaultCameraRaise)
+	{
+		VaultCameraRaise = Raise;
+		UpdateBoomHeight();
+	}
+}
+
 void AARPlayerCharacter::UpdateCameraHiddenBodies()
 {
 	const APlayerController* PC = Cast<APlayerController>(GetController());
@@ -475,12 +524,17 @@ void AARPlayerCharacter::UpdateCameraHiddenBodies()
 	CameraHiddenBodies = MoveTemp(StillHidden);
 }
 
+void AARPlayerCharacter::UpdateBoomHeight()
+{
+	FVector Location = CameraBoom->GetRelativeLocation();
+	Location.Z = CameraBoomBaseZ + CrouchCameraOffsetZ + VaultCameraRaise;
+	CameraBoom->SetRelativeLocation(Location);
+}
+
 void AARPlayerCharacter::UpdateCrouchCamera()
 {
 	CrouchCameraOffsetZ = FMath::FInterpConstantTo(CrouchCameraOffsetZ, 0.f, GetWorld()->GetDeltaSeconds(), CrouchCameraSpeed);
-	FVector Location = CameraBoom->GetRelativeLocation();
-	Location.Z = CameraBoomBaseZ + CrouchCameraOffsetZ;
-	CameraBoom->SetRelativeLocation(Location);
+	UpdateBoomHeight();
 	if (!FMath::IsNearlyZero(CrouchCameraOffsetZ))
 	{
 		CrouchCameraTimer = GetWorldTimerManager().SetTimerForNextTick(this, &AARPlayerCharacter::UpdateCrouchCamera);
@@ -721,8 +775,7 @@ void AARPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		}
 		if (WalkAction)
 		{
-			EIC->BindAction(WalkAction, ETriggerEvent::Started, this, &AARPlayerCharacter::SetWalking, true);
-			EIC->BindAction(WalkAction, ETriggerEvent::Completed, this, &AARPlayerCharacter::SetWalking, false);
+			EIC->BindAction(WalkAction, ETriggerEvent::Started, this, &AARPlayerCharacter::ARToggleWalk);
 		}
 		if (SprintAction)
 		{
