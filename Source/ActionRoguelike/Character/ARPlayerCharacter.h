@@ -198,6 +198,11 @@ protected:
 	float LastBodyYaw = 0.f;
 	/** How far (degrees) the view still has to turn to follow the hanging body. */
 	float HangViewYawLeft = 0.f;
+
+	/** While hanging, a press of up climbs and a press of down lets go. A key still held from before the hang does nothing until it is released: a run at the wall would climb at once. */
+	void UpdateHangKeys(float DeltaSeconds);
+	bool bHangUpDownReady = false;
+
 	float FollowArmLength = 0.f;
 	FVector FollowSocketOffset = FVector::ZeroVector;
 	FVector FollowTargetOffset = FVector::ZeroVector;

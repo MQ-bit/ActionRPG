@@ -32,6 +32,7 @@
 #include "UI/AREnergyBarWidget.h"
 #include "UI/ARHealthBarWidget.h"
 #include "Core/ARCamera.h"
+#include "Core/ARLedgeHang.h"
 #include "Core/ARMovement.h"
 #include "Core/ARNoise.h"
 #include "Core/ARParkour.h"
@@ -357,6 +358,7 @@ void AARPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateAimCamera(DeltaSeconds);
 	CatchLedgeInJump();
 	UpdateHangCamera(DeltaSeconds);
+	UpdateHangKeys(DeltaSeconds);
 	UpdateVaultCamera(DeltaSeconds);
 	UpdateCameraHiddenBodies();
 }
@@ -424,6 +426,14 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 		Controller->SetControlRotation(GetControlRotation() + FRotator(0.f, Turn, 0.f));
 	}
 	LastBodyYaw = BodyYaw;
+}
+
+void AARPlayerCharacter::UpdateHangKeys(float DeltaSeconds)
+{
+	const UARGA_LedgeHang* LedgeHang = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()) ? FindAbility<UARGA_LedgeHang>() : nullptr;
+	// Input comes every frame while a key is held.
+	const bool bHeld = FMath::Abs(LastMoveInput.Y) > 0.2 && GetWorld()->GetTimeSeconds() - LastMoveInputTime < DeltaSeconds * 1.5;
+	bHangUpDownReady = LedgeHang && LedgeHang->IsOnLedge() && (bHangUpDownReady || !bHeld);
 }
 
 void AARPlayerCharacter::BeginVaultCamera(UPrimitiveComponent& Wall, const FVector& Ledge, double LandingFloorZ)
@@ -826,7 +836,18 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 	const FVector Right = Yaw.GetUnitAxis(EAxis::Y);
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
 	{
-		FindAbility<UARGA_LedgeHang>()->Shimmy(Forward * Y + Right * X);
+		UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
+		const FVector Push = Forward * Y + Right * X;
+		LedgeHang->Shimmy(Push);
+		if (bHangUpDownReady && FMath::Abs(Y) > FMath::Max(FMath::Abs(X), 0.5f))
+		{
+			bHangUpDownReady = false;
+			// With the view along the ledge, up and down are the keys that move sideways.
+			if (ARLedgeHang::ShimmySide(Push, LedgeHang->GetHangRotation().Vector()) == 0)
+			{
+				Y > 0.f ? LedgeHang->ClimbUp() : LedgeHang->LetGo();
+			}
+		}
 		return;
 	}
 

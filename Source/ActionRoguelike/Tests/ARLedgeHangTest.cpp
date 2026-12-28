@@ -6,6 +6,7 @@
 #include "Tests/AutomationCommon.h"
 
 #include "Character/AREnemyCharacter.h"
+#include "Character/ARPlayerCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/ARLedgeHang.h"
@@ -27,7 +28,7 @@ namespace
 		static constexpr float WallX = 80.f;
 
 		FTestWorldWrapper WorldWrapper;
-		AAREnemyCharacter* Actor = nullptr;
+		AARCharacterBase* Actor = nullptr;
 		UARAbilitySystemComponent* ASC = nullptr;
 
 		AActor* AddBox(const FVector& Center, const FVector& Extent)
@@ -48,7 +49,7 @@ namespace
 			return AddBox(FVector(WallX + 150.f, 0.f, (TopZ + BottomZ) * 0.5f), FVector(150.f, 300.f, (TopZ - BottomZ) * 0.5f));
 		}
 
-		bool Init(FAutomationTestBase& Test)
+		bool Init(FAutomationTestBase& Test, UClass* ActorClass = AAREnemyCharacter::StaticClass())
 		{
 			if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
 			{
@@ -59,14 +60,20 @@ namespace
 
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			Actor = WorldWrapper.GetTestWorld()->SpawnActor<AAREnemyCharacter>(FVector(0.f, 0.f, 98.f), FRotator::ZeroRotator, Params);
+			Actor = WorldWrapper.GetTestWorld()->SpawnActor<AARCharacterBase>(ActorClass, FVector(0.f, 0.f, 98.f), FRotator::ZeroRotator, Params);
 			ASC = Actor ? Actor->FindComponentByClass<UARAbilitySystemComponent>() : nullptr;
 			if (!Test.TestNotNull(TEXT("character spawned with an ASC"), ASC))
 			{
 				return false;
 			}
+			// A player without a controller would not fall.
+			Actor->GetCharacterMovement()->bRunPhysicsWithNoController = true;
 			Actor->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-			ASC->GiveAbility(FGameplayAbilitySpec(UARGA_LedgeHang::StaticClass(), 1));
+			// The player brings its own.
+			if (!ASC->FindAbilitySpecFromClass(UARGA_LedgeHang::StaticClass()))
+			{
+				ASC->GiveAbility(FGameplayAbilitySpec(UARGA_LedgeHang::StaticClass(), 1));
+			}
 			return true;
 		}
 
@@ -78,7 +85,7 @@ namespace
 
 		bool TryHang() const { return ASC->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_LedgeHang.GetTag())); }
 		bool HasHangTags() const { return ASC->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()) && ASC->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()); }
-		UARGA_LedgeHang* Ability() const { return Cast<UARGA_LedgeHang>(ASC->GetActivatableAbilities()[0].GetPrimaryInstance()); }
+		UARGA_LedgeHang* Ability() const { return Cast<UARGA_LedgeHang>(ASC->FindAbilitySpecFromClass(UARGA_LedgeHang::StaticClass())->GetPrimaryInstance()); }
 		double FeetZ() const { return Actor->GetActorLocation().Z - Actor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(); }
 		EMovementMode Mode() const { return Actor->GetCharacterMovement()->MovementMode; }
 		/** Destroyed walls stay in the engine's list until the next garbage collection. */
@@ -114,6 +121,16 @@ namespace
 			for (float Time = 0.f; Time < Seconds && HasHangTags(); Time += 0.02f)
 			{
 				Ability()->Shimmy(ARLedgeHang::Rightward(Actor->GetActorForwardVector()) * Side);
+				WorldWrapper.TickTestWorld(0.02f);
+			}
+		}
+
+		/** Holds the player's move keys: X right, Y up. Without a controller the view looks along +X. */
+		void HoldKeys(float X, float Y, float Seconds)
+		{
+			for (float Time = 0.f; Time < Seconds; Time += 0.02f)
+			{
+				CastChecked<AARPlayerCharacter>(Actor)->ARMove(X, Y);
 				WorldWrapper.TickTestWorld(0.02f);
 			}
 		}
@@ -608,6 +625,58 @@ bool FARLedgeHangDropInTest::RunTest(const FString& Parameters)
 	AActor* Slab = AddPlatform(300.f, 30.f);
 	TestFalse(TEXT("a slab without a wall below its edge"), DropsFrom(300.0, 50.0, 0.f, Over));
 	Slab->Destroy();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangKeysTest, "ActionRoguelike.LedgeHang.UpAndDownKeys", AR_TEST_FLAGS)
+bool FARLedgeHangKeysTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
+	AActor* Wall = F.AddWall(300.f);
+
+	for (const float Up : {1.f, -1.f})
+	{
+		const FString Key = Up > 0.f ? TEXT("up: ") : TEXT("down: ");
+		if (!TestTrue(Key + TEXT("hangs"), F.HangAtOrigin())) { return false; }
+		F.Ability()->LetGo();
+		F.Actor->SetActorLocation(FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::ResetPhysics);
+		F.Tick(0.1f);
+		TestTrue(Key + TEXT("grabs again"), F.TryHang());
+		F.HoldKeys(0.f, Up, 2.f);
+		TestTrue(Key + TEXT("held since before the hang: hangs on"), F.HasHangTags() && F.Ability()->IsOnLedge());
+		F.Tick(0.1f);
+		F.HoldKeys(0.f, Up, 0.04f);
+		TestFalse(Key + TEXT("a new press leaves the hang"), F.Ability()->IsOnLedge());
+		F.Tick(1.5f);
+		TestFalse(Key + TEXT("tags off"), F.HasHangTags());
+		TestEqual(Key + TEXT("ends on the top or on the floor"), F.FeetZ(), Up > 0.f ? 300.0 : 0.0, 4.0);
+	}
+
+	TestTrue(TEXT("hangs before a step"), F.HangAtOrigin());
+	F.HoldKeys(1.f, 0.f, 0.2f);
+	F.HoldKeys(0.f, 1.f, 0.04f);
+	TestTrue(TEXT("up during a step waits for its end"), F.Ability()->IsOnLedge());
+	F.Tick(2.f);
+	TestTrue(TEXT("then climbs"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), 300.0, 4.0) && F.Actor->GetActorLocation().Y > 30.0);
+
+	TestTrue(TEXT("hangs before a diagonal"), F.HangAtOrigin());
+	F.HoldKeys(1.f, 1.f, 1.f);
+	TestTrue(TEXT("up and right together move along the ledge"), F.Ability()->IsOnLedge() && F.Actor->GetActorLocation().Y > 30.0);
+	F.Ability()->LetGo();
+	Wall->Destroy();
+
+	// The same view with the wall on its right: up moves along it, right points into it.
+	F.AddBox(FVector(0.f, FARLedgeHangFixture::WallX + 150.f, 150.f), FVector(300.f, 150.f, 150.f));
+	F.Actor->SetActorLocationAndRotation(FVector(0.f, 0.f, 98.f), FRotator(0.f, 90.f, 0.f), false, nullptr, ETeleportType::ResetPhysics);
+	F.Tick(0.5f);
+	TestTrue(TEXT("grabs the wall on the right of the view"), F.TryHang());
+	F.Tick(1.f);
+	F.HoldKeys(0.f, 1.f, 1.f);
+	TestTrue(TEXT("up moves along that ledge"), F.Ability()->IsOnLedge() && F.Actor->GetActorLocation().X > 30.0);
+	F.FinishStep();
+	F.HoldKeys(1.f, 0.f, 0.5f);
+	TestTrue(TEXT("right, into the wall, does nothing"), F.Ability()->IsOnLedge());
 	return true;
 }
 
