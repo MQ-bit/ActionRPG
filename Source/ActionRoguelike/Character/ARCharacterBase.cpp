@@ -15,6 +15,7 @@
 #include "GAS/ARGameplayTags.h"
 #include "GAS/ARGE_Energy.h"
 #include "TimerManager.h"
+#include "Types/TagTypes.h"
 
 AARCharacterBase::AARCharacterBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UARCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -273,6 +274,16 @@ void AARCharacterBase::BlockPawnsWhenClear()
 		return;
 	}
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+}
+
+void AARCharacterBase::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+	// GASP takes flying for ground: at a grab it would play a stop and shrink the stride to nothing, which pulls the feet together in one frame.
+	if (GetCharacterMovement()->MovementMode == MOVE_Flying && AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
+	{
+		MovementMode = MovementModeTags::InAir;
+	}
 }
 
 void AARCharacterBase::Landed(const FHitResult& Hit)

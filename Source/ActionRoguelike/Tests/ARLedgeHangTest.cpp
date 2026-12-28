@@ -15,6 +15,7 @@
 #include "GAS/ARGA_LedgeHang.h"
 #include "GAS/ARGameplayTags.h"
 #include "GAS/ARParkourProbe.h"
+#include "Types/TagTypes.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -225,6 +226,9 @@ bool FARLedgeHangClimbTest::RunTest(const FString& Parameters)
 	FARLedgeHangFixture F;
 	if (!F.Init(*this)) { return false; }
 	TestFalse(TEXT("nothing to grab: the press stays a jump"), F.TryHang());
+	F.Actor->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+	TestTrue(TEXT("flying without a hang (a parkour move) stays on the ground for GASP"), F.Actor->GetMovementMode() == MovementModeTags::Grounded);
+	F.Actor->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 
 	F.AddWall(300.f);
 	if (!TestTrue(TEXT("grabs"), F.TryHang())) { return false; }
@@ -233,6 +237,7 @@ bool FARLedgeHangClimbTest::RunTest(const FString& Parameters)
 	F.Tick(1.f);
 	TestTrue(TEXT("a press on the way up is ignored: hangs"), F.HasHangTags());
 	TestEqual(TEXT("hang height"), F.FeetZ(), 300.0 - ARLedgeHang::LedgeAboveFeet, 1.0);
+	TestTrue(TEXT("hanging is in the air for GASP"), F.Actor->GetMovementMode() == MovementModeTags::InAir);
 
 	const FVector Hanging = F.Actor->GetActorLocation();
 	F.Tick(3.f);
@@ -254,7 +259,7 @@ bool FARLedgeHangClimbTest::RunTest(const FString& Parameters)
 	F.Tick(1.2f);
 	TestFalse(TEXT("tags off"), F.ASC->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()) || F.ASC->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()));
 	TestEqual(TEXT("stands on the top"), F.FeetZ(), 300.0, 4.0);
-	TestTrue(TEXT("walking"), F.Mode() == MOVE_Walking);
+	TestTrue(TEXT("walking"), F.Mode() == MOVE_Walking && F.Actor->GetMovementMode() == MovementModeTags::Grounded);
 	TestFalse(TEXT("collides with the wall again"), F.IgnoresAnything());
 	return true;
 }
