@@ -405,10 +405,17 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 	CameraBoom->TargetOffset = FMath::VInterpTo(CameraBoom->TargetOffset, FollowTargetOffset + Back, DeltaSeconds, AimCameraInterpSpeed);
 
 	const float BodyYaw = GetActorRotation().Yaw;
-	if (bHanging && Controller && FindAbility<UARGA_LedgeHang>()->IsOnLedge())
+	if (!bHanging || !Controller)
+	{
+		HangViewYawLeft = 0.f;
+	}
+	else
 	{
 		// The move key is relative to the view: without this a held key points away from the wall after a corner.
-		Controller->SetControlRotation(GetControlRotation() + FRotator(0.f, FMath::FindDeltaAngleDegrees(LastBodyYaw, BodyYaw), 0.f));
+		HangViewYawLeft += FindAbility<UARGA_LedgeHang>()->IsOnLedge() ? FMath::FindDeltaAngleDegrees(LastBodyYaw, BodyYaw) : 0.f;
+		const float Turn = FMath::Clamp(HangViewYawLeft, -HangViewTurnSpeed * DeltaSeconds, HangViewTurnSpeed * DeltaSeconds);
+		HangViewYawLeft -= Turn;
+		Controller->SetControlRotation(GetControlRotation() + FRotator(0.f, Turn, 0.f));
 	}
 	LastBodyYaw = BodyYaw;
 }
@@ -831,9 +838,18 @@ void AARPlayerCharacter::ARCrouch()
 		FindAbility<UARGA_LedgeHang>()->LetGo();
 		return;
 	}
-	if (bIsCrouched)
+	const bool bWasCrouched = bIsCrouched;
+	if (bWasCrouched && !StandUpNow())
 	{
-		UnCrouch();
+		return;
+	}
+	if (TryDropToHang())
+	{
+		return;
+	}
+	if (bWasCrouched)
+	{
+		PlayCrouchTransition(false);
 		return;
 	}
 	// The attack and parkour montages animate the whole body from a standing pose.
@@ -1106,16 +1122,12 @@ void AARPlayerCharacter::OnJumpInput()
 		return;
 	}
 
-	// Crouched: stand up now, not on the next movement update, so the parkour probe below sees the standing capsule.
 	// A low ceiling keeps the crouch. Without an obstacle, standing up is all the press does.
 	const bool bWasCrouched = bIsCrouched;
 	if (bWasCrouched)
 	{
-		TGuardValue<bool> NoStandUpClip(bSuppressCrouchTransition, true);
-		UnCrouch();
-		GetCharacterMovement()->UnCrouch(false);
 		ClearParkourBuffer();
-		if (bIsCrouched)
+		if (!StandUpNow())
 		{
 			return;
 		}
@@ -1165,6 +1177,29 @@ bool AARPlayerCharacter::TryParkour()
 bool AARPlayerCharacter::TryLedgeHang()
 {
 	return !UsesAimView() && AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_LedgeHang.GetTag()));
+}
+
+bool AARPlayerCharacter::StandUpNow()
+{
+	TGuardValue<bool> NoStandUpClip(bSuppressCrouchTransition, true);
+	UnCrouch();
+	GetCharacterMovement()->UnCrouch(false);
+	return !bIsCrouched;
+}
+
+bool AARPlayerCharacter::TryDropToHang()
+{
+	UARGA_LedgeHang* LedgeHang = UsesGaspLocomotion() && !UsesAimView() && !IsSprinting() ? FindAbility<UARGA_LedgeHang>() : nullptr;
+	if (!LedgeHang || !LedgeHang->DropIn(GetCharacterMovement()->GetCurrentAcceleration()))
+	{
+		return false;
+	}
+	LockOn->Release();
+	ClearParkourBuffer();
+	// The view ends behind the hanging body. Half a turn goes the same way round as the body does.
+	HangViewYawLeft = FMath::FindDeltaAngleDegrees(GetControlRotation().Yaw, LedgeHang->GetHangRotation().Yaw);
+	HangViewYawLeft += HangViewYawLeft < -120.f ? 360.f : 0.f;
+	return true;
 }
 
 void AARPlayerCharacter::OnJumped_Implementation()

@@ -95,4 +95,23 @@ namespace ARLedgeHang
 	{
 		return Edge - Inward * WallDistance - FVector::UpVector * LedgeAboveFeet;
 	}
+
+	/** From on top of a ledge: how far ahead its edge may be to climb down from it, and the cosine of how far the body may be turned from it. */
+	constexpr double DropReach = 80.0;
+	constexpr double DropFacing = 0.866;
+
+	/** A push in Direction goes over the edge of a ledge whose wall faces Inward. */
+	inline bool DropsTowards(const FVector& Direction, const FVector& Inward)
+	{
+		return FVector::DotProduct(Direction.GetSafeNormal2D(), Inward) <= -0.7;
+	}
+
+	/** On the way down the body turns this far (cm) to its right, as it will hang. */
+	constexpr double DropTurnAside = 38.0;
+
+	/** Feet of that body when its hands come down on the edge: half turned, it looks along the edge to the left. */
+	inline FVector DropTurnFeet(const FVector& Edge, const FVector& Inward)
+	{
+		return Edge + Inward * 4.0 + Rightward(Inward) * DropTurnAside - FVector::UpVector * 7.0;
+	}
 }
