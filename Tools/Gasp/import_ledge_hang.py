@@ -15,6 +15,8 @@ CLIPS = {
     "Traversal_Climb_End_toCliffTop": "Climb",
     "Traversal_Wall_Climb_Left_HalfDistance": "ShimmyLeft",
     "Traversal_Wall_Climb_Right_HalfDistance": "ShimmyRight",
+    "Traversal_Wall_Climb_Left": "ReachLeft",
+    "Traversal_Wall_Climb_Right": "ReachRight",
     "Traversal_Wall_Climb_OutwardCorner_Left": "CornerOutLeft",
     "Traversal_Wall_Climb_OutwardCorner_Right": "CornerOutRight",
     "Traversal_Wall_Climb_InwardCorner_Left": "CornerInLeft",

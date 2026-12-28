@@ -62,12 +62,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> ClimbAnim;
 
-	/** One step to the left and to the right (ARLedgeHang::ShimmyStep). */
+	/** One step along the ledge to the left [0] and to the right [1] (ARLedgeHang::ShimmyStep), and the same with the key held (ShimmyReach). */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
-	TObjectPtr<UAnimSequenceBase> ShimmyLeftAnim;
+	TObjectPtr<UAnimSequenceBase> ShimmyAnim[2];
 
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
-	TObjectPtr<UAnimSequenceBase> ShimmyRightAnim;
+	TObjectPtr<UAnimSequenceBase> ReachAnim[2];
 
 	/** Around a corner to the left [0] and to the right [1] (ARLedgeHang::PastOutsideCorner, PastInsideCorner). */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
@@ -110,8 +110,10 @@ private:
 
 	void Grab();
 	void Hang();
-	/** Moves Ledge one step to Side, or around the corner there, and picks StepClip; false when there is no way on. */
-	bool TakeNextLedge(int32 Side);
+	/** Moves Ledge one step (or reach) to Side, or around the corner there, and picks StepClip; false when there is no way on. */
+	bool TakeNextLedge(int32 Side, bool bReach);
+	/** The ledge Length to Side; for a reach also with a hold half way. */
+	bool FindHoldBeside(int32 Side, double Length, FARHangLedge& Out) const;
 	/** Lets the capsule overlap the pieces of wall it hangs on and climbs over at Ledge, until the ability ends. */
 	void IgnoreWalls();
 	/** Keeps the legs out of the wall and the hands on the edge while Montage lifts the body. */

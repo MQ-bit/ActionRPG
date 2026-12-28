@@ -149,19 +149,24 @@ bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("into the wall"), ARLedgeHang::ShimmySide(FVector::ForwardVector.RotateAngleAxis(40.0, FVector::UpVector), Inward), 0);
 	TestEqual(TEXT("no push"), ARLedgeHang::ShimmySide(FVector::ZeroVector, Inward), 0);
 
-	TestEqual(TEXT("at the corner or closer: turns"), ARLedgeHang::StepToCorner(-20.0), 0.0);
-	TestEqual(TEXT("a little too far: turns"), ARLedgeHang::StepToCorner(ARLedgeHang::ShortestStep - 1.0), 0.0);
-	for (double Excess = ARLedgeHang::ShortestStep; Excess < 200.0; Excess += 7.0)
+	for (const bool bReach : {false, true})
 	{
-		double Left = Excess;
-		int32 Steps = 0;
-		for (; Left >= ARLedgeHang::ShortestStep && Steps < 10; ++Steps)
+		TestEqual(TEXT("at the corner or closer: turns"), ARLedgeHang::StepToCorner(-20.0, bReach), 0.0);
+		TestEqual(TEXT("a little too far: turns"), ARLedgeHang::StepToCorner(ARLedgeHang::ShortestStep - 1.0, bReach), 0.0);
+		for (double Excess = ARLedgeHang::ShortestStep; Excess < 200.0; Excess += 1.0)
 		{
-			const double Step = ARLedgeHang::StepToCorner(Left);
-			TestTrue(FString::Printf(TEXT("step of %.1f cm with %.1f cm to go"), Step, Left), Step >= ARLedgeHang::ShortestStep && Step <= ARLedgeHang::LongestStep + 0.01);
-			Left -= Step;
+			double Left = Excess;
+			int32 Steps = 0;
+			for (; Left >= ARLedgeHang::ShortestStep && Steps < 10; ++Steps)
+			{
+				const double Step = ARLedgeHang::StepToCorner(Left, bReach);
+				const bool bStepFits = Step >= ARLedgeHang::ShortestStep - 0.01 && Step <= ARLedgeHang::LongestStep + 0.01;
+				const bool bReachFits = bReach && Step >= ARLedgeHang::ShortestReach && Step <= ARLedgeHang::LongestReach;
+				TestTrue(FString::Printf(TEXT("reach %d: %.1f cm with %.1f cm to go"), bReach, Step, Left), bStepFits || bReachFits);
+				Left -= Step;
+			}
+			TestTrue(FString::Printf(TEXT("reach %d, %.0f cm: ends where the corner clip starts, in %d steps"), bReach, Excess, Steps), FMath::IsNearlyZero(Left, 0.01) && Steps <= 4);
 		}
-		TestTrue(FString::Printf(TEXT("%.0f cm: ends where the corner clip starts, in %d steps"), Excess, Steps), FMath::IsNearlyZero(Left, 0.01) && Steps <= 4);
 	}
 	return true;
 }
