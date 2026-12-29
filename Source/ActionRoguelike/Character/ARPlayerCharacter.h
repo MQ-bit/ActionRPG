@@ -588,9 +588,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0"))
 	float HangCameraBackCm = 40.f;
 
-	/** How long (s) down is held to let go of a ledge: a slip of the finger is no fall. The crouch key lets go at once. */
+	/** How long (s) down is held to let go of a ledge: a slip of the finger is no fall, and down pressed just before jump still leaps to the wall behind. The crouch key lets go at once. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
-	float HangLetGoHoldSeconds = 0.4f;
+	float HangLetGoHoldSeconds = 0.25f;
 
 	/** Fastest turn (deg/s) of the view with a hanging body: climbing down, the body turns around in half a second. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "1"))
