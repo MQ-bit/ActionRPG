@@ -39,11 +39,11 @@ public:
 
 	/**
 	 * Up: climbs onto the ledge, or leaps to the hold above where there is no top to stand on. Down: drops to the hold below, or lets go. To a side: leaps across
-	 * the gap there, from the end of the ledge, or climbs. Waits for the end of a step sideways; ignored during any other move, and while something is in the way.
+	 * the gap there, from the end of the ledge, or climbs. During another move the last call waits until the hands hold again; ignored during the climb, and while something is in the way.
 	 */
 	void Go(ARLedgeHang::EWay Way);
 
-	/** Drops from the ledge. Ignored on the way to a ledge and during the climb. */
+	/** Drops from the ledge, on the way to one as soon as the hands hold it. Ignored during the climb. */
 	void LetGo();
 
 	/** Moves one step along the ledge towards Direction (world), or around its corner, up to where the ledge goes on. Ignored during any other move: call it as long as the key is held. */
@@ -53,7 +53,7 @@ public:
 	bool CanCatchInJump(double FloorZ) const;
 
 	/** Hangs or moves along the ledge: not on the way to it or onto it. */
-	bool IsOnLedge() const { return Phase == EPhase::Hanging || Phase == EPhase::Shimmying; }
+	bool IsOnLedge() const { return Phase == EPhase::Shimmying || CanMoveOn(); }
 
 	/** The view turns with the body, but not on the way to the first ledge or onto it. */
 	bool TurnsView() const { return IsOnLedge() || Phase == EPhase::Leaping; }
@@ -85,12 +85,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> DropAnim;
 
-	/** One step along the ledge to the left [0] and to the right [1] (ARLedgeHang::ShimmyStep), and the same with the key held (ShimmyReach). */
+	/** One step along the ledge to the left [0] and to the right [1] (ARLedgeHang::ShimmyStep). */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> ShimmyAnim[2];
-
-	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
-	TObjectPtr<UAnimSequenceBase> ReachAnim[2];
 
 	/** Around a corner to the left [0] and to the right [1] (ARLedgeHang::PastOutsideCorner, PastInsideCorner). */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
@@ -144,10 +141,8 @@ private:
 	void Grab();
 	void Drop();
 	void Hang();
-	/** Moves Ledge one step (or reach) to Side, or around the corner there, and picks StepClip; false when there is no way on. */
-	bool TakeNextLedge(int32 Side, bool bReach);
-	/** The ledge Length to Side; for a reach also with a hold half way. */
-	bool FindHoldBeside(int32 Side, double Length, FARHangLedge& Out) const;
+	/** Moves Ledge one step to Side, or around the corner there, and picks StepClip; false when there is no way on. */
+	bool TakeNextLedge(int32 Side);
 	/** Lets the capsule overlap the pieces of wall it hangs on and climbs over at Ledge, or Aside (cm) to the right of it, until the ability ends. */
 	void IgnoreWalls(double Aside = 0.0);
 	/** Keeps the legs out of the wall while Montage lifts the body. */
@@ -163,12 +158,14 @@ private:
 	float ViewYawOffset = 0.f;
 	/** Steps to the end of the ledge when a leap goes on from there. */
 	bool StepToLeap(ARLedgeHang::EWay Way);
-	void PlayStep(int32 Side, bool bChained);
+	void PlayStep(int32 Side);
+	void GoAfterMove(ARLedgeHang::EWay Way);
+	void GoWhenReady();
 	void FinishClimb();
 
 	bool HasReachedLedge() const;
-	/** The step under way to Side is near its end, where the clip slows down to a hang. */
-	bool CanChainStep(int32 Side) const;
+	/** Both hands hold and the body is nearly still: hangs, or the rest of the grab or the step can be cut. */
+	bool CanMoveOn() const;
 
 	FARHangLedge Ledge;
 	/** Where the step under way began. */
@@ -176,8 +173,10 @@ private:
 	int32 StepSide = 0;
 	bool bStepTurnsCorner = false;
 	EPhase Phase = EPhase::None;
-	/** Pressed during a step sideways. */
-	TOptional<ARLedgeHang::EWay> AfterStep;
+	/** Where in the clip (s) of a grab or a step CanMoveOn starts. */
+	float MoveOnTime = 0.f;
+	/** Pressed during a move. */
+	TOptional<ARLedgeHang::EWay> PressedWay;
 	/** On only while DropIn starts the ability. */
 	bool bDroppingIn = false;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> IgnoredWalls;

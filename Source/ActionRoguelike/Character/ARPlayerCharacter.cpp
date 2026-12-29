@@ -448,7 +448,7 @@ void AARPlayerCharacter::UpdateHangKeys(float DeltaSeconds)
 	UARGA_LedgeHang* LedgeHang = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()) ? FindAbility<UARGA_LedgeHang>() : nullptr;
 	// Input comes every frame while a key is held.
 	const bool bHeld = FMath::Abs(LastMoveInput.Y) > 0.2 && GetWorld()->GetTimeSeconds() - LastMoveInputTime < DeltaSeconds * 1.5;
-	bHangUpDownReady = LedgeHang && LedgeHang->IsOnLedge() && (bHangUpDownReady || !bHeld);
+	bHangUpDownReady = LedgeHang && (bHangUpDownReady || !bHeld);
 
 	if (HangDownWaitLeft > 0.f)
 	{

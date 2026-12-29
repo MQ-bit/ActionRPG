@@ -184,24 +184,19 @@ bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("along the edge or away from it"), Drops(60.0) || Drops(-90.0) || Drops(180.0));
 	TestFalse(TEXT("no push: a plain crouch"), ARLedgeHang::DropsTowards(FVector::ZeroVector, Inward));
 
-	for (const bool bReach : {false, true})
+	TestEqual(TEXT("at the corner or closer: turns"), ARLedgeHang::StepToCorner(-20.0), 0.0);
+	TestEqual(TEXT("a little too far: turns"), ARLedgeHang::StepToCorner(ARLedgeHang::ShortestStep - 1.0), 0.0);
+	for (double Excess = ARLedgeHang::ShortestStep; Excess < 200.0; Excess += 1.0)
 	{
-		TestEqual(TEXT("at the corner or closer: turns"), ARLedgeHang::StepToCorner(-20.0, bReach), 0.0);
-		TestEqual(TEXT("a little too far: turns"), ARLedgeHang::StepToCorner(ARLedgeHang::ShortestStep - 1.0, bReach), 0.0);
-		for (double Excess = ARLedgeHang::ShortestStep; Excess < 200.0; Excess += 1.0)
+		double Left = Excess;
+		int32 Steps = 0;
+		for (; Left >= ARLedgeHang::ShortestStep && Steps < 10; ++Steps)
 		{
-			double Left = Excess;
-			int32 Steps = 0;
-			for (; Left >= ARLedgeHang::ShortestStep && Steps < 10; ++Steps)
-			{
-				const double Step = ARLedgeHang::StepToCorner(Left, bReach);
-				const bool bStepFits = Step >= ARLedgeHang::ShortestStep - 0.01 && Step <= ARLedgeHang::LongestStep + 0.01;
-				const bool bReachFits = bReach && Step >= ARLedgeHang::ShortestReach && Step <= ARLedgeHang::LongestReach;
-				TestTrue(FString::Printf(TEXT("reach %d: %.1f cm with %.1f cm to go"), bReach, Step, Left), bStepFits || bReachFits);
-				Left -= Step;
-			}
-			TestTrue(FString::Printf(TEXT("reach %d, %.0f cm: ends where the corner clip starts, in %d steps"), bReach, Excess, Steps), FMath::IsNearlyZero(Left, 0.01) && Steps <= 4);
+			const double Step = ARLedgeHang::StepToCorner(Left);
+			TestTrue(FString::Printf(TEXT("%.1f cm with %.1f cm to go"), Step, Left), Step >= ARLedgeHang::ShortestStep - 0.01 && Step <= ARLedgeHang::LongestStep + 0.01);
+			Left -= Step;
 		}
+		TestTrue(FString::Printf(TEXT("%.0f cm: ends where the corner clip starts, in %d steps"), Excess, Steps), FMath::IsNearlyZero(Left, 0.01) && Steps <= 4);
 	}
 
 	const FVector Up(0.0, 0.0, 400.0);
@@ -268,9 +263,8 @@ bool FARLedgeHangClimbTest::RunTest(const FString& Parameters)
 	F.AddWall(300.f);
 	if (!TestTrue(TEXT("grabs"), F.TryHang())) { return false; }
 	TestTrue(TEXT("tags on"), F.HasHangTags());
-	F.Ability()->Go(ARLedgeHang::EWay::Up);
 	F.Tick(1.f);
-	TestTrue(TEXT("a press on the way up is ignored: hangs"), F.HasHangTags());
+	TestTrue(TEXT("hangs"), F.HasHangTags());
 	TestEqual(TEXT("hang height"), F.FeetZ(), 300.0 - ARLedgeHang::LedgeAboveFeet, 1.0);
 	TestTrue(TEXT("hanging is in the air for GASP"), F.Actor->GetMovementMode() == MovementModeTags::InAir);
 
@@ -296,6 +290,29 @@ bool FARLedgeHangClimbTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("stands on the top"), F.FeetZ(), 300.0, 4.0);
 	TestTrue(TEXT("walking"), F.Mode() == MOVE_Walking && F.Actor->GetMovementMode() == MovementModeTags::Grounded);
 	TestFalse(TEXT("collides with the wall again"), F.IgnoresAnything());
+
+	for (const ARLedgeHang::EWay Last : {ARLedgeHang::EWay::Up, ARLedgeHang::EWay::Down})
+	{
+		F.Actor->SetActorLocation(FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::ResetPhysics);
+		F.Tick(0.1f);
+		TestTrue(TEXT("grabs again"), F.TryHang());
+		F.Ability()->Go(Last == ARLedgeHang::EWay::Up ? ARLedgeHang::EWay::Down : ARLedgeHang::EWay::Up);
+		F.Tick(0.1f);
+		F.Ability()->Go(Last);
+		F.Tick(0.1f);
+		TestTrue(TEXT("presses during the grab do not cut it"), F.HasHangTags());
+		F.Tick(2.5f);
+		TestTrue(TEXT("the last one is done after it"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), Last == ARLedgeHang::EWay::Up ? 300.0 : 0.0, 4.0));
+	}
+	F.Actor->SetActorLocation(FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::ResetPhysics);
+	F.Tick(0.1f);
+	TestTrue(TEXT("grabs once more"), F.TryHang());
+	F.Ability()->Go(ARLedgeHang::EWay::Up);
+	F.Actor->Stagger(FVector::ZeroVector, 0.1f);
+	F.Tick(1.f);
+	TestTrue(TEXT("hangs after a grab that was cut"), F.HangAtOrigin());
+	F.Tick(1.f);
+	TestTrue(TEXT("a press before the cut is forgotten"), F.HasHangTags());
 	return true;
 }
 
@@ -663,6 +680,15 @@ bool FARLedgeHangKeysTest::RunTest(const FString& Parameters)
 		F.Tick(1.5f);
 		TestFalse(Key + TEXT("tags off"), F.HasHangTags());
 		TestEqual(Key + TEXT("ends on the top or on the floor"), F.FeetZ(), Up > 0.f ? 300.0 : 0.0, 4.0);
+
+		F.Actor->SetActorLocation(FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::ResetPhysics);
+		F.Tick(0.1f);
+		TestTrue(Key + TEXT("grabs once more"), F.TryHang());
+		F.Tick(0.1f);
+		F.HoldKeys(0.f, Up, 0.04f);
+		TestTrue(Key + TEXT("a new press during the grab waits"), F.HasHangTags());
+		F.Tick(2.5f);
+		TestTrue(Key + TEXT("and is done after it"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), Up > 0.f ? 300.0 : 0.0, 4.0));
 	}
 
 	TestTrue(TEXT("hangs before a step"), F.HangAtOrigin());
@@ -858,7 +884,20 @@ bool FARLedgeHangLeapTest::RunTest(const FString& Parameters)
 	F.Tick(0.1f);
 	F.Ability()->LetGo();
 	F.Ability()->Go(EWay::Down);
-	TestFalse(TEXT("keys on the way do nothing"), F.Ability()->IsOnLedge() || !F.HasHangTags());
+	TestFalse(TEXT("keys on the way do not cut the leap"), F.Ability()->IsOnLedge() || !F.HasHangTags());
+	F.Tick(2.f);
+	TestTrue(TEXT("down is done after it: hangs from the lower hold again"), F.Ability()->IsOnLedge() && FMath::IsNearlyEqual(F.FeetZ(), 300.0 - ARLedgeHang::LedgeAboveFeet, 1.0));
+	F.Ability()->Go(EWay::Up);
+	F.Tick(1.5f);
+	F.Ability()->Go(EWay::Down);
+	F.Tick(0.1f);
+	F.Ability()->LetGo();
+	TestTrue(TEXT("letting go waits for the leap as well"), F.HasHangTags());
+	F.Tick(2.f);
+	TestTrue(TEXT("then drops to the floor"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), 0.0, 4.0));
+	TestTrue(TEXT("hangs from the lower hold once more"), F.HangAtOrigin());
+	F.Ability()->Go(EWay::Up);
+	F.Tick(0.1f);
 	F.Actor->Stagger(FVector::ZeroVector, 0.5f);
 	F.Tick(0.2f);
 	TestFalse(TEXT("hit on the way: over"), F.HasHangTags() || F.IgnoresAnything());
