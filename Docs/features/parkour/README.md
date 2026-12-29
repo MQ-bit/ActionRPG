@@ -12,7 +12,7 @@
 ## GASP 폰
 - `AARPlayerCharacter::TryParkour`가 `UGASPTraversalComponent`의 `TryTraversalAction()`을 호출한다. 클립 뒤는 Motion Matching이 잇는다.
 - 동작 중에는 `State.Parkouring`을 붙이고 끝날 때 소음을 낸다. 어빌리티의 접근 대기와 끝 처리는 쓰지 않는다.
-- 점프는 한 번이면 된다. 담이 조금 멀면 0.45초까지 더 달려간 뒤 시작하고, 더 멀면 뛰어서 닿는 대로 넘거나 오른다. 둘 다 이동 키를 그쪽으로 누르고 있을 때다(ADR-54).
+- 점프는 한 번이면 된다. 담이 조금 멀면 0.45초까지 더 달려간 뒤 시작하고, 더 멀면 뛰어서 닿는 대로 넘거나 오른다. 둘 다 이동 키를 그쪽으로 누르고 있을 때다(ADR-54). 매달릴 난간은 지금 속도의 점프가 닿는 자리까지만 다가간다(ADR-55).
 - `SK_Survival_Character`와 스켈레톤의 `attach` 본이 워프 기준이다(ADR-17).
 - 새 Traversal 클립의 `attach` 키는 `Tools/Gasp/bake_traversal_attach.py`로 동작에서 추정해 굽는다. GASP 클립 기준 오차는 평균 약 8 cm다(ADR-32).
 - 동작 중에는 원래 폰의 보정(`UARParkourIKComponent`, `ABP_ParkourIK`)이 발과 몸을 장애물 밖에 둔다(ADR-20). 발을 벽에 붙이는 보정은 끈다(ADR-22).
