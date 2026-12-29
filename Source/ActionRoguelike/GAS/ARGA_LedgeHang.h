@@ -60,6 +60,9 @@ public:
 	/** Where the view should look. In a leap to the wall behind it starts to turn before the body does, or the body would jump past the camera. */
 	float GetViewYaw() const;
 
+	/** A leap would reach the wall behind. */
+	bool HasWallBehind() const;
+
 	/** The way a body on the ledge faces. */
 	FRotator GetHangRotation() const { return Ledge.Inward.Rotation(); }
 
@@ -152,9 +155,12 @@ private:
 	bool Climb();
 	bool FindLeap(ARLedgeHang::EWay Way, FARHangLedge& Out) const;
 	bool Leap(ARLedgeHang::EWay Way);
-	/** In a leap to the wall behind: the view at its start, and which way around the body turns (1 right, -1 left). */
+	/** In a leap to the wall behind: the view at its start and how far (degrees) it turns, right positive. */
+	bool bLeapsBack = false;
 	float LeapViewFrom = 0.f;
-	int32 LeapTurn = 0;
+	float LeapViewTurn = 0.f;
+	/** From the body's yaw to the one the view follows: a view that already looks at the wall behind stays when the body turns. */
+	float ViewYawOffset = 0.f;
 	/** Steps to the end of the ledge when a leap goes on from there. */
 	bool StepToLeap(ARLedgeHang::EWay Way);
 	void PlayStep(int32 Side, bool bChained);
