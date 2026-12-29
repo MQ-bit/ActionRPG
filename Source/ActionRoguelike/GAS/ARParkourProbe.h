@@ -74,6 +74,12 @@ namespace ARParkourProbe
 	/** No wall within DistanceCm ahead of Start and floor under the way, so an exit's root motion (or a coast) neither pushes into a wall nor goes off an edge. */
 	bool ExitPathClear(const ACharacter& Character, const FVector& Start, const FVector& Forward, float DistanceCm);
 
+	/** The wall ahead: how far its face is from the capsule's centre, and how high its top is above the feet. False when there is none with a top. */
+	bool FindWallAhead(const ACharacter& Character, float ReachCm, float& OutDistance, float& OutHeight);
+
+	/** Floor all the way for DistanceCm ahead; a gap the capsule rests across still counts as floor. */
+	bool FloorAhead(const ACharacter& Character, float DistanceCm);
+
 	/** Walkable floor about a capsule's half height under Center (not the edge of a platform or a gap). */
 	bool FloorUnder(const ACharacter& Character, float HalfHeight, const FVector& Center, FHitResult& OutSupport);
 }

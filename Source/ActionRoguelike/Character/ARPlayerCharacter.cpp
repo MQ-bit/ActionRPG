@@ -24,6 +24,7 @@
 #include "GAS/ARGA_StunGun.h"
 #include "GAS/ARGA_Throw.h"
 #include "GAS/ARGameplayTags.h"
+#include "GAS/ARParkourProbe.h"
 #include "InputActionValue.h"
 #include "Character/ARCameraBoomComponent.h"
 #include "Character/ARCharacterMovementComponent.h"
@@ -364,7 +365,7 @@ void AARPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateFacing();
 	UpdatePistolStance();
 	UpdateAimCamera(DeltaSeconds);
-	CatchLedgeInJump();
+	CatchInJump();
 	UpdateHangCamera(DeltaSeconds);
 	UpdateHangKeys(DeltaSeconds);
 	UpdateVaultCamera(DeltaSeconds);
@@ -875,6 +876,7 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
 	{
 		UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
+		LedgeHang->ClimbOn(Push);
 		LedgeHang->Shimmy(Push);
 		if (bHangUpDownReady && FMath::Abs(Y) > FMath::Max(FMath::Abs(X), 0.5f))
 		{
@@ -1310,14 +1312,15 @@ bool AARPlayerCharacter::TryParkour()
 	if (UsesGaspLocomotion())
 	{
 		// GASP's own traversal as it is (Docs/features/parkour/decisions.md, ADR-16): the parkour ability is not used on this pawn.
-		const FTraversalResult Result = TryTraversalAction();
-		if (!Result.bTraversalCheckFailed && !Result.bMontageSelectionFailed)
-		{
-			return true;
-		}
-		return TryLedgeHang();
+		return TryTraversal() || TryLedgeHang();
 	}
 	return AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Parkour.GetTag()));
+}
+
+bool AARPlayerCharacter::TryTraversal()
+{
+	const FTraversalResult Result = TryTraversalAction();
+	return !Result.bTraversalCheckFailed && !Result.bMontageSelectionFailed;
 }
 
 bool AARPlayerCharacter::TryLedgeHang()
@@ -1392,20 +1395,53 @@ void AARPlayerCharacter::OnJumped_Implementation()
 	JumpFloorZ = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 }
 
-void AARPlayerCharacter::CatchLedgeInJump()
+void AARPlayerCharacter::CatchInJump()
 {
-	const UARGA_LedgeHang* LedgeHang = bInJump && UsesGaspLocomotion() ? FindAbility<UARGA_LedgeHang>() : nullptr;
-	if (LedgeHang && LedgeHang->CanCatchInJump(JumpFloorZ) && TryLedgeHang())
+	if (!bInJump || !UsesGaspLocomotion())
+	{
+		return;
+	}
+	const UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
+	const bool bSteersIntoIt = !UsesAimView() && !IsBodyBusy() && ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector());
+	if ((LedgeHang && LedgeHang->CanCatchInJump(JumpFloorZ) && TryLedgeHang()) || (bSteersIntoIt && TryTraversal()))
 	{
 		LockOn->Release();
 	}
+}
+
+FVector AARPlayerCharacter::GetHeldPush() const
+{
+	return IsMoveInputHeld() ? FRotator(0.f, GetControlRotation().Yaw, 0.f).RotateVector(FVector(LastMoveInput.Y, LastMoveInput.X, 0.0)) : FVector::ZeroVector;
+}
+
+bool AARPlayerCharacter::ShouldRunUp() const
+{
+	if (!GetCharacterMovement()->IsMovingOnGround() || !ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector()))
+	{
+		return false;
+	}
+	const UARGA_LedgeHang* LedgeHang = UsesAimView() ? nullptr : FindAbility<UARGA_LedgeHang>();
+	const FTraversalCheckInputs Check = GetTraversalCheckInputs();
+	const float TraversalReach = Check.TraceForwardDistance + Check.TraceRadius;
+	const float HangReach = LedgeHang ? LedgeHang->GetReach() : 0.f;
+	const float MaxRunUp = FMath::Max<float>(GetVelocity().Size2D(), ARParkour::RunUpMinSpeed) * ARParkour::MaxRunUpSeconds;
+	float Distance = 0.f;
+	float Height = 0.f;
+	if (!ARParkourProbe::FindWallAhead(*this, FMath::Max(TraversalReach, HangReach) + MaxRunUp, Distance, Height) || Height < ARParkour::VaultMinHeight)
+	{
+		return false;
+	}
+	const bool bHangs = Height > ARParkour::MantleMaxHeight;
+	const float RunUp = Distance - (bHangs ? HangReach : TraversalReach);
+	const float Longest = !bHangs ? MaxRunUp : LedgeHang ? FMath::Min(MaxRunUp, ARParkour::MaxHangRunUpCm) : 0.f;
+	return RunUp > 0.f && RunUp <= Longest && ARParkourProbe::FloorAhead(*this, RunUp);
 }
 
 bool AARPlayerCharacter::ShouldBufferParkour() const
 {
 	if (UsesGaspLocomotion())
 	{
-		return false;
+		return ShouldRunUp();
 	}
 	for (const FGameplayAbilitySpec& Spec : AbilitySystemComponent->GetActivatableAbilities())
 	{
@@ -1451,7 +1487,9 @@ void AARPlayerCharacter::ParkourBufferTick()
 	else if (!ShouldBufferParkour())
 	{
 		// Read before ClearParkourBuffer resets bJumpPressedDuringParkour.
-		const bool bLostPressJumps = ARParkour::JumpsAfterLostBuffer(bJumpPressedDuringParkour, Now - ParkourJumpPressTime,
+		// GASP's run-up is short, and what stands at its end may still turn out too narrow to climb: that press jumps however long it waited.
+		const double PressAge = UsesGaspLocomotion() ? 0.0 : Now - ParkourJumpPressTime;
+		const bool bLostPressJumps = ARParkour::JumpsAfterLostBuffer(bJumpPressedDuringParkour, PressAge,
 			GetCharacterMovement()->IsMovingOnGround() && !bIsCrouched && !IsSliding());
 		ClearParkourBuffer();
 		if (bJumpWanted || bLostPressJumps)

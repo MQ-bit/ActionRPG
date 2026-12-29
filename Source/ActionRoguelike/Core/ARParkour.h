@@ -437,6 +437,13 @@ namespace ARParkour
 		return Best;
 	}
 
+	/** A jump pressed too far from an obstacle for GASP's moves runs on to it first when that takes no longer than this (s); farther away the jump comes at once. */
+	constexpr float MaxRunUpSeconds = 0.45f;
+	/** Counts for a body that has only just started to move (cm/s). */
+	constexpr float RunUpMinSpeed = 250.f;
+	/** The same for a ledge to hang from (cm): from farther away a running jump gets there. */
+	constexpr float MaxHangRunUpCm = 90.f;
+
 	enum class EBufferedJump : uint8 { Keep, Extend, Drop };
 
 	/** What a buffered jump press does this frame: a press made during a move waits for its end, then gets the usual window. */
