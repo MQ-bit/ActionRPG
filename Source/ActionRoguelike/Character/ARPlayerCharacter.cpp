@@ -447,7 +447,9 @@ void AARPlayerCharacter::UpdateHangKeys(float DeltaSeconds)
 	bHangDown = false;
 	if (HangDownSeconds > 0.f && HangDownSeconds >= HangLetGoHoldSeconds)
 	{
-		LedgeHang->LetGo();
+		// Once a press: held on, it would let go of the hold below as well.
+		bHangUpDownReady = false;
+		LedgeHang->Go(ARLedgeHang::EWay::Down);
 	}
 }
 
@@ -866,7 +868,7 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 			bHangUpDownReady = bHangDown;
 			if (Y > 0.f && !bSideways)
 			{
-				LedgeHang->ClimbUp();
+				LedgeHang->Go(ARLedgeHang::EWay::Up);
 			}
 		}
 		return;
@@ -1203,7 +1205,8 @@ void AARPlayerCharacter::OnJumpInput()
 	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
 	{
-		FindAbility<UARGA_LedgeHang>()->ClimbUp();
+		UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
+		LedgeHang->Go(GetHangWay(LedgeHang->GetHangRotation().Vector()));
 		return;
 	}
 	// The press waits for the move's end and goes to the next obstacle (ParkourBufferTick); a GASP move may become a jump off its top.
@@ -1252,6 +1255,18 @@ void AARPlayerCharacter::OnJumpInput()
 		return;
 	}
 	Jump();
+}
+
+ARLedgeHang::EWay AARPlayerCharacter::GetHangWay(const FVector& Inward) const
+{
+	using ARLedgeHang::EWay;
+	if (!IsMoveInputHeld())
+	{
+		return EWay::Up;
+	}
+	const FVector Push = FRotator(0.f, GetControlRotation().Yaw, 0.f).RotateVector(FVector(LastMoveInput.Y, LastMoveInput.X, 0.0));
+	const int32 Side = ARLedgeHang::ShimmySide(Push, Inward);
+	return Side > 0 ? EWay::Right : Side < 0 ? EWay::Left : LastMoveInput.Y < 0.0 ? EWay::Down : EWay::Up;
 }
 
 bool AARPlayerCharacter::TryParkour()

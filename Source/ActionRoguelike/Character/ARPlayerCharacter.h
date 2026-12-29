@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Character/ARCharacterBase.h"
+#include "Core/ARLedgeHang.h"
 #include "ARPlayerCharacter.generated.h"
 
 class UCameraComponent;
@@ -199,7 +200,7 @@ protected:
 	/** How far (degrees) the view still has to turn to follow the hanging body. */
 	float HangViewYawLeft = 0.f;
 
-	/** While hanging, a press of up climbs and down held for HangLetGoHoldSeconds lets go. A key still held from before the hang does nothing until it is released: a run at the wall would climb at once. */
+	/** While hanging, a press of up climbs and down held for HangLetGoHoldSeconds lets go, or both take the next hold. A key still held from before the hang does nothing until it is released: a run at the wall would climb at once. */
 	void UpdateHangKeys(float DeltaSeconds);
 	bool bHangUpDownReady = false;
 	/** Down is held in this frame. */
@@ -256,6 +257,8 @@ protected:
 	/** Tries a parkour move: with GASP locomotion the traversal component, then a hang from a ledge too high for it; the parkour ability otherwise. */
 	bool TryParkour();
 	bool TryLedgeHang();
+	/** Where the held move key points from a ledge whose wall is Inward; up without one. */
+	ARLedgeHang::EWay GetHangWay(const FVector& Inward) const;
 	/** Stands up at once, without the stand-up clip, so that a probe right after sees the standing capsule. False under a low ceiling: the body stands up once there is room. */
 	bool StandUpNow();
 	/** At the edge of a high wall with the move key over it: climbs down and hangs from it. */

@@ -5,7 +5,7 @@
 #include "ActionRoguelike.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
-#include "Core/ARLedgeHang.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -25,6 +25,8 @@ namespace
 	constexpr float NextWallSearchCm = 20.f;
 	/** From this many steps before a corner on, the steps adjust to it: far enough to share the way out between two reaches. */
 	constexpr int32 CornerLookAheadSteps = 5;
+	/** How finely a hold to the side is looked for (cm). */
+	constexpr double LeapSearchStepCm = 5.0;
 
 	struct FProbeContext
 	{
@@ -272,18 +274,65 @@ namespace
 		Out.Inward = Inward;
 		Out.HangCenter = HangCenter;
 		Out.StandCenter = FVector(Stand.X, Stand.Y, Ctx.CenterZOn(Support));
+		Out.bStandable = true;
 		Out.Component = Wall.GetComponent();
 		return true;
 	}
 
-	/** The ledge at about Edge, facing Inward, for a body that comes from From; false where it is higher or lower. Moves Probe there. */
-	bool MeasureNextLedge(FProbeContext& Probe, const FARHangLedge& From, const FVector& Edge, const FVector& Inward, FARHangLedge& Out)
+	/** A tagged hold in front of the probe with its top between LowZ and HighZ: an edge under both hands and room for the body. */
+	bool MeasureHold(const FProbeContext& Ctx, float ReachCm, double LowZ, double HighZ, FARHangLedge& Out)
+	{
+		const FVector Extent(ReachCm * 0.5, ARLedgeHang::HandReach, (HighZ - LowZ) * 0.5);
+		const FVector Center = FVector(Ctx.Origin.X, Ctx.Origin.Y, (LowZ + HighZ) * 0.5) + Ctx.Forward * Extent.X;
+		TArray<FOverlapResult> Overlaps;
+		Ctx.World.OverlapMultiByChannel(Overlaps, Center, Ctx.Forward.ToOrientationQuat(), ECC_Visibility, FCollisionShape::MakeBox(Extent), Ctx.Params);
+		for (const FOverlapResult& Overlap : Overlaps)
+		{
+			const UPrimitiveComponent* Hold = Overlap.GetComponent();
+			if (!Hold || !Hold->ComponentHasTag(ARLedgeHang::HoldTag))
+			{
+				continue;
+			}
+			const double TopZ = Hold->Bounds.GetBox().Max.Z;
+			const FVector From(Ctx.Origin.X, Ctx.Origin.Y, TopZ - 2.0);
+			FHitResult Face;
+			if (TopZ < LowZ || TopZ > HighZ || !Ctx.Trace(Face, From, From + Ctx.Forward * ReachCm) || Face.GetComponent() != Hold || FMath::Abs(Face.ImpactNormal.Z) > 0.1f)
+			{
+				continue;
+			}
+			const FVector Edge(Face.ImpactPoint.X, Face.ImpactPoint.Y, TopZ);
+			const FVector Inward = (-Face.ImpactNormal).GetSafeNormal2D();
+			const auto HasHandHold = [&](double Aside)
+			{
+				const FVector At = Edge + ARLedgeHang::Rightward(Inward) * Aside + Inward * 3.0;
+				FHitResult Hit;
+				return Ctx.Trace(Hit, At + FVector(0.0, 0.0, 15.0), At - FVector(0.0, 0.0, ARLedgeHang::MaxLedgeStep)) && !Hit.bStartPenetrating;
+			};
+			FVector HangCenter = Edge - Inward * (Ctx.Radius + 2.f);
+			HangCenter.Z = ARLedgeHang::HangFeet(Edge, Inward).Z + Ctx.HalfHeight;
+			if (HasHandHold(-ARLedgeHang::HandReach) && HasHandHold(ARLedgeHang::HandReach) && Ctx.PathClear(HangCenter, HangCenter - FVector(0.0, 0.0, ARLedgeHang::LegRoom)))
+			{
+				Out = FARHangLedge();
+				Out.Edge = Edge;
+				Out.Inward = Inward;
+				Out.HangCenter = HangCenter;
+				Out.Component = Face.GetComponent();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The ledge at about Edge, facing Inward, for a body that comes from From; false where it is more than MaxRise higher or lower. Moves Probe there. */
+	bool MeasureNextLedge(FProbeContext& Probe, const FARHangLedge& From, const FVector& Edge, const FVector& Inward, FARHangLedge& Out, double MaxRise = ARLedgeHang::MaxLedgeStep)
 	{
 		const FVector Feet = ARLedgeHang::HangFeet(Edge, Inward);
 		Probe.Origin = Feet + FVector(0.0, 0.0, Probe.HalfHeight);
 		Probe.Forward = Inward;
 		Probe.FeetZ = Feet.Z;
-		return MeasureHangLedge(Probe, ARLedgeHang::WallDistance + NextWallSearchCm, Out) && FMath::Abs(Out.Edge.Z - From.Edge.Z) <= ARLedgeHang::MaxLedgeStep;
+		const float ReachCm = ARLedgeHang::WallDistance + NextWallSearchCm;
+		return (MeasureHangLedge(Probe, ReachCm, Out) && FMath::Abs(Out.Edge.Z - From.Edge.Z) <= MaxRise)
+			|| MeasureHold(Probe, ReachCm, From.Edge.Z - MaxRise, From.Edge.Z + MaxRise, Out);
 	}
 }
 
@@ -365,8 +414,9 @@ bool ARParkourProbe::FindHangLedge(const ACharacter& Character, float ReachCm, F
 		return false;
 	}
 	const FProbeContext Ctx(Character, *World);
-	return MeasureHangLedge(Ctx, ReachCm, Out) && ARLedgeHang::CanGrab(Out.Edge.Z - Ctx.FeetZ)
-		&& Ctx.PathClear(Ctx.Origin, Out.HangCenter) && ClimbPathClear(Character, Out);
+	const bool bTop = MeasureHangLedge(Ctx, ReachCm, Out) && ARLedgeHang::CanGrab(Out.Edge.Z - Ctx.FeetZ) && ClimbPathClear(Character, Out);
+	return (bTop || MeasureHold(Ctx, ReachCm, Ctx.FeetZ + ARLedgeHang::MinLedgeHeight, Ctx.FeetZ + ARLedgeHang::MaxLedgeHeight, Out))
+		&& Ctx.PathClear(Ctx.Origin, Out.HangCenter);
 }
 
 bool ARParkourProbe::FindHangLedgeBeside(const ACharacter& Character, const FARHangLedge& From, int32 Side, double Step, FARHangLedge& Out)
@@ -420,6 +470,41 @@ bool ARParkourProbe::FindHangLedgeAround(const ACharacter& Character, const FARH
 	return Ctx.PathClear(From.HangCenter, Turn) && Ctx.PathClear(Turn, Out.HangCenter);
 }
 
+bool ARParkourProbe::FindLeapLedge(const ACharacter& Character, const FARHangLedge& From, ARLedgeHang::EWay Way, FARHangLedge& Out)
+{
+	using namespace ARLedgeHang;
+	UWorld* World = Character.GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	FProbeContext Ctx(Character, *World);
+	const float ReachCm = WallDistance + NextWallSearchCm;
+	bool bFound = false;
+	if (Way == EWay::Down)
+	{
+		Ctx.Forward = From.Inward;
+		bFound = MeasureHold(Ctx, ReachCm, From.Edge.Z - LeapDown.Farthest, From.Edge.Z - LeapDown.Nearest, Out);
+	}
+	else if (Way == EWay::Up)
+	{
+		Ctx.Forward = From.Inward;
+		const double Rise = MeasureHangLedge(Ctx, ReachCm, Out) ? Out.Edge.Z - From.Edge.Z : 0.0;
+		bFound = (Rise >= LeapUp.Nearest && Rise <= LeapUp.Farthest) || MeasureHold(Ctx, ReachCm, From.Edge.Z + LeapUp.Nearest, From.Edge.Z + LeapUp.Farthest, Out);
+	}
+	else
+	{
+		// Nearest to the clip's own distance first.
+		const FVector Along = Rightward(From.Inward) * (Way == EWay::Right ? 1.0 : -1.0);
+		for (double Off = 0.0; !bFound && Off <= LeapAside.Clip - LeapAside.Nearest; Off = Off > 0.0 ? -Off : -Off + LeapSearchStepCm)
+		{
+			const double Distance = LeapAside.Clip + Off;
+			bFound = Distance <= LeapAside.Farthest && MeasureNextLedge(Ctx, From, From.Edge + Along * Distance, From.Inward, Out, MaxLeapRise);
+		}
+	}
+	return bFound && FVector::DotProduct(Out.Inward, From.Inward) >= MinWallAlignment && Ctx.PathClear(From.HangCenter, Out.HangCenter);
+}
+
 bool ARParkourProbe::FindHangLedgeBelow(const ACharacter& Character, float ReachCm, FARHangLedge& Out)
 {
 	UWorld* World = Character.GetWorld();
@@ -445,6 +530,10 @@ bool ARParkourProbe::ClimbPathClear(const ACharacter& Character, const FARHangLe
 {
 	UWorld* World = Character.GetWorld();
 	if (!World)
+	{
+		return false;
+	}
+	if (!Ledge.bStandable)
 	{
 		return false;
 	}

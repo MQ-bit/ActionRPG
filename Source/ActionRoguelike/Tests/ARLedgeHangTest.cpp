@@ -49,6 +49,18 @@ namespace
 			return AddBox(FVector(WallX + 150.f, 0.f, (TopZ + BottomZ) * 0.5f), FVector(150.f, 300.f, (TopZ - BottomZ) * 0.5f));
 		}
 
+		/** A strip for the hands on the face of a wall, 8 cm deep and 12 cm tall; the body passes it. */
+		AActor* AddHold(float Y, float TopZ, float HalfWidth = 60.f, bool bTagged = true)
+		{
+			AActor* Hold = AddBox(FVector(WallX - 4.f, Y, TopZ - 6.f), FVector(4.f, HalfWidth, 6.f));
+			CastChecked<UPrimitiveComponent>(Hold->GetRootComponent())->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+			if (bTagged)
+			{
+				Hold->GetRootComponent()->ComponentTags.Add(ARLedgeHang::HoldTag);
+			}
+			return Hold;
+		}
+
 		bool Init(FAutomationTestBase& Test, UClass* ActorClass = AAREnemyCharacter::StaticClass())
 		{
 			if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
@@ -256,7 +268,7 @@ bool FARLedgeHangClimbTest::RunTest(const FString& Parameters)
 	F.AddWall(300.f);
 	if (!TestTrue(TEXT("grabs"), F.TryHang())) { return false; }
 	TestTrue(TEXT("tags on"), F.HasHangTags());
-	F.Ability()->ClimbUp();
+	F.Ability()->Go(ARLedgeHang::EWay::Up);
 	F.Tick(1.f);
 	TestTrue(TEXT("a press on the way up is ignored: hangs"), F.HasHangTags());
 	TestEqual(TEXT("hang height"), F.FeetZ(), 300.0 - ARLedgeHang::LedgeAboveFeet, 1.0);
@@ -268,17 +280,17 @@ bool FARLedgeHangClimbTest::RunTest(const FString& Parameters)
 
 	FARHangLedge Ledge;
 	AActor* Blocker = F.AddBox(FVector(FARLedgeHangFixture::WallX + 60.f, 0.f, 380.f), FVector(20.f, 20.f, 60.f));
-	F.Ability()->ClimbUp();
+	F.Ability()->Go(ARLedgeHang::EWay::Up);
 	F.Tick(1.f);
 	TestTrue(TEXT("something stands on top: keeps hanging"), F.HasHangTags() && F.Actor->GetActorLocation().Equals(Hanging, 0.1));
 	Blocker->Destroy();
 	AActor* Beam = F.AddBox(FVector(10.f, 0.f, 420.f), FVector(20.f, 300.f, 20.f));
-	F.Ability()->ClimbUp();
+	F.Ability()->Go(ARLedgeHang::EWay::Up);
 	F.Tick(1.f);
 	TestTrue(TEXT("something came above the body: keeps hanging"), F.HasHangTags() && F.Actor->GetActorLocation().Equals(Hanging, 0.1));
 	Beam->Destroy();
 
-	F.Ability()->ClimbUp();
+	F.Ability()->Go(ARLedgeHang::EWay::Up);
 	F.Tick(1.2f);
 	TestFalse(TEXT("tags off"), F.ASC->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()) || F.ASC->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()));
 	TestEqual(TEXT("stands on the top"), F.FeetZ(), 300.0, 4.0);
@@ -379,7 +391,7 @@ bool FARLedgeHangShimmyTest::RunTest(const FString& Parameters)
 	const double HangY = F.Actor->GetActorLocation().Y;
 	F.Ability()->Shimmy(FVector::RightVector);
 	F.Tick(0.2f);
-	F.Ability()->ClimbUp();
+	F.Ability()->Go(ARLedgeHang::EWay::Up);
 	F.HoldShimmy(1, 2.2f);
 	TestFalse(TEXT("jump during a step: climbs when the step is done, even with the key held"), F.HasHangTags());
 	TestEqual(TEXT("onto the top"), F.FeetZ(), 300.0, 4.0);
@@ -509,7 +521,7 @@ bool FARLedgeHangCornerTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("on the first face again, same height and distance"), F.HasHangTags() && Facing(FVector::ForwardVector)
 			&& FMath::IsNearlyEqual(End.X, Start.X, 0.5) && FMath::IsNearlyEqual(End.Z, Start.Z, 0.5));
 	}
-	F.Ability()->ClimbUp();
+	F.Ability()->Go(ARLedgeHang::EWay::Up);
 	F.Tick(1.2f);
 	TestEqual(TEXT("climbs onto the block"), F.FeetZ(), 300.0, 4.0);
 	TestFalse(TEXT("collides with the block again"), F.HasHangTags() || F.IgnoresAnything());
@@ -601,7 +613,7 @@ bool FARLedgeHangDropInTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("outside, facing the wall"), F.Actor->GetActorLocation().X > EdgeX + ARLedgeHang::WallDistance - 1.0
 			&& FVector::DotProduct(F.Actor->GetActorForwardVector(), -Over) > 0.999);
 	}
-	F.Ability()->ClimbUp();
+	F.Ability()->Go(ARLedgeHang::EWay::Up);
 	F.Tick(1.2f);
 	TestEqual(TEXT("and back up"), F.FeetZ(), 300.0, 4.0);
 	TestFalse(TEXT("collides with the platform again"), F.HasHangTags() || F.IgnoresAnything());
@@ -688,6 +700,176 @@ bool FARLedgeHangKeysTest::RunTest(const FString& Parameters)
 	F.FinishStep();
 	F.HoldKeys(1.f, 0.f, 0.5f);
 	TestTrue(TEXT("right, into the wall, does nothing"), F.Ability()->IsOnLedge());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangHoldTest, "ActionRoguelike.LedgeHang.Holds", AR_TEST_FLAGS)
+bool FARLedgeHangHoldTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this)) { return false; }
+	F.AddWall(600.f);
+
+	AActor* Plain = F.AddHold(0.f, 280.f, 60.f, false);
+	TestFalse(TEXT("a strip without the tag"), F.Finds());
+	Plain->Destroy();
+	AActor* Narrow = F.AddHold(0.f, 280.f, 20.f);
+	TestFalse(TEXT("too narrow for both hands"), F.Finds());
+	Narrow->Destroy();
+	for (const float Height : {200.f, 330.f})
+	{
+		AActor* Other = F.AddHold(0.f, Height);
+		TestFalse(FString::Printf(TEXT("at %.0f cm"), Height), F.Finds());
+		Other->Destroy();
+	}
+
+	F.AddHold(60.f, 280.f, 120.f);
+	FARHangLedge Ledge;
+	TestTrue(TEXT("280 cm strip"), ARParkourProbe::FindHangLedge(*F.Actor, 120.f, Ledge) && !Ledge.bStandable);
+	TestTrue(TEXT("its edge"), Ledge.Edge.Equals(FVector(FARLedgeHangFixture::WallX - 8.0, 0.0, 280.0), 0.5));
+	if (!TestTrue(TEXT("hangs"), F.HangAtOrigin())) { return false; }
+	TestEqual(TEXT("hang height"), F.FeetZ(), 280.0 - ARLedgeHang::LedgeAboveFeet, 1.0);
+	F.Ability()->Go(ARLedgeHang::EWay::Up);
+	F.Tick(1.f);
+	TestTrue(TEXT("no top and nothing above: hangs on"), F.Ability()->IsOnLedge());
+	F.HoldShimmy(1, 5.f);
+	F.FinishStep();
+	TestEqual(TEXT("walks along it to its end"), F.Actor->GetActorLocation().Y, 2.0 * ARLedgeHang::ShimmyStep, 1.0);
+	F.Ability()->Go(ARLedgeHang::EWay::Down);
+	F.Tick(1.5f);
+	TestTrue(TEXT("nothing below: lets go"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), 0.0, 4.0));
+	TestFalse(TEXT("collides with everything again"), F.IgnoresAnything());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangLeapTest, "ActionRoguelike.LedgeHang.Leaps", AR_TEST_FLAGS)
+bool FARLedgeHangLeapTest::RunTest(const FString& Parameters)
+{
+	using ARLedgeHang::EWay;
+	FARLedgeHangFixture F;
+	if (!F.Init(*this)) { return false; }
+	/** Where a leap from the hold at the origin ends, from where it began. */
+	const auto Leaps = [&F, this](EWay Way)
+	{
+		TestTrue(TEXT("hangs before the leap"), F.HangAtOrigin());
+		const FVector Before = F.Actor->GetActorLocation();
+		F.Ability()->Go(Way);
+		F.Tick(1.5f);
+		return F.Ability()->IsOnLedge() ? F.Actor->GetActorLocation() - Before : FVector(ForceInit);
+	};
+
+	// Two walls to stand on with a gap between them.
+	const auto AddPiece = [&F](float FromY, float ToY, float TopZ)
+	{
+		return F.AddBox(FVector(FARLedgeHangFixture::WallX + 150.f, (FromY + ToY) * 0.5f, TopZ * 0.5f), FVector(150.f, (ToY - FromY) * 0.5f, TopZ * 0.5f));
+	};
+	AActor* Near = AddPiece(-40.f, 40.f, 300.f);
+	for (const float Side : {-1.f, 1.f})
+	{
+		const EWay Way = Side > 0.f ? EWay::Right : EWay::Left;
+		const auto AddFar = [&](float FromY, float TopZ) { return AddPiece(FMath::Min(Side * FromY, Side * 400.f), FMath::Max(Side * FromY, Side * 400.f), TopZ); };
+		AActor* Far = AddFar(110.f, 300.f);
+		const FVector Way155 = Leaps(Way);
+		TestTrue(FString::Printf(TEXT("side %.0f: over the gap, %s"), Side, *Way155.ToString()), Way155.Equals(FVector(0.0, Side * ARLedgeHang::LeapAside.Clip, 0.0), 1.0));
+		Far->Destroy();
+		Far = AddFar(150.f, 310.f);
+		const FVector Way180 = Leaps(Way);
+		TestTrue(FString::Printf(TEXT("side %.0f: a wider gap, 10 cm higher, %s"), Side, *Way180.ToString()), Way180.Equals(FVector(0.0, Side * 180.0, 10.0), 1.0));
+		AActor* Pillar = F.AddBox(FVector(40.f, Side * 100.f, 200.f), FVector(20.f, 10.f, 200.f));
+		TestTrue(TEXT("something in the gap: climbs instead"), F.HangAtOrigin());
+		F.Ability()->Go(Way);
+		F.Tick(1.5f);
+		TestEqual(TEXT("stands on the near wall"), F.FeetZ(), 300.0, 4.0);
+		Pillar->Destroy();
+		Far->Destroy();
+		Far = AddFar(170.f, 300.f);
+		TestTrue(TEXT("too far to leap: climbs instead"), F.HangAtOrigin());
+		F.Ability()->Go(Way);
+		F.Tick(1.5f);
+		TestEqual(TEXT("stands on the near wall"), F.FeetZ(), 300.0, 4.0);
+		Far->Destroy();
+	}
+	Near->Destroy();
+
+	// Holds above each other on a tall wall, and its top above them.
+	AActor* Wall = F.AddWall(470.f);
+	F.AddHold(0.f, 300.f);
+	AActor* Upper = F.AddHold(0.f, 380.f);
+	FVector Way = Leaps(EWay::Up);
+	TestTrue(FString::Printf(TEXT("to the hold above, %s"), *Way.ToString()), Way.Equals(FVector(0.0, 0.0, 80.0), 1.0));
+	F.Ability()->Go(EWay::Up);
+	F.Tick(1.5f);
+	TestTrue(TEXT("from there to the top of the wall"), F.Ability()->IsOnLedge() && FMath::IsNearlyEqual(F.FeetZ(), 470.0 - ARLedgeHang::LedgeAboveFeet, 1.0));
+	F.Ability()->Go(EWay::Up);
+	F.Tick(1.5f);
+	TestTrue(TEXT("and onto it"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), 470.0, 4.0));
+	Upper->Destroy();
+	Upper = F.AddHold(0.f, 420.f);
+	TestTrue(TEXT("120 cm up is too far: hangs on"), Leaps(EWay::Up).IsNearlyZero(1.0) && F.Ability()->IsOnLedge());
+	Upper->Destroy();
+	Wall->Destroy();
+
+	F.AddWall(700.f);
+	F.AddHold(0.f, 400.f);
+	F.HangAtOrigin();
+	F.Ability()->Go(EWay::Up);
+	F.Tick(1.5f);
+	TestTrue(TEXT("a hold 100 cm above"), FMath::IsNearlyEqual(F.FeetZ(), 400.0 - ARLedgeHang::LedgeAboveFeet, 1.0));
+	F.Ability()->Go(EWay::Down);
+	F.Tick(1.5f);
+	TestTrue(TEXT("and back down to the first"), F.Ability()->IsOnLedge() && FMath::IsNearlyEqual(F.FeetZ(), 300.0 - ARLedgeHang::LedgeAboveFeet, 1.0));
+
+	F.Ability()->Go(EWay::Up);
+	F.Tick(0.1f);
+	F.Ability()->LetGo();
+	F.Ability()->Go(EWay::Down);
+	TestFalse(TEXT("keys on the way do nothing"), F.Ability()->IsOnLedge() || !F.HasHangTags());
+	F.Actor->Stagger(FVector::ZeroVector, 0.5f);
+	F.Tick(0.2f);
+	TestFalse(TEXT("hit on the way: over"), F.HasHangTags() || F.IgnoresAnything());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangLeapKeysTest, "ActionRoguelike.LedgeHang.LeapKeys", AR_TEST_FLAGS)
+bool FARLedgeHangLeapKeysTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
+	AARPlayerCharacter* Player = CastChecked<AARPlayerCharacter>(F.Actor);
+	F.AddWall(700.f);
+	F.AddHold(0.f, 300.f, 60.f);
+	F.AddHold(155.f, 300.f, 40.f);
+	F.AddHold(0.f, 400.f, 60.f);
+	const auto At = [&F](double Y, double LedgeZ)
+	{
+		return F.Ability()->IsOnLedge() && FMath::IsNearlyEqual(F.Actor->GetActorLocation().Y, Y, 2.0) && FMath::IsNearlyEqual(F.FeetZ(), LedgeZ - ARLedgeHang::LedgeAboveFeet, 1.0);
+	};
+	if (!TestTrue(TEXT("hangs"), F.HangAtOrigin())) { return false; }
+
+	F.HoldKeys(1.f, 0.f, 0.04f);
+	Player->ARJump();
+	F.HoldKeys(1.f, 0.f, 0.3f);
+	F.Tick(1.5f);
+	TestTrue(TEXT("right and jump: to the hold on the right"), At(155.0, 300.0));
+	F.HoldKeys(-1.f, 0.f, 0.04f);
+	Player->ARJump();
+	F.Tick(1.5f);
+	TestTrue(TEXT("left and jump: back"), At(0.0, 300.0));
+	F.Tick(0.2f);
+	Player->ARJump();
+	F.Tick(1.5f);
+	TestTrue(TEXT("jump alone: to the hold above"), At(0.0, 400.0));
+	F.HoldKeys(0.f, -1.f, 1.5f);
+	TestTrue(TEXT("down held: to the hold below, once a press"), At(0.0, 300.0));
+	F.Tick(0.1f);
+	F.HoldKeys(0.f, 1.f, 1.f);
+	TestTrue(TEXT("up: to the hold above, once a press"), At(0.0, 400.0));
+	F.HoldKeys(0.f, -1.f, 0.04f);
+	Player->ARJump();
+	F.Tick(1.5f);
+	TestTrue(TEXT("down and jump: at once to the hold below"), At(0.0, 300.0));
+	F.HoldKeys(0.f, -1.f, 0.5f);
+	TestFalse(TEXT("nothing below: down lets go"), F.HasHangTags());
 	return true;
 }
 

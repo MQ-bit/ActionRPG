@@ -11,7 +11,7 @@ class UAnimMontage;
 class UAnimSequenceBase;
 
 /**
- * Jumps to a ledge too high to climb in one move, or climbs down to one from on top (DropIn), and hangs from it by the hands, moving along it, until ClimbUp or LetGo. Active the whole
+ * Jumps to a ledge too high to climb in one move, or climbs down to one from on top (DropIn), and hangs from it by the hands, moving along it, from hold to hold, until Go or LetGo leaves the ledge. Active the whole
  * time and holds State.Hanging and State.Parkouring, so everything a parkour move blocks stays blocked. Without the clips (git-ignored)
  * or an anim instance the capsule moves along the same way without an animation.
  */
@@ -37,10 +37,13 @@ public:
 	/** Turns around and climbs down to hang from the edge the character stands at, when Push (world) goes over it. False where it cannot hang there. */
 	bool DropIn(const FVector& Push);
 
-	/** Climbs onto the ledge. Waits for the end of a step sideways; ignored during the grab, and while something is in the way. */
-	void ClimbUp();
+	/**
+	 * Up: climbs onto the ledge, or leaps to the hold above where there is no top to stand on. Down: drops to the hold below, or lets go. To a side: leaps across
+	 * the gap there, or climbs. Waits for the end of a step sideways; ignored during any other move, and while something is in the way.
+	 */
+	void Go(ARLedgeHang::EWay Way);
 
-	/** Drops from the ledge. Ignored on the way to the ledge and during the climb. */
+	/** Drops from the ledge. Ignored on the way to a ledge and during the climb. */
 	void LetGo();
 
 	/** Moves one step along the ledge towards Direction (world), or around its corner, up to where the ledge goes on. Ignored during any other move: call it as long as the key is held. */
@@ -88,6 +91,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> InsideCornerAnim[2];
 
+	/** To the hold to the left, to the right, above and below (ARLedgeHang::EWay). */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> LeapAnim[4];
+
+	/** The leaps up and down with left and right swapped. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> MirroredLeapAnim[2];
+
 	/** Time (s) in GrabAnim at which the hands are on the ledge and the body has stopped rising. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
 	float GrabContactTime = 0.73f;
@@ -116,6 +127,7 @@ private:
 		Dropping,
 		Hanging,
 		Shimmying,
+		Leaping,
 		Climbing
 	};
 
@@ -132,6 +144,8 @@ private:
 	void IgnoreWalls(double Aside = 0.0);
 	/** Keeps the legs out of the wall while Montage lifts the body. */
 	void BeginClimbIK(UAnimMontage* Montage);
+	bool Climb();
+	bool Leap(ARLedgeHang::EWay Way);
 	void FinishClimb();
 
 	bool HasReachedLedge() const;
@@ -144,7 +158,8 @@ private:
 	int32 StepSide = 0;
 	bool bStepTurnsCorner = false;
 	EPhase Phase = EPhase::None;
-	bool bClimbAfterStep = false;
+	/** Pressed during a step sideways. */
+	TOptional<ARLedgeHang::EWay> AfterStep;
 	/** On only while DropIn starts the ability. */
 	bool bDroppingIn = false;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> IgnoredWalls;
