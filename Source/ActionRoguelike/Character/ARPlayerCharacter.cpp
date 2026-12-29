@@ -24,6 +24,7 @@
 #include "GAS/ARGA_Throw.h"
 #include "GAS/ARGameplayTags.h"
 #include "InputActionValue.h"
+#include "Character/ARCameraBoomComponent.h"
 #include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARGaspTraversalComponent.h"
 #include "Character/ARLockOnComponent.h"
@@ -64,7 +65,7 @@ AARPlayerCharacter::AARPlayerCharacter()
 	GetCharacterMovement()->MaxWalkSpeedCrouched = 150.f;
 	GetCharacterMovement()->MaxWalkSpeed = JogSpeed;
 
-	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
+	CameraBoom = CreateDefaultSubobject<UARCameraBoomComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
 	CameraBoom->TargetArmLength = 400.f;
 	CameraBoom->bUsePawnControlRotation = true;
