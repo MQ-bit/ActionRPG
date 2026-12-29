@@ -18,6 +18,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Throw/ARThrowComponent.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -373,9 +374,41 @@ bool FARCameraVaultTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("another wall still stops the camera"), CameraDistance() < 250.f);
 	Other->GetOwner()->Destroy();
 
-	Player->SetActorLocation(FVector(500.f, 0.f, 98.f));
-	Wait(1.5f);
+	// The view passes the wall from straight through to just over its top, where a landing decides whether it touches.
+	for (const float Fps : {60.f, 30.f})
+	{
+		for (double WallTop = 60.0; WallTop <= 120.0; WallTop += 2.0)
+		{
+			Wall->SetWorldLocation(FVector(-80.0, 0.0, WallTop / 2.0));
+			Wall->SetWorldScale3D(FVector(0.4, 4.0, WallTop / 100.0));
+			Player->SetActorLocation(FVector(0.f, 0.f, 128.f));
+			Player->BeginVaultCamera(*Wall, FVector(-100.0, 0.0, 90.0), 0.0);
+			Wait(1.f);
+			const double StepCm = 540.0 / Fps;
+			FVector Camera = Boom->GetSocketLocation(USpringArmComponent::SocketName);
+			double BiggestStep = 0.0;
+			for (double X = 0.0; X < 700.0; X += StepCm)
+			{
+				const double Height = FMath::Max(98.0, 128.0 - X * 0.6);
+				if (Height > 98.0)
+				{
+					// The move itself keeps the wall in mind until it lands.
+					Player->BeginVaultCamera(*Wall, FVector(-100.0, 0.0, 90.0), 0.0);
+				}
+				Player->SetActorLocation(FVector(X, 0.0, Height));
+				WorldWrapper.TickTestWorld(1.f / Fps);
+				const FVector Now = Boom->GetSocketLocation(USpringArmComponent::SocketName);
+				BiggestStep = FMath::Max(BiggestStep, FVector::Dist(Camera, Now));
+				Camera = Now;
+			}
+			if (BiggestStep > StepCm * 1.5)
+			{
+				AddError(FString::Printf(TEXT("running away from a %.0f cm wall at %.0f fps the trailing camera jumps %.0f cm"), WallTop, Fps, BiggestStep));
+			}
+		}
+	}
 	TestTrue(TEXT("away from the wall the collision test is back"), Boom->bDoCollisionTest);
+	Wait(1.5f);
 	TestEqual(TEXT("and so is the height"), static_cast<float>(Boom->GetRelativeLocation().Z), RestZ, 1.f);
 
 	Player->BeginVaultCamera(*Wall, Ledge, 0.0);
@@ -384,6 +417,57 @@ bool FARCameraVaultTest::RunTest(const FString& Parameters)
 	Wall->GetOwner()->Destroy();
 	Wait(1.5f);
 	TestTrue(TEXT("a wall destroyed meanwhile gives the camera back"), Boom->bDoCollisionTest);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARCameraLagTest, "ActionRoguelike.Camera.TrailsBodyExceptAiming", AR_TEST_FLAGS)
+bool FARCameraLagTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	AARPlayerCharacter* Player = WorldWrapper.GetTestWorld()->SpawnActor<AARPlayerCharacter>();
+	USpringArmComponent* Boom = Player ? Player->FindComponentByClass<USpringArmComponent>() : nullptr;
+	UARThrowComponent* Hand = Player ? Player->FindComponentByClass<UARThrowComponent>() : nullptr;
+	if (!TestNotNull(TEXT("player with a camera boom"), Boom) || !TestNotNull(TEXT("and a throw component"), Hand))
+	{
+		return false;
+	}
+	constexpr double StepCm = 8.0;
+	auto Run = [&](int32 Frames)
+	{
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			Player->AddActorWorldOffset(FVector(StepCm, 0.0, 0.0));
+			WorldWrapper.TickTestWorld(1.f / 60.f);
+		}
+	};
+	// How far the view is behind where it would be without lag.
+	auto Trail = [&]()
+	{
+		return Boom->GetComponentLocation().X - Boom->TargetArmLength + Boom->SocketOffset.X - Boom->GetSocketLocation(USpringArmComponent::SocketName).X;
+	};
+
+	WorldWrapper.TickTestWorld(1.f / 60.f);
+	TestEqual(TEXT("standing: no trail"), Trail(), 0.0, 0.1);
+	Run(1);
+	TestTrue(TEXT("a sudden start hardly moves the view in its first frame"), Trail() > StepCm * 0.7);
+	Run(60);
+	TestEqual(TEXT("running: the view trails the body"), Trail(), 40.0, 3.0);
+
+	Hand->StartAim();
+	Run(60);
+	TestEqual(TEXT("aiming: no trail"), Trail(), 0.0, 0.5);
+	Hand->StopAim();
+	Run(90);
+	TestEqual(TEXT("aim over: it trails again"), Trail(), 40.0, 3.0);
+
+	Player->AddActorWorldOffset(FVector(3000.0, 0.0, 0.0));
+	WorldWrapper.TickTestWorld(1.f / 60.f);
+	TestTrue(TEXT("a teleport leaves the view at most 1 m behind"), Trail() <= 100.1);
 	return true;
 }
 

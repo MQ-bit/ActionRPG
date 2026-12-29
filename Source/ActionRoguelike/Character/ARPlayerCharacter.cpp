@@ -68,6 +68,10 @@ AARPlayerCharacter::AARPlayerCharacter()
 	CameraBoom->SetupAttachment(RootComponent);
 	CameraBoom->TargetArmLength = 400.f;
 	CameraBoom->bUsePawnControlRotation = true;
+	// Without lag a sudden speed change of the body, like the start of a parkour move, jolts the whole view (parkour ADR-43).
+	CameraBoom->bEnableCameraLag = true;
+	CameraBoom->CameraLagSpeed = 10.f;
+	CameraBoom->CameraLagMaxDistance = 100.f;
 
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
@@ -399,6 +403,9 @@ void AARPlayerCharacter::UpdateAimCamera(float DeltaSeconds)
 		DeltaSeconds, AimCameraInterpSpeed);
 	CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, bAiming ? AimSocketOffset : FollowSocketOffset,
 		DeltaSeconds, AimCameraInterpSpeed);
+	// Not switched off at once: the view would jump by the distance it trails.
+	CameraBoom->CameraLagSpeed = FMath::FInterpTo(CameraBoom->CameraLagSpeed, bAiming ? AimCameraLagSpeed : FollowCameraLagSpeed,
+		DeltaSeconds, AimCameraInterpSpeed);
 }
 
 void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
@@ -457,15 +464,18 @@ void AARPlayerCharacter::UpdateVaultCamera(float DeltaSeconds)
 	{
 		UPrimitiveComponent* Wall = VaultedWall.Get();
 		const FRotator View = CameraBoom->GetTargetRotation();
-		const FVector Arm = View.RotateVector(CameraBoom->SocketOffset) - View.Vector() * CameraBoom->TargetArmLength;
+		const FVector Trail = CameraBoom->PreviousDesiredLoc - CameraBoom->PreviousArmOrigin;
+		const FVector Arm = Trail + View.RotateVector(CameraBoom->SocketOffset) - View.Vector() * CameraBoom->TargetArmLength;
 		const FVector Pivot = CameraBoom->GetComponentLocation() + CameraBoom->TargetOffset;
 		const FVector LowPivot = Pivot - FVector(0.f, 0.f, VaultCameraRaise);
 		const FCollisionShape Probe = FCollisionShape::MakeSphere(CameraBoom->ProbeSize);
 
 		// Measured without the raise: the raised camera sees over the wall, and lowering it then would drop it behind the wall again.
+		// Measured wider than the boom's own probe: the trail is last frame's, so a wall the view only grazes could still catch the camera.
+		const FCollisionShape WideProbe = FCollisionShape::MakeSphere(CameraBoom->ProbeSize * 2.f);
 		FHitResult Hit;
-		const bool bNear = FVector::DistSquared2D(GetActorLocation(), VaultedLedge) < FMath::Square(CameraBoom->TargetArmLength);
-		if (Wall && (IsDoingTraversal() || (bNear && Wall->SweepComponent(Hit, LowPivot, LowPivot + Arm, FQuat::Identity, Probe))))
+		const bool bNear = FVector::DistSquared2D(GetActorLocation(), VaultedLedge) < FMath::Square(CameraBoom->TargetArmLength + CameraBoom->CameraLagMaxDistance);
+		if (Wall && (IsDoingTraversal() || (bNear && Wall->SweepComponent(Hit, LowPivot, LowPivot + Arm, FQuat::Identity, WideProbe))))
 		{
 			// The boom cannot ignore a single component, so its own test is off only while nothing else is in the way.
 			FCollisionQueryParams Params(SCENE_QUERY_STAT(ARVaultCamera), false, this);
@@ -633,6 +643,7 @@ void AARPlayerCharacter::BeginPlay()
 	FollowArmLength = CameraBoom->TargetArmLength;
 	FollowSocketOffset = CameraBoom->SocketOffset;
 	FollowTargetOffset = CameraBoom->TargetOffset;
+	FollowCameraLagSpeed = CameraBoom->CameraLagSpeed;
 	// The shadow stays when the camera hides the body against a wall, so the player still sees where the character is.
 	TArray<USceneComponent*> BodyParts;
 	GetMesh()->GetChildrenComponents(true, BodyParts);

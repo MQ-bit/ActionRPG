@@ -209,6 +209,7 @@ protected:
 	float FollowArmLength = 0.f;
 	FVector FollowSocketOffset = FVector::ZeroVector;
 	FVector FollowTargetOffset = FVector::ZeroVector;
+	float FollowCameraLagSpeed = 0.f;
 
 	/** The body faces the camera while locked on or aiming, and the move direction otherwise. */
 	void UpdateFacing();
@@ -562,6 +563,10 @@ protected:
 	/** How fast the camera moves between the follow view and the aim view; 0 switches at once. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
 	float AimCameraInterpSpeed = 10.f;
+
+	/** Camera lag speed while aiming: high enough that the view does not trail the body. The boom's own value holds otherwise. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "0"))
+	float AimCameraLagSpeed = 100.f;
 
 	/** How far (cm) the camera's pivot moves away from the wall while hanging from a ledge. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0"))
