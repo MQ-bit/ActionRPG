@@ -480,6 +480,7 @@ bool ARParkourProbe::FindLeapLedge(const ACharacter& Character, const FARHangLed
 	}
 	FProbeContext Ctx(Character, *World);
 	const float ReachCm = WallDistance + NextWallSearchCm;
+	const FVector Inward = Way == EWay::Back ? -From.Inward : From.Inward;
 	bool bFound = false;
 	if (Way == EWay::Down)
 	{
@@ -495,14 +496,21 @@ bool ARParkourProbe::FindLeapLedge(const ACharacter& Character, const FARHangLed
 	else
 	{
 		// Nearest to the clip's own distance first.
-		const FVector Along = Rightward(From.Inward) * (Way == EWay::Right ? 1.0 : -1.0);
-		for (double Off = 0.0; !bFound && Off <= LeapAside.Clip - LeapAside.Nearest; Off = Off > 0.0 ? -Off : -Off + LeapSearchStepCm)
+		const FVector Along = Way == EWay::Back ? -From.Inward : Rightward(From.Inward) * (Way == EWay::Right ? 1.0 : -1.0);
+		const FLeap& Reach = Way == EWay::Back ? LeapBack : LeapAside;
+		for (double Off = 0.0; !bFound && Off <= Reach.Clip - Reach.Nearest; Off = Off > 0.0 ? -Off : -Off + LeapSearchStepCm)
 		{
-			const double Distance = LeapAside.Clip + Off;
-			bFound = Distance <= LeapAside.Farthest && MeasureNextLedge(Ctx, From, From.Edge + Along * Distance, From.Inward, Out, MaxLeapRise);
+			const double Distance = Reach.Clip + Off;
+			bFound = Distance <= Reach.Farthest && MeasureNextLedge(Ctx, From, From.Edge + Along * Distance, Inward, Out, MaxLeapRise);
+		}
+		if (bFound && Way == EWay::Back)
+		{
+			// Looked for from where the body would hang: the wall itself may be a little nearer or farther.
+			const double Between = FVector::DotProduct(Out.Edge - From.Edge, Along);
+			bFound = Between >= LeapBack.Nearest - 1.0 && Between <= LeapBack.Farthest + 1.0;
 		}
 	}
-	return bFound && FVector::DotProduct(Out.Inward, From.Inward) >= MinWallAlignment && Ctx.PathClear(From.HangCenter, Out.HangCenter);
+	return bFound && FVector::DotProduct(Out.Inward, Inward) >= MinWallAlignment && Ctx.PathClear(From.HangCenter, Out.HangCenter);
 }
 
 bool ARParkourProbe::FindHangLedgeBelow(const ACharacter& Character, float ReachCm, FARHangLedge& Out)

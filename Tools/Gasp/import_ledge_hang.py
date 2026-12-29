@@ -7,7 +7,7 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pack_clips import E, FPS, WORLD, carriers, faster, hold_root, join, log, mix, pose_at, read_frames, retarget_clips, retargeted, smooth, start as run_in_editor, start_at
+from pack_clips import E, FPS, WORLD, carriers, faster, hold_root, join, log, mix, pose_at, put_root, read_frames, retarget_clips, retargeted, smooth, start as run_in_editor, start_at
 from pack_clips import write as write_clip, write_mirror
 
 OUT = "/Game/Parkour/LedgeHang/A_LedgeHang_"
@@ -28,6 +28,7 @@ CLIPS = {
     "LeapRight": "Traversal_Climb_Leap_Right",
     "LeapUp": "Traversal_Climb_Leap_Up",
     "LeapDown": "Traversal_Climb_ReleaseGrip_Recover_Hold",
+    "LeapBack": "Traversal_Climb_Leap_Behind",
 }
 
 # The fingers end this far (cm) in front of where the braced idle has them, clear of the wall.
@@ -43,12 +44,14 @@ LEG_SIZES = {"calf_l": 7.0, "calf_r": 7.0, "foot_l": 6.0, "foot_r": 6.0, "ball_l
 PATHS = {}
 # The leaps of the pack go twice as far as a person can jump: the hands hold as in the pack, only the way through the air is shorter, and it falls
 # with gravity (ADR-49). Seconds of the pack's clip: from, last hand off, first hand on, to; the hand that holds before and after (b: both);
-# where the root goes (cm: left, up); frames in the air; frames to mix from the idle and back to it.
+# where the root goes (cm: left, into the wall, up) and turns (degrees); frames in the air; frames to mix from the idle and back to it.
 LEAPS = {
-    "LeapLeft": ((0.30, 0.767, 1.033, 1.133), "r", "l", (155, 0), 11, 9, 11),
-    "LeapRight": ((0.30, 0.767, 1.033, 1.133), "l", "r", (-155, 0), 11, 9, 11),
-    "LeapUp": ((0.0, 0.367, 0.633, 0.75), "b", "l", (0, 88), 11, 8, 11),
-    "LeapDown": ((0.2, 0.2, 0.4, 0.55), "b", "b", (0, -120), 11, 9, 11),
+    "LeapLeft": ((0.30, 0.767, 1.033, 1.133), "r", "l", (155, 0, 0), 0, 11, 9, 11),
+    "LeapRight": ((0.30, 0.767, 1.033, 1.133), "l", "r", (-155, 0, 0), 0, 11, 9, 11),
+    "LeapUp": ((0.0, 0.367, 0.633, 0.75), "b", "l", (0, 0, 88), 0, 11, 8, 11),
+    "LeapDown": ((0.2, 0.2, 0.4, 0.55), "b", "b", (0, 0, -120), 0, 11, 9, 11),
+    # Between walls 265 apart.
+    "LeapBack": ((0.30, 0.70, 1.0, 1.133), "l", "r", (0, 2 * WALL - 265, 0), 180, 13, 9, 11),
 }
 # Length (s) and how far the root goes (cm: sideways, away from or into the wall, up) for the constants in ARLedgeHang.h.
 EXPECTED = {
@@ -68,6 +71,7 @@ EXPECTED = {
     "LeapRight": (None, (155, 0, 0)),
     "LeapUp": (None, (0, 0, 88)),
     "LeapDown": (None, (0, 0, 120)),
+    "LeapBack": (None, (0, 199, 0)),
 }
 TOLERANCE_CM = 2.0
 TOLERANCE_S = 0.03
@@ -179,14 +183,16 @@ def reach(frame, hand, tip):
         frame[bone] = new.multiply(parent.inverse())
 
 
-def clear_wall(frames):
-    """Moves the body away from the wall where a leg would be in it, evenly over the frames around."""
-    deep = [max(0.0, max(from_root(frame, bone).translation.y + size for bone, size in LEG_SIZES.items()) - WALL) for frame in frames]
+def clear_wall(frames, hang):
+    """Moves the body away from the wall where a leg would be in it, evenly over the frames around. hang: the root of a body that hangs on that wall."""
+    depth = lambda frame, bone: from_root(frame, bone).multiply(frame["root"]).multiply(hang.inverse()).translation.y
+    deep = [max(0.0, max(depth(frame, bone) + size for bone, size in LEG_SIZES.items()) - WALL) for frame in frames]
     wide = [max(deep[max(0, i - 3):i + 4]) for i in range(len(deep))]
     for index, frame in enumerate(frames):
         near = [wide[min(max(i, 0), len(wide) - 1)] for i in range(index - 3, index + 4)]
         ends = smooth(index / 4) * smooth((len(frames) - 1 - index) / 4)
-        shift_body(frame, unreal.Vector(0, -sum(near) / len(near) * ends, 0))
+        away = hang.rotation.rotate_vector(unreal.Vector(0, -sum(near) / len(near) * ends, 0))
+        shift_body(frame, frame["root"].rotation.unrotate_vector(away))
 
 
 def shift_body(frame, shift):
@@ -197,18 +203,21 @@ def shift_body(frame, shift):
 
 def leap(role, idle):
     """The root stands still while a hand holds, and that hand stays where the idle has it."""
-    (start, off, on, end), before, after, (left, up), air, mix_in, mix_out = LEAPS[role]
+    (start, off, on, end), before, after, way, turn, air, mix_in, mix_out = LEAPS[role]
     first, last = read_frames(role), read_frames(role)
     hold_root(first, first[0]["root"])
     hold_root(last, last[-1]["root"])
     pelvis = lambda time: sample(first, time)["pelvis"].translation
-    go = unreal.Vector(left, 0, up)
+    go = unreal.Vector(*way)
+    around = lambda part: unreal.Transform(go * part, unreal.Rotator(0, 0, turn * smooth(part)))
+    # What the body does after the leap, seen from where it starts.
+    there = lambda at: around(1.0).transform_location(at)
 
     def held(frame, hand):
         shift_body(frame, fingertip(idle, hand) - fingertip(frame, hand))
         return frame
 
-    across = held(sample(last, on), after)["pelvis"].translation + go - held(sample(first, off) if off > start else dict(idle), before)["pelvis"].translation
+    across = there(held(sample(last, on), after)["pelvis"].translation) - held(sample(first, off) if off > start else dict(idle), before)["pelvis"].translation
     fall = unreal.Vector(0, 0, GRAVITY * air / FPS / 2)
     take_off, landing = across / (air / FPS) + fall, across / (air / FPS) - fall
 
@@ -230,23 +239,27 @@ def leap(role, idle):
     finish = times(on, end, landing.length())
     finish += [end] * max(0, mix_out + 1 - len(finish))
     rest = [held(mix(sample(last, time), idle, smooth((index - len(finish) + 1 + mix_out) / mix_out)), after) for index, time in enumerate(finish)]
-    released, caught = out[-1]["pelvis"].translation, rest[0]["pelvis"].translation + go
-    root = lambda move: unreal.Transform(idle["root"].translation + move, idle["root"].rotation.rotator(), idle["root"].scale3d)
+    released, caught = out[-1]["pelvis"].translation, there(rest[0]["pelvis"].translation)
+    begins, ends = idle["root"], around(1.0).multiply(idle["root"])
     for index in range(1, air):
         part = index / air
         rise = unreal.Vector(0, 0, GRAVITY * (air / FPS) ** 2 * part * (1 - part) / 2)
         frame = from_idle(off + (on - off) * part, len(begin) - 1 + index)
+        shift_body(frame, released + (caught - released) * part + rise - frame["pelvis"].translation)
+        frame["root"] = begins
         # The capsule goes straight over a gap, but up and down with the body.
-        move = go * part + (rise if up else rise * 0.0)
-        shift_body(frame, released + (caught - released) * part + rise - move - frame["pelvis"].translation)
-        frame["root"] = root(move)
+        root = around(part)
+        root.translation += rise if go.z else rise * 0.0
+        put_root(frame, root.multiply(begins))
         out.append(frame)
     for frame in rest:
-        frame["root"] = root(go)
+        frame["root"] = ends
     for frame in out[:len(begin)]:
-        frame["root"] = root(go * 0.0)
+        frame["root"] = begins
     out += rest
-    clear_wall(out)
+    clear_wall(out, begins)
+    if turn:
+        clear_wall(out, ends)
     # A hand is on its hold as long as it holds the body, and the other one once it is there; it leaves and comes back over a few frames.
     leaves, comes = len(begin) - 1, len(begin) - 1 + air
     for index, frame in enumerate(out):
@@ -303,7 +316,7 @@ def bake():
 def bake_leaps(idle):
     for role in LEAPS:
         leap(role, idle)
-    for role in ("LeapUp", "LeapDown"):
+    for role in ("LeapUp", "LeapDown", "LeapBack"):
         write_mirror(OUT + role)
 
 

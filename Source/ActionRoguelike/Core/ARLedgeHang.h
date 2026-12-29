@@ -83,7 +83,9 @@ namespace ARLedgeHang
 		Left,
 		Right,
 		Up,
-		Down
+		Down,
+		/** To the wall behind. */
+		Back
 	};
 
 	/** 1 right, -1 left, 0 neither. */
@@ -102,7 +104,9 @@ namespace ARLedgeHang
 	constexpr FLeap LeapAside{120.0, 155.0, 185.0};
 	constexpr FLeap LeapUp{70.0, 88.0, 105.0};
 	constexpr FLeap LeapDown{90.0, 120.0, 150.0};
-	/** How much higher or lower the hold to the side may be. */
+	/** From wall to wall. */
+	constexpr FLeap LeapBack{235.0, 265.0, 295.0};
+	/** How much higher or lower the hold to the side or behind may be. */
 	constexpr double MaxLeapRise = 15.0;
 
 	/** A jump catches a ledge LedgeHeight above its feet by itself, once it is high enough for the clip or rises no more, unless the body moves or is pushed away from the wall. */
