@@ -646,8 +646,19 @@ bool FARLedgeHangKeysTest::RunTest(const FString& Parameters)
 		F.HoldKeys(0.f, Up, 2.f);
 		TestTrue(Key + TEXT("held since before the hang: hangs on"), F.HasHangTags() && F.Ability()->IsOnLedge());
 		F.Tick(0.1f);
-		F.HoldKeys(0.f, Up, 0.04f);
-		TestFalse(Key + TEXT("a new press leaves the hang"), F.Ability()->IsOnLedge());
+		if (Up < 0.f)
+		{
+			F.HoldKeys(0.f, Up, 0.3f);
+			F.Tick(0.1f);
+			F.HoldKeys(0.f, Up, 0.3f);
+			TestTrue(TEXT("down: two short presses do not add up to a long one"), F.Ability()->IsOnLedge());
+			F.HoldKeys(1.f, Up, 0.3f);
+			F.HoldKeys(0.f, Up, 0.3f);
+			TestTrue(TEXT("down: a step sideways starts the hold over"), F.Ability()->IsOnLedge());
+			F.FinishStep();
+		}
+		F.HoldKeys(0.f, Up, Up > 0.f ? 0.04f : 0.44f);
+		TestFalse(Key + TEXT("a new press leaves the hang, down after a while"), F.Ability()->IsOnLedge());
 		F.Tick(1.5f);
 		TestFalse(Key + TEXT("tags off"), F.HasHangTags());
 		TestEqual(Key + TEXT("ends on the top or on the floor"), F.FeetZ(), Up > 0.f ? 300.0 : 0.0, 4.0);
