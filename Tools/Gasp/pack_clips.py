@@ -122,12 +122,17 @@ def carriers(frame):
     return [bone for bone in CARRIERS if bone in frame]
 
 
+def put_root(frame, root):
+    """Moves the root alone; the body stays where it is."""
+    for bone in carriers(frame):
+        frame[bone] = frame[bone].multiply(frame["root"]).multiply(root.inverse())
+    frame["root"] = root
+
+
 def hold_root(frames, root):
     """Stops the root at root; the body still moves as it did."""
     for frame in frames:
-        for bone in carriers(frame):
-            frame[bone] = frame[bone].multiply(frame["root"]).multiply(root.inverse())
-        frame["root"] = root
+        put_root(frame, root)
 
 
 def start_at(frames, root):
