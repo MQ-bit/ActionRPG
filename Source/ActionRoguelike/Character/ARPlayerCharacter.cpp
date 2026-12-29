@@ -20,6 +20,7 @@
 #include "GAS/ARGA_Parkour.h"
 #include "GAS/ARAttributeSet.h"
 #include "GAS/ARGA_LedgeHang.h"
+#include "GAS/ARGA_NarrowPath.h"
 #include "GAS/ARGA_StunGun.h"
 #include "GAS/ARGA_Throw.h"
 #include "GAS/ARGameplayTags.h"
@@ -35,6 +36,7 @@
 #include "Core/ARCamera.h"
 #include "Core/ARLedgeHang.h"
 #include "Core/ARMovement.h"
+#include "Core/ARNarrowPathActor.h"
 #include "Core/ARNoise.h"
 #include "Core/ARParkour.h"
 #include "DrawDebugHelpers.h"
@@ -85,6 +87,7 @@ AARPlayerCharacter::AARPlayerCharacter()
 	ThrowAbilityClass = UARGA_Throw::StaticClass();
 	StunGunAbilityClass = UARGA_StunGun::StaticClass();
 	LedgeHangAbilityClass = UARGA_LedgeHang::StaticClass();
+	NarrowPathAbilityClass = UARGA_NarrowPath::StaticClass();
 	static ConstructorHelpers::FObjectFinder<UInputAction> Fire(TEXT("/Game/Input/IA_Fire.IA_Fire"));
 	FireAction = Fire.Object;
 
@@ -420,15 +423,17 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 	const FVector Back = bHanging ? GetActorForwardVector() * -HangCameraBackCm : FVector::ZeroVector;
 	CameraBoom->TargetOffset = FMath::VInterpTo(CameraBoom->TargetOffset, FollowTargetOffset + Back, DeltaSeconds, AimCameraInterpSpeed);
 
+	const UARGA_NarrowPath* NarrowPath = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()) ? FindAbility<UARGA_NarrowPath>() : nullptr;
 	const float BodyYaw = GetActorRotation().Yaw;
-	if (!bHanging || !Controller)
+	if ((!bHanging && !NarrowPath) || !Controller)
 	{
 		HangViewYawLeft = 0.f;
 	}
 	else
 	{
 		// The move key is relative to the view: without this a held key points away from the wall after a corner.
-		HangViewYawLeft += FindAbility<UARGA_LedgeHang>()->IsOnLedge() ? FMath::FindDeltaAngleDegrees(LastBodyYaw, BodyYaw) : 0.f;
+		const bool bFollows = NarrowPath ? NarrowPath->TurnsView() : FindAbility<UARGA_LedgeHang>()->IsOnLedge();
+		HangViewYawLeft += bFollows ? FMath::FindDeltaAngleDegrees(LastBodyYaw, BodyYaw) : 0.f;
 		const float Turn = FMath::Clamp(HangViewYawLeft, -HangViewTurnSpeed * DeltaSeconds, HangViewTurnSpeed * DeltaSeconds);
 		HangViewYawLeft -= Turn;
 		Controller->SetControlRotation(GetControlRotation() + FRotator(0.f, Turn, 0.f));
@@ -680,6 +685,10 @@ void AARPlayerCharacter::BeginPlay()
 	{
 		AbilitySystemComponent->GiveStartupAbility(LedgeHangAbilityClass);
 	}
+	if (NarrowPathAbilityClass)
+	{
+		AbilitySystemComponent->GiveStartupAbility(NarrowPathAbilityClass);
+	}
 
 	if (ParkourIKAnimClass)
 	{
@@ -855,10 +864,15 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 	const FRotationMatrix Yaw(FRotator(0.f, GetControlRotation().Yaw, 0.f));
 	const FVector Forward = Yaw.GetUnitAxis(EAxis::X);
 	const FVector Right = Yaw.GetUnitAxis(EAxis::Y);
+	const FVector Push = Forward * Y + Right * X;
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()))
+	{
+		FindAbility<UARGA_NarrowPath>()->Walk(Push);
+		return;
+	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
 	{
 		UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
-		const FVector Push = Forward * Y + Right * X;
 		LedgeHang->Shimmy(Push);
 		if (bHangUpDownReady && FMath::Abs(Y) > FMath::Max(FMath::Abs(X), 0.5f))
 		{
@@ -885,6 +899,10 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 		return;
 	}
 
+	if (TryNarrowPath(Push))
+	{
+		return;
+	}
 	AddMovementInput(Forward, Y);
 	AddMovementInput(Right, X);
 }
@@ -933,6 +951,11 @@ void AARPlayerCharacter::ARCrouch()
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
 	{
 		FindAbility<UARGA_LedgeHang>()->LetGo();
+		return;
+	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()))
+	{
+		CrouchOnNarrowPath();
 		return;
 	}
 	const bool bWasCrouched = bIsCrouched;
@@ -1209,6 +1232,10 @@ void AARPlayerCharacter::OnJumpInput()
 		LedgeHang->Go(GetHangWay(LedgeHang->GetHangRotation().Vector()));
 		return;
 	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()))
+	{
+		return;
+	}
 	// The press waits for the move's end and goes to the next obstacle (ParkourBufferTick); a GASP move may become a jump off its top.
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()))
 	{
@@ -1310,6 +1337,37 @@ bool AARPlayerCharacter::TryDropToHang()
 	HangViewYawLeft = FMath::FindDeltaAngleDegrees(GetControlRotation().Yaw, LedgeHang->GetHangRotation().Yaw);
 	HangViewYawLeft += HangViewYawLeft < -120.f ? 360.f : 0.f;
 	return true;
+}
+
+void AARPlayerCharacter::SetNarrowPathInReach(AARNarrowPath& Path, bool bInReach)
+{
+	if (bInReach)
+	{
+		NarrowPathsInReach.AddUnique(&Path);
+	}
+	else
+	{
+		NarrowPathsInReach.Remove(&Path);
+	}
+}
+
+bool AARPlayerCharacter::TryNarrowPath(const FVector& Push)
+{
+	UARGA_NarrowPath* NarrowPath = NarrowPathsInReach.IsEmpty() ? nullptr : FindAbility<UARGA_NarrowPath>();
+	if (!NarrowPath || bIsCrouched || IsSprinting() || UsesAimView() || IsBodyBusy() || !GetCharacterMovement()->IsMovingOnGround())
+	{
+		return false;
+	}
+	for (const TWeakObjectPtr<AARNarrowPath>& Path : NarrowPathsInReach)
+	{
+		if (Path.IsValid() && NarrowPath->Enter(*Path, Push))
+		{
+			LockOn->Release();
+			ClearParkourBuffer();
+			return true;
+		}
+	}
+	return false;
 }
 
 void AARPlayerCharacter::OnJumped_Implementation()
