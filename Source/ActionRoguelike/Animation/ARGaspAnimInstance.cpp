@@ -3,6 +3,7 @@
 #include "Animation/ARGaspAnimInstance.h"
 
 #include "Animation/AnimClassInterface.h"
+#include "BoneControllers/AnimNode_FootPlacement.h"
 #include "BoneControllers/AnimNode_StrideWarping.h"
 #include "Core/ARMovement.h"
 #include "GAS/ARGameplayTags.h"
@@ -63,6 +64,11 @@ void UARGaspAnimInstance::NativeInitializeAnimation()
 			Scale.ClampMin = 0.f;
 			Scale.ClampMax = MaxStrideScale;
 		}
+		else if (NodeProperty->Struct->IsChildOf(FAnimNode_FootPlacement::StaticStruct()))
+		{
+			FootPlacement = NodeProperty->ContainerPtrToValuePtr<FAnimNode_FootPlacement>(this);
+			AuthoredMaxPelvisOffset = FootPlacement->PelvisSettings.MaxOffset;
+		}
 	}
 }
 
@@ -82,6 +88,13 @@ void UARGaspAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 	const bool bOwnSteps = IsInPistolStance() && CharacterInfo.Speed < ARMovement::CrouchStillMaxSpeed;
 	PlantSettings_Default.LockType = bInAir || bOwnSteps ? EFootPlacementLockType::Unlocked : Authored->PlantSettings_Default.LockType;
 	PlantSettings_Stops.LockType = bInAir ? EFootPlacementLockType::Unlocked : Authored->PlantSettings_Stops.LockType;
+
+	if (FootPlacement)
+	{
+		// In a hang the feet stand on nothing: the node still moves the pelvis after them, and the hands leave the ledge with it.
+		const bool bHanging = bInAir && IsSlotActive(AnimNames.AnimationSlotName);
+		FootPlacement->PelvisSettings.MaxOffset = bHanging ? 0.f : AuthoredMaxPelvisOffset;
+	}
 
 	const bool bPivotClip = BlendStack.DatabaseTags.Contains(AnimNames.PivotsTag);
 	PlantSettings_Default.UnplantRadius = bPivotClip ? PivotUnplantRadius : Authored->PlantSettings_Default.UnplantRadius;

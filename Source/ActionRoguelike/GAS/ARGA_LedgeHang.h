@@ -3,21 +3,20 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GAS/ARGameplayAbility.h"
+#include "GAS/ARGA_ClipMove.h"
 #include "GAS/ARParkourProbe.h"
 #include "ARGA_LedgeHang.generated.h"
 
-class UAbilityTask_PlayMontageAndWait;
 class UAnimMontage;
 class UAnimSequenceBase;
 
 /**
- * Jumps to a ledge too high to climb in one move, or climbs down to one from on top (DropIn), and hangs from it by the hands, moving along it, until ClimbUp or LetGo. Active the whole
+ * Jumps to a ledge too high to climb in one move, or climbs down to one from on top (DropIn), and hangs from it by the hands, moving along it, from hold to hold, until Go or LetGo leaves the ledge. Active the whole
  * time and holds State.Hanging and State.Parkouring, so everything a parkour move blocks stays blocked. Without the clips (git-ignored)
  * or an anim instance the capsule moves along the same way without an animation.
  */
 UCLASS()
-class ACTIONROGUELIKE_API UARGA_LedgeHang : public UARGameplayAbility
+class ACTIONROGUELIKE_API UARGA_LedgeHang : public UARGA_ClipMove
 {
 	GENERATED_BODY()
 
@@ -38,10 +37,13 @@ public:
 	/** Turns around and climbs down to hang from the edge the character stands at, when Push (world) goes over it. False where it cannot hang there. */
 	bool DropIn(const FVector& Push);
 
-	/** Climbs onto the ledge. Waits for the end of a step sideways; ignored during the grab, and while something is in the way. */
-	void ClimbUp();
+	/**
+	 * Up: climbs onto the ledge, or leaps to the hold above where there is no top to stand on. Down: drops to the hold below, or lets go. To a side: leaps across
+	 * the gap there, from the end of the ledge, or climbs. Waits for the end of a step sideways; ignored during any other move, and while something is in the way.
+	 */
+	void Go(ARLedgeHang::EWay Way);
 
-	/** Drops from the ledge. Ignored on the way to the ledge and during the climb. */
+	/** Drops from the ledge. Ignored on the way to a ledge and during the climb. */
 	void LetGo();
 
 	/** Moves one step along the ledge towards Direction (world), or around its corner, up to where the ledge goes on. Ignored during any other move: call it as long as the key is held. */
@@ -89,6 +91,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> InsideCornerAnim[2];
 
+	/** To the hold to the left, to the right, above and below (ARLedgeHang::EWay). */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> LeapAnim[4];
+
+	/** The leaps up and down with left and right swapped. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> MirroredLeapAnim[2];
+
 	/** Time (s) in GrabAnim at which the hands are on the ledge and the body has stopped rising. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
 	float GrabContactTime = 0.73f;
@@ -117,14 +127,11 @@ private:
 		Dropping,
 		Hanging,
 		Shimmying,
+		Leaping,
 		Climbing
 	};
 
-	UFUNCTION()
-	void OnMoveDone();
-
-	UFUNCTION()
-	void OnMoveBroken();
+	virtual void OnMoveDone() override;
 
 	void Grab();
 	void Drop();
@@ -137,18 +144,17 @@ private:
 	void IgnoreWalls(double Aside = 0.0);
 	/** Keeps the legs out of the wall while Montage lifts the body. */
 	void BeginClimbIK(UAnimMontage* Montage);
+	bool Climb();
+	bool FindLeap(ARLedgeHang::EWay Way, FARHangLedge& Out) const;
+	bool Leap(ARLedgeHang::EWay Way);
+	/** Steps to the end of the ledge when a leap goes on from there. */
+	bool StepToLeap(ARLedgeHang::EWay Way);
+	void PlayStep(int32 Side, bool bChained);
 	void FinishClimb();
 
-	/** Plays Clip from StartTime; returns null when it cannot play. OnMoveDone comes BlendOutTrigger (s) before its end. Needed when a clip follows: by default this one is gone up to a frame too soon, and the pose behind both shows. */
-	UAnimMontage* PlayClip(UAnimSequenceBase* Clip, float StartTime = 0.f, float BlendIn = 0.2f, float BlendOutTrigger = -1.f, float Rate = 1.f);
 	bool HasReachedLedge() const;
 	/** The step under way to Side is near its end, where the clip slows down to a hang. */
 	bool CanChainStep(int32 Side) const;
-	/** Bends the root motion of Montage so that the feet are at Feet, facing Facing, at EndTime. Windows that follow each other need their own TargetName. */
-	void WarpFeetTo(FName TargetName, const FVector& Feet, const FVector& Facing, UAnimMontage* Montage, float StartTime, float EndTime);
-	void MoveWithoutClip(const FVector& Center);
-
-	ACharacter* GetCharacter() const;
 
 	FARHangLedge Ledge;
 	/** Where the step under way began. */
@@ -156,14 +162,12 @@ private:
 	int32 StepSide = 0;
 	bool bStepTurnsCorner = false;
 	EPhase Phase = EPhase::None;
-	bool bClimbAfterStep = false;
+	/** Pressed during a step sideways. */
+	TOptional<ARLedgeHang::EWay> AfterStep;
 	/** On only while DropIn starts the ability. */
 	bool bDroppingIn = false;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> IgnoredWalls;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequenceBase> StepClip;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UAbilityTask_PlayMontageAndWait> ClipTask;
 };

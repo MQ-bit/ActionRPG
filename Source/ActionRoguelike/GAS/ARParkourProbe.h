@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/ARLedgeHang.h"
 #include "Core/ARParkour.h"
 
 class AActor;
@@ -32,13 +33,14 @@ struct FARParkourProbeResult
 	TWeakObjectPtr<UPrimitiveComponent> ObstacleComponent;
 };
 
-/** A ledge to hang from: its edge in front of the character, the direction into the wall, and the capsule's centre hanging (just clear of the wall) and standing on top. */
+/** A ledge to hang from: its edge in front of the character, the direction into the wall, and the capsule's centre hanging (just clear of the wall) and standing on top (bStandable). */
 struct FARHangLedge
 {
 	FVector Edge = FVector::ZeroVector;
 	FVector Inward = FVector::ForwardVector;
 	FVector HangCenter = FVector::ZeroVector;
 	FVector StandCenter = FVector::ZeroVector;
+	bool bStandable = false;
 	TWeakObjectPtr<UPrimitiveComponent> Component;
 };
 
@@ -48,7 +50,7 @@ namespace ARParkourProbe
 	/** Extends the base reach by LookAheadSeconds of ground travel. Returns false if no move is available. */
 	bool Probe(const ACharacter& Character, float BaseReachCm, float LookAheadSeconds, FARParkourProbeResult& Out);
 
-	/** Finds a ledge within ReachCm to hang from (ARLedgeHang), with a flat wall for the toes, room to rise to it and room to stand on top. */
+	/** Finds a ledge within ReachCm to hang from (ARLedgeHang), with a flat wall for the toes, room to rise to it and room to stand on top; or a hold for the hands only (ARLedgeHang::HoldTag). */
 	bool FindHangLedge(const ACharacter& Character, float ReachCm, FARHangLedge& Out);
 
 	/** The same ledge Step (cm) to the side of From (1 right, -1 left); false where it ends, turns a corner or something is in the way. */
@@ -57,10 +59,13 @@ namespace ARParkourProbe
 	/** The ledge around the next corner to the side of From, about 90 degrees and a few steps away at most; false when there is none or something is in the way. */
 	bool FindHangLedgeAround(const ACharacter& Character, const FARHangLedge& From, int32 Side, FARHangLedge& Out);
 
+	/** The hold a leap from From ends at; false when there is none at that distance or something is in the way. */
+	bool FindLeapLedge(const ACharacter& Character, const FARHangLedge& From, ARLedgeHang::EWay Way, FARHangLedge& Out);
+
 	/** The ledge the character stands on, its edge within ReachCm ahead: the same checks as for a grab, to climb down and hang from it. */
 	bool FindHangLedgeBelow(const ACharacter& Character, float ReachCm, FARHangLedge& Out);
 
-	/** Nothing is in the way from hanging on Ledge to standing on it. */
+	/** Ledge has a top to stand on, and nothing is in the way there. */
 	bool ClimbPathClear(const ACharacter& Character, const FARHangLedge& Ledge);
 
 	/** The character's capsule overlaps something at Location; Inset shrinks it (cm), so touching a surface does not count. */

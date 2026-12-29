@@ -1,0 +1,94 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "GAS/ARGA_ClipMove.h"
+
+#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequenceBase.h"
+#include "GameFramework/Character.h"
+#include "GAS/ARAbilityTask_ParkourMove.h"
+#include "Misc/PackageName.h"
+#include "MotionWarpingComponent.h"
+#include "RootMotionModifier_SkewWarp.h"
+
+namespace
+{
+	constexpr float MoveWithoutClipSeconds = 0.6f;
+}
+
+UAnimSequenceBase* UARGA_ClipMove::LoadClip(const FString& Package)
+{
+	// Checked first: the clips are git-ignored, and a missing one must not log an error in a fresh clone.
+	return FPackageName::DoesPackageExist(Package) ? LoadObject<UAnimSequenceBase>(nullptr, *Package) : nullptr;
+}
+
+ACharacter* UARGA_ClipMove::GetCharacter() const
+{
+	return Cast<ACharacter>(GetAvatarActorFromActorInfo());
+}
+
+UAnimMontage* UARGA_ClipMove::PlayClip(UAnimSequenceBase* Clip, float StartTime, float BlendIn, float BlendOutTrigger, float Rate)
+{
+	UAnimInstance* Anim = CurrentActorInfo->GetAnimInstance();
+	UAnimMontage* Montage = Clip && Anim
+		? UAnimMontage::CreateSlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), BlendIn, BlendSeconds, 1.f, 1, BlendOutTrigger) : nullptr;
+	if (!Montage)
+	{
+		return nullptr;
+	}
+	if (ClipTask)
+	{
+		// Ended first: it would take the next clip for an interruption.
+		ClipTask->EndTask();
+	}
+	ClipTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage, Rate, NAME_None, true, 1.f, StartTime);
+	ClipTask->ReadyForActivation();
+	if (!Anim->Montage_IsPlaying(Montage))
+	{
+		ClipTask->EndTask();
+		ClipTask = nullptr;
+		return nullptr;
+	}
+	// Bound after the start: a clip that cannot play cancels at once, which would end the ability instead of moving without it.
+	ClipTask->OnBlendOut.AddDynamic(this, &UARGA_ClipMove::HandleClipDone);
+	ClipTask->OnInterrupted.AddDynamic(this, &UARGA_ClipMove::HandleClipBroken);
+	ClipTask->OnCancelled.AddDynamic(this, &UARGA_ClipMove::HandleClipBroken);
+	return Montage;
+}
+
+void UARGA_ClipMove::WarpFeetTo(FName TargetName, const FVector& Feet, const FVector& Facing, UAnimMontage* Montage, float StartTime, float EndTime)
+{
+	UMotionWarpingComponent* Warping = GetCharacter()->FindComponentByClass<UMotionWarpingComponent>();
+	if (!Warping)
+	{
+		return;
+	}
+	Warping->AddOrUpdateWarpTargetFromLocationAndRotation(TargetName, Feet, Facing.Rotation());
+	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(Warping, Montage, StartTime, EndTime, TargetName,
+		EWarpPointAnimProvider::None, FTransform::Identity, NAME_None, true, false, true);
+}
+
+void UARGA_ClipMove::MoveWithoutClip(const FVector& Center, const FVector& Facing)
+{
+	GetCharacter()->SetActorRotation(Facing.Rotation());
+	UARAbilityTask_ParkourMove* Move = UARAbilityTask_ParkourMove::ParkourMove(this, Center, Center.Z, MoveWithoutClipSeconds);
+	Move->OnFinished.AddDynamic(this, &UARGA_ClipMove::HandleClipDone);
+	Move->OnBlocked.AddDynamic(this, &UARGA_ClipMove::HandleClipBroken);
+	Move->ReadyForActivation();
+}
+
+void UARGA_ClipMove::HandleClipDone()
+{
+	OnMoveDone();
+}
+
+void UARGA_ClipMove::HandleClipBroken()
+{
+	OnMoveBroken();
+}
+
+void UARGA_ClipMove::OnMoveBroken()
+{
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+}

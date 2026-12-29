@@ -2,7 +2,6 @@
 
 #include "GAS/ARGA_LedgeHang.h"
 
-#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -15,11 +14,8 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "GAS/ARAbilityTask_ParkourMove.h"
 #include "GAS/ARGameplayTags.h"
-#include "Misc/PackageName.h"
 #include "MotionWarpingComponent.h"
-#include "RootMotionModifier_SkewWarp.h"
 #include "TimerManager.h"
 
 namespace
@@ -30,8 +26,6 @@ namespace
 	constexpr float DropTurnTime = 0.267f;
 	/** The pack's clip is a sped-up one: its feet move 34 cm in a frame. */
 	constexpr float DropRate = 0.85f;
-	constexpr float BlendSeconds = 0.2f;
-	constexpr float MoveWithoutClipSeconds = 0.6f;
 	/** Short: the clips start in the hang pose, and a hand that holds the edge slides along it while the pose blends. */
 	constexpr float ShimmyBlendSeconds = 0.05f;
 	constexpr float ShimmyBlendOutTrigger = 0.02f;
@@ -41,6 +35,11 @@ namespace
 	constexpr float ShimmyChainBlendSeconds = 0.1f;
 	/** The same for a corner clip, at both its ends: it gets up to speed sooner. */
 	constexpr float CornerChainSeconds = 0.03f;
+	/** When the hands leave the hold and take the next one in the leap clips (s): the root moves only between them. */
+	constexpr float LeapLeaves[4] = {0.5f, 0.5f, 0.5f, 0.f};
+	constexpr float LeapHolds[4] = {0.867f, 0.867f, 0.867f, 0.367f};
+	/** From this many steps before the end of the ledge on, a leap goes there first. */
+	constexpr int32 MaxStepsToLeap = 2;
 	/** Farther than this (cm) from where a step should end, something held the body up. */
 	constexpr double StepMissedCm = 20.0;
 	/** The climb's push out of the wall turns from back to up as the hips pass the edge; at the rig's own speed (cm/s) that shows as a jump. */
@@ -60,12 +59,7 @@ UARGA_LedgeHang::UARGA_LedgeHang()
 	ActivationBlockedTags.AddTag(TAG_State_Parkouring.GetTag());
 	ActivationBlockedTags.AddTag(TAG_State_Throwing.GetTag());
 
-	// Checked first: the clips are git-ignored, and a missing one must not log an error in a fresh clone.
-	const auto LoadClip = [](const TCHAR* Name)
-	{
-		const FString Package = FString(TEXT("/Game/Parkour/LedgeHang/A_LedgeHang_")) + Name;
-		return FPackageName::DoesPackageExist(Package) ? LoadObject<UAnimSequenceBase>(nullptr, *Package) : nullptr;
-	};
+	const auto LoadClip = [](const TCHAR* Name) { return UARGA_ClipMove::LoadClip(FString(TEXT("/Game/Parkour/LedgeHang/A_LedgeHang_")) + Name); };
 	static UAnimSequenceBase* const Grab = LoadClip(TEXT("Grab"));
 	static UAnimSequenceBase* const Hang = LoadClip(TEXT("Idle"));
 	static UAnimSequenceBase* const Climb = LoadClip(TEXT("Climb"));
@@ -74,6 +68,8 @@ UARGA_LedgeHang::UARGA_LedgeHang()
 	static UAnimSequenceBase* const ShimmyReach[2] = {LoadClip(TEXT("ReachLeft")), LoadClip(TEXT("ReachRight"))};
 	static UAnimSequenceBase* const OutsideCorner[2] = {LoadClip(TEXT("CornerOutLeft")), LoadClip(TEXT("CornerOutRight"))};
 	static UAnimSequenceBase* const InsideCorner[2] = {LoadClip(TEXT("CornerInLeft")), LoadClip(TEXT("CornerInRight"))};
+	static UAnimSequenceBase* const Leaps[4] = {LoadClip(TEXT("LeapLeft")), LoadClip(TEXT("LeapRight")), LoadClip(TEXT("LeapUp")), LoadClip(TEXT("LeapDown"))};
+	static UAnimSequenceBase* const MirroredLeaps[2] = {LoadClip(TEXT("LeapUp_Mirror")), LoadClip(TEXT("LeapDown_Mirror"))};
 	GrabAnim = Grab;
 	HangAnim = Hang;
 	ClimbAnim = Climb;
@@ -84,12 +80,12 @@ UARGA_LedgeHang::UARGA_LedgeHang()
 		ReachAnim[Side] = ShimmyReach[Side];
 		OutsideCornerAnim[Side] = OutsideCorner[Side];
 		InsideCornerAnim[Side] = InsideCorner[Side];
+		MirroredLeapAnim[Side] = MirroredLeaps[Side];
 	}
-}
-
-ACharacter* UARGA_LedgeHang::GetCharacter() const
-{
-	return Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	for (int32 Way = 0; Way < 4; ++Way)
+	{
+		LeapAnim[Way] = Leaps[Way];
+	}
 }
 
 bool UARGA_LedgeHang::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -147,7 +143,7 @@ void UARGA_LedgeHang::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 	if (Character && Phase != EPhase::None)
 	{
 		Phase = EPhase::None;
-		bClimbAfterStep = false;
+		AfterStep.Reset();
 		for (const TWeakObjectPtr<UPrimitiveComponent>& Wall : IgnoredWalls)
 		{
 			Character->GetCapsuleComponent()->IgnoreComponentWhenMoving(Wall.Get(), false);
@@ -191,7 +187,7 @@ void UARGA_LedgeHang::Grab()
 		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, FMath::Max(StartTime, GrabTakeoffTime), GrabContactTime);
 		return;
 	}
-	MoveWithoutClip(Ledge.HangCenter);
+	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);
 }
 
 void UARGA_LedgeHang::Drop()
@@ -209,7 +205,7 @@ void UARGA_LedgeHang::Drop()
 		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, DropTurnTime, Montage->GetPlayLength() - ShimmyBlendOutTrigger);
 		return;
 	}
-	MoveWithoutClip(Ledge.HangCenter);
+	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);
 }
 
 void UARGA_LedgeHang::IgnoreWalls(double Aside)
@@ -249,10 +245,15 @@ void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 {
 	const int32 Side = ARLedgeHang::ShimmySide(Direction, Ledge.Inward);
 	const bool bChained = CanChainStep(Side);
-	if ((Phase != EPhase::Hanging && !bChained) || bClimbAfterStep || Side == 0 || !TakeNextLedge(Side, bChained))
+	if ((Phase != EPhase::Hanging && !bChained) || AfterStep.IsSet() || Side == 0 || !TakeNextLedge(Side, bChained))
 	{
 		return;
 	}
+	PlayStep(Side, bChained);
+}
+
+void UARGA_LedgeHang::PlayStep(int32 Side, bool bChained)
+{
 	Phase = EPhase::Shimmying;
 	StepSide = Side;
 	const float StartTime = !bChained ? 0.f : bStepTurnsCorner ? CornerChainSeconds : ShimmyChainStart;
@@ -261,7 +262,7 @@ void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, StartTime, Montage->GetPlayLength() - ShimmyBlendOutTrigger);
 		return;
 	}
-	MoveWithoutClip(Ledge.HangCenter);
+	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);
 }
 
 bool UARGA_LedgeHang::FindHoldBeside(int32 Side, double Length, FARHangLedge& Out) const
@@ -290,12 +291,21 @@ bool UARGA_LedgeHang::TakeNextLedge(int32 Side, bool bReach)
 		Step = ARLedgeHang::StepToCorner(ToCorner - (bOutside ? ARLedgeHang::ToOutsideCorner : ARLedgeHang::ToInsideCorner), bReach);
 	}
 	const bool bTurn = Step == 0.0;
+	FARHangLedge Across;
+	if (bTurn && bOutside && ARParkourProbe::FindLeapLedge(*GetCharacter(), Ledge, Side > 0 ? ARLedgeHang::EWay::Right : ARLedgeHang::EWay::Left, Across))
+	{
+		// Too narrow a gap to turn into: the camera would be in the other wall.
+		return false;
+	}
 	if (!bTurn && !FindHoldBeside(Side, Step, Next))
 	{
-		Step = ARLedgeHang::ShimmyStep;
-		if (!FindHoldBeside(Side, Step, Next))
+		// Right up to the end of the ledge: from farther away the next one may be out of reach of a leap.
+		for (Step = ARLedgeHang::ShimmyStep; !FindHoldBeside(Side, Step, Next); Step -= (ARLedgeHang::ShimmyStep - ARLedgeHang::ShortestStep) * 0.5)
 		{
-			return false;
+			if (Step <= ARLedgeHang::ShortestStep)
+			{
+				return false;
+			}
 		}
 	}
 	StepStart = Ledge;
@@ -328,13 +338,95 @@ bool UARGA_LedgeHang::CanChainStep(int32 Side) const
 		&& HasReachedLedge();
 }
 
-void UARGA_LedgeHang::ClimbUp()
+void UARGA_LedgeHang::Go(ARLedgeHang::EWay Way)
 {
-	bClimbAfterStep = Phase == EPhase::Shimmying;
-	const ACharacter* Character = GetCharacter();
-	if (Phase != EPhase::Hanging || !Character || !ARParkourProbe::ClimbPathClear(*Character, Ledge))
+	using ARLedgeHang::EWay;
+	FARHangLedge Next;
+	if (Way == EWay::Down && IsOnLedge() && !ARParkourProbe::FindLeapLedge(*GetCharacter(), Ledge, Way, Next))
+	{
+		LetGo();
+		return;
+	}
+	if (Phase == EPhase::Shimmying)
+	{
+		AfterStep = Way;
+	}
+	if (Phase != EPhase::Hanging)
 	{
 		return;
+	}
+	const int32 Side = ARLedgeHang::SideOf(Way);
+	if (Way == EWay::Down)
+	{
+		Leap(Way);
+	}
+	else if (Side != 0)
+	{
+		Leap(Way) || StepToLeap(Way) || Climb();
+	}
+	else
+	{
+		Climb() || Leap(Way);
+	}
+}
+
+bool UARGA_LedgeHang::FindLeap(ARLedgeHang::EWay Way, FARHangLedge& Out) const
+{
+	const int32 Side = ARLedgeHang::SideOf(Way);
+	// To a side only a gap is leapt: where the ledge goes on, the hands walk.
+	return (Side == 0 || !FindHoldBeside(Side, ARLedgeHang::ShimmyReach, Out)) && ARParkourProbe::FindLeapLedge(*GetCharacter(), Ledge, Way, Out);
+}
+
+bool UARGA_LedgeHang::StepToLeap(ARLedgeHang::EWay Way)
+{
+	const int32 Side = ARLedgeHang::SideOf(Way);
+	const FARHangLedge Start = Ledge;
+	FARHangLedge Next;
+	bool bLeaps = false;
+	for (int32 Step = 0; !bLeaps && Step < MaxStepsToLeap && TakeNextLedge(Side, false) && !bStepTurnsCorner; ++Step)
+	{
+		bLeaps = FindLeap(Way, Next);
+	}
+	Ledge = Start;
+	if (!bLeaps || !TakeNextLedge(Side, false))
+	{
+		return false;
+	}
+	PlayStep(Side, false);
+	AfterStep = Way;
+	return true;
+}
+
+bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
+{
+	FARHangLedge Next;
+	if (!FindLeap(Way, Next))
+	{
+		return false;
+	}
+	Phase = EPhase::Leaping;
+	// The body also passes what is between the two.
+	const double Aside = FVector::DotProduct(Next.Edge - Ledge.Edge, ARLedgeHang::Rightward(Ledge.Inward));
+	IgnoreWalls(Aside * 0.5);
+	Ledge = Next;
+	IgnoreWalls();
+	const int32 Index = static_cast<int32>(Way);
+	const bool bMirrored = Index >= 2 && StepSide < 0 && MirroredLeapAnim[Index - 2];
+	if (UAnimMontage* Montage = PlayClip(bMirrored ? MirroredLeapAnim[Index - 2] : LeapAnim[Index], 0.f, ShimmyBlendSeconds, ShimmyBlendOutTrigger))
+	{
+		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, LeapLeaves[Index], LeapHolds[Index]);
+		return true;
+	}
+	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);
+	return true;
+}
+
+bool UARGA_LedgeHang::Climb()
+{
+	const ACharacter* Character = GetCharacter();
+	if (!ARParkourProbe::ClimbPathClear(*Character, Ledge))
+	{
+		return false;
 	}
 	Phase = EPhase::Climbing;
 	if (UAnimMontage* Montage = PlayClip(ClimbAnim))
@@ -342,9 +434,10 @@ void UARGA_LedgeHang::ClimbUp()
 		const FVector Feet = Ledge.StandCenter - FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 		WarpFeetTo(WarpTargetName, Feet, Ledge.Inward, Montage, 0.f, Montage->GetPlayLength() - BlendSeconds);
 		BeginClimbIK(Montage);
-		return;
+		return true;
 	}
-	MoveWithoutClip(Ledge.StandCenter);
+	MoveWithoutClip(Ledge.StandCenter, Ledge.Inward);
+	return true;
 }
 
 void UARGA_LedgeHang::BeginClimbIK(UAnimMontage* Montage)
@@ -380,11 +473,12 @@ void UARGA_LedgeHang::LetGo()
 
 void UARGA_LedgeHang::OnMoveDone()
 {
-	if (Phase == EPhase::Grabbing || (Phase == EPhase::Dropping && HasReachedLedge()))
+	const bool bToNewLedge = Phase == EPhase::Dropping || Phase == EPhase::Leaping;
+	if (Phase == EPhase::Grabbing || (bToNewLedge && HasReachedLedge()))
 	{
 		Hang();
 	}
-	else if (Phase == EPhase::Dropping)
+	else if (bToNewLedge)
 	{
 		// Held up on the way: the edge is out of reach.
 		OnMoveBroken();
@@ -403,69 +497,15 @@ void UARGA_LedgeHang::OnMoveDone()
 			Ledge = StepStart;
 		}
 		Hang();
-		if (bClimbAfterStep)
+		if (AfterStep.IsSet())
 		{
 			// Not in this call: the finished move without a clip still switches the movement mode after it.
-			GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UARGA_LedgeHang::ClimbUp);
+			GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UARGA_LedgeHang::Go, AfterStep.GetValue()));
+			AfterStep.Reset();
 		}
 	}
 	else if (Phase == EPhase::Climbing)
 	{
 		FinishClimb();
 	}
-}
-
-void UARGA_LedgeHang::OnMoveBroken()
-{
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
-}
-
-UAnimMontage* UARGA_LedgeHang::PlayClip(UAnimSequenceBase* Clip, float StartTime, float BlendIn, float BlendOutTrigger, float Rate)
-{
-	UAnimInstance* Anim = CurrentActorInfo->GetAnimInstance();
-	UAnimMontage* Montage = Clip && Anim
-		? UAnimMontage::CreateSlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), BlendIn, BlendSeconds, 1.f, 1, BlendOutTrigger) : nullptr;
-	if (!Montage)
-	{
-		return nullptr;
-	}
-	if (ClipTask)
-	{
-		// Ended first: it would take the next clip for an interruption.
-		ClipTask->EndTask();
-	}
-	ClipTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage, Rate, NAME_None, true, 1.f, StartTime);
-	ClipTask->ReadyForActivation();
-	if (!Anim->Montage_IsPlaying(Montage))
-	{
-		ClipTask->EndTask();
-		ClipTask = nullptr;
-		return nullptr;
-	}
-	// Bound after the start: a clip that cannot play cancels at once, which would end the ability instead of moving without it.
-	ClipTask->OnBlendOut.AddDynamic(this, &UARGA_LedgeHang::OnMoveDone);
-	ClipTask->OnInterrupted.AddDynamic(this, &UARGA_LedgeHang::OnMoveBroken);
-	ClipTask->OnCancelled.AddDynamic(this, &UARGA_LedgeHang::OnMoveBroken);
-	return Montage;
-}
-
-void UARGA_LedgeHang::WarpFeetTo(FName TargetName, const FVector& Feet, const FVector& Facing, UAnimMontage* Montage, float StartTime, float EndTime)
-{
-	UMotionWarpingComponent* Warping = GetCharacter()->FindComponentByClass<UMotionWarpingComponent>();
-	if (!Warping)
-	{
-		return;
-	}
-	Warping->AddOrUpdateWarpTargetFromLocationAndRotation(TargetName, Feet, Facing.Rotation());
-	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(Warping, Montage, StartTime, EndTime, TargetName,
-		EWarpPointAnimProvider::None, FTransform::Identity, NAME_None, true, false, true);
-}
-
-void UARGA_LedgeHang::MoveWithoutClip(const FVector& Center)
-{
-	GetCharacter()->SetActorRotation(Ledge.Inward.Rotation());
-	UARAbilityTask_ParkourMove* Move = UARAbilityTask_ParkourMove::ParkourMove(this, Center, Center.Z, MoveWithoutClipSeconds);
-	Move->OnFinished.AddDynamic(this, &UARGA_LedgeHang::OnMoveDone);
-	Move->OnBlocked.AddDynamic(this, &UARGA_LedgeHang::OnMoveBroken);
-	Move->ReadyForActivation();
 }

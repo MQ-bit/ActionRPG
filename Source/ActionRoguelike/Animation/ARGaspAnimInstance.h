@@ -68,6 +68,10 @@ private:
 	/** In the pistol stance: the body is turning to the aim, from AimMaxLegLag of lag (or any while walking) until it is there. */
 	bool bTurningToAim = false;
 
+	/** The graph's own node, a member of this instance. */
+	FAnimNode_FootPlacement* FootPlacement = nullptr;
+	float AuthoredMaxPelvisOffset = 0.f;
+
 	bool IsInPistolStance() const;
 
 	/** How far (degrees) the legs' facing is from the actor's. */

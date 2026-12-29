@@ -71,6 +71,40 @@ namespace ARLedgeHang
 		return Reach >= ShortestReach && Reach <= LongestReach ? Reach : FMath::Clamp(Excess - ShimmyReach, ShortestStep, LongestStep);
 	}
 
+	/**
+	 * On a component that hands can hold but nobody stands on (a strip on a wall, a beam): only these are ledges without a top to climb on.
+	 * A strip should not block pawns (collision profile IgnoreOnlyPawn): otherwise nobody can hang from the top of the wall above it.
+	 */
+	inline const FName HoldTag(TEXT("LedgeHold"));
+
+	/** The way on from a hold. */
+	enum class EWay : uint8
+	{
+		Left,
+		Right,
+		Up,
+		Down
+	};
+
+	/** 1 right, -1 left, 0 neither. */
+	inline int32 SideOf(EWay Way)
+	{
+		return Way == EWay::Right ? 1 : Way == EWay::Left ? -1 : 0;
+	}
+
+	/** From one hold to the next in a leap (cm): the clip's own distance, and as far as it may be warped (ADR-49). */
+	struct FLeap
+	{
+		double Nearest;
+		double Clip;
+		double Farthest;
+	};
+	constexpr FLeap LeapAside{120.0, 155.0, 185.0};
+	constexpr FLeap LeapUp{70.0, 88.0, 105.0};
+	constexpr FLeap LeapDown{90.0, 120.0, 150.0};
+	/** How much higher or lower the hold to the side may be. */
+	constexpr double MaxLeapRise = 15.0;
+
 	/** A jump catches a ledge LedgeHeight above its feet by itself, once it is high enough for the clip or rises no more, unless the body moves or is pushed away from the wall. */
 	inline bool CatchesInJump(double LedgeHeight, const FVector& Velocity, const FVector& Push, const FVector& Inward)
 	{
