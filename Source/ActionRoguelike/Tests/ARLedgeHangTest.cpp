@@ -972,6 +972,18 @@ bool FARLedgeHangLeapKeysTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangCatchCarryTest, "ActionRoguelike.LedgeHang.CatchCarry", AR_TEST_FLAGS)
+bool FARLedgeHangCatchCarryTest::RunTest(const FString& Parameters)
+{
+	// 420 cm/s up under 980 cm/s2: 90 cm high, back on the floor after 0.857 s.
+	const auto Carry = [](double LedgeHeight, double Speed) { return ARLedgeHang::CatchCarry(LedgeHeight, Speed, 420.0, 980.0); };
+	TestEqual(TEXT("within reach from the floor: the whole jump counts"), Carry(300.0, 500.0), 403.6, 1.0);
+	TestEqual(TEXT("80 cm above that reach: only until the feet are 80 cm high again"), Carry(400.0, 500.0), 260.7, 1.0);
+	TestEqual(TEXT("standing still: no way at all"), Carry(300.0, 0.0), 0.0, 0.001);
+	TestTrue(TEXT("higher than the jump lifts the hands"), Carry(411.0, 500.0) < 0.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangRunUpTest, "ActionRoguelike.LedgeHang.RunUpToObstacle", AR_TEST_FLAGS)
 bool FARLedgeHangRunUpTest::RunTest(const FString& Parameters)
 {
@@ -985,6 +997,8 @@ bool FARLedgeHangRunUpTest::RunTest(const FString& Parameters)
 		{TEXT("a kerb: jumps at once"), 190.f, 30.f, 1.f, false, false},
 		{TEXT("a ledge to hang from: runs up to it and grabs it"), 190.f, 300.f, 1.f, true, true},
 		{TEXT("the same with a gap before it: jumps at once"), 230.f, 120.f, 1.f, false, false, true},
+		{TEXT("a ledge that takes a jump: runs up to it and catches it"), 190.f, 390.f, 1.f, true, true},
+		{TEXT("a wall too high even for that: jumps at once"), 190.f, 450.f, 1.f, false, false},
 	};
 	for (const FCase& Case : Cases)
 	{

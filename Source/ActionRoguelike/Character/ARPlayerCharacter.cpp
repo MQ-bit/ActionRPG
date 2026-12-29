@@ -1423,18 +1423,29 @@ bool AARPlayerCharacter::ShouldRunUp() const
 	const UARGA_LedgeHang* LedgeHang = UsesAimView() ? nullptr : FindAbility<UARGA_LedgeHang>();
 	const FTraversalCheckInputs Check = GetTraversalCheckInputs();
 	const float TraversalReach = Check.TraceForwardDistance + Check.TraceRadius;
-	const float HangReach = LedgeHang ? LedgeHang->GetReach() : 0.f;
-	const float MaxRunUp = FMath::Max<float>(GetVelocity().Size2D(), ARParkour::RunUpMinSpeed) * ARParkour::MaxRunUpSeconds;
+	const float Speed = GetVelocity().Size2D();
+	const float MaxRunUp = FMath::Max(Speed, ARParkour::RunUpMinSpeed) * ARParkour::MaxRunUpSeconds;
+	const auto HangReach = [this, LedgeHang, Speed](float LedgeHeight)
+	{
+		const float Carry = LedgeHang ? ARLedgeHang::CatchCarry(LedgeHeight, Speed, GetCharacterMovement()->JumpZVelocity, -GetCharacterMovement()->GetGravityZ()) : -1.f;
+		return Carry < 0.f ? 0.f : LedgeHang->GetReach() + Carry;
+	};
 	float Distance = 0.f;
 	float Height = 0.f;
-	if (!ARParkourProbe::FindWallAhead(*this, FMath::Max(TraversalReach, HangReach) + MaxRunUp, Distance, Height) || Height < ARParkour::VaultMinHeight)
+	if (!ARParkourProbe::FindWallAhead(*this, FMath::Max(TraversalReach, HangReach(0.f)) + MaxRunUp, Distance, Height) || Height < ARParkour::VaultMinHeight)
 	{
 		return false;
 	}
 	const bool bHangs = Height > ARParkour::MantleMaxHeight;
-	const float RunUp = Distance - (bHangs ? HangReach : TraversalReach);
-	const float Longest = !bHangs ? MaxRunUp : LedgeHang ? FMath::Min(MaxRunUp, ARParkour::MaxHangRunUpCm) : 0.f;
-	return RunUp > 0.f && RunUp <= Longest && ARParkourProbe::FloorAhead(*this, RunUp);
+	const float MoveReach = bHangs ? HangReach(Height) : TraversalReach;
+	if (MoveReach <= 0.f || Distance - MoveReach > MaxRunUp)
+	{
+		return false;
+	}
+	// A body that is still speeding up gets to a ledge sooner on its feet than in a slow jump.
+	const bool bSpeedsUp = Speed < 0.9f * GetCharacterMovement()->GetMaxSpeed() * GetCharacterMovement()->GetAnalogInputModifier();
+	const float RunUp = Distance - (bHangs && bSpeedsUp ? LedgeHang->GetReach() : MoveReach);
+	return RunUp > 0.f && ARParkourProbe::FloorAhead(*this, RunUp);
 }
 
 bool AARPlayerCharacter::ShouldBufferParkour() const
