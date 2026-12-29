@@ -789,6 +789,34 @@ bool FARLedgeHangLeapTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("stands on the near wall"), F.FeetZ(), 300.0, 4.0);
 		Far->Destroy();
 	}
+
+	// A wall across from this one.
+	const auto AddBehind = [&F](double Distance, double TopZ)
+	{
+		return F.AddBox(FVector(FARLedgeHangFixture::WallX - Distance - 150.0, 0.0, TopZ * 0.5), FVector(150.0, 100.0, TopZ * 0.5));
+	};
+	for (const double Distance : {ARLedgeHang::LeapBack.Nearest, ARLedgeHang::LeapBack.Clip, ARLedgeHang::LeapBack.Farthest})
+	{
+		AActor* Behind = AddBehind(Distance, 310.0);
+		const FVector WayBack = Leaps(EWay::Back);
+		TestTrue(FString::Printf(TEXT("%.0f cm between the walls: hangs on the other one, %s"), Distance, *WayBack.ToString()),
+			F.Actor->GetActorForwardVector().X < -0.99 && FMath::IsNearlyEqual(F.FeetZ(), 310.0 - ARLedgeHang::LedgeAboveFeet, 1.0)
+				&& FMath::IsNearlyEqual(F.Actor->GetActorLocation().X, FARLedgeHangFixture::WallX - Distance + ARLedgeHang::WallDistance, 15.0));
+		F.Ability()->Go(EWay::Back);
+		F.Tick(1.5f);
+		TestTrue(TEXT("and back on the first"), F.Ability()->IsOnLedge() && F.Actor->GetActorForwardVector().X > 0.99 && FMath::IsNearlyEqual(F.FeetZ(), 300.0 - ARLedgeHang::LedgeAboveFeet, 1.0));
+		Behind->Destroy();
+	}
+	for (const double Distance : {ARLedgeHang::LeapBack.Nearest - 15.0, ARLedgeHang::LeapBack.Farthest + 15.0})
+	{
+		AActor* Behind = AddBehind(Distance, 300.0);
+		TestTrue(TEXT("hangs in front of a wall too near or too far"), F.HangAtOrigin());
+		F.Ability()->Go(EWay::Back);
+		F.Tick(0.2f);
+		TestFalse(FString::Printf(TEXT("%.0f cm between the walls and nothing below: lets go"), Distance), F.HasHangTags());
+		F.Tick(1.5f);
+		Behind->Destroy();
+	}
 	Near->Destroy();
 
 	// 100 cm from the end of a ledge, with a gap of 100 cm after it.
@@ -887,6 +915,11 @@ bool FARLedgeHangLeapKeysTest::RunTest(const FString& Parameters)
 	Player->ARJump();
 	F.Tick(1.5f);
 	TestTrue(TEXT("down and jump: at once to the hold below"), At(0.0, 300.0));
+	F.AddBox(FVector(FARLedgeHangFixture::WallX - ARLedgeHang::LeapBack.Clip - 150.0, 0.0, 150.0), FVector(150.0, 100.0, 150.0));
+	F.HoldKeys(0.f, -1.f, 0.04f);
+	Player->ARJump();
+	F.Tick(1.5f);
+	TestTrue(TEXT("a wall behind: down and jump leaps there"), F.Ability()->IsOnLedge() && F.Actor->GetActorForwardVector().X < -0.99);
 	F.HoldKeys(0.f, -1.f, 0.5f);
 	TestFalse(TEXT("nothing below: down lets go"), F.HasHangTags());
 	return true;
