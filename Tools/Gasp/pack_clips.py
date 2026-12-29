@@ -155,16 +155,6 @@ def join(first, second, at, skip, blend):
     return out
 
 
-def faster(frames, rate):
-    count = round((len(frames) - 1) / rate)
-    out = []
-    for index in range(count + 1):
-        at = index * (len(frames) - 1) / count
-        before = min(int(at), len(frames) - 2)
-        out.append(mix(frames[before], frames[before + 1], at - before))
-    return out
-
-
 def write(path, like, frames):
     """Writes frames to the clip at path (made from the retargeted clip like when it is new) with root motion on, and returns it."""
     if not EAL.does_asset_exist(path) and not EAL.duplicate_asset(retargeted(like), path):

@@ -7,7 +7,7 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pack_clips import E, FPS, WORLD, carriers, faster, hold_root, join, log, mix, pose_at, put_root, read_frames, retarget_clips, retargeted, smooth, start as run_in_editor, start_at
+from pack_clips import E, FPS, WORLD, carriers, hold_root, join, log, mix, pose_at, put_root, read_frames, retarget_clips, retargeted, smooth, start as run_in_editor, start_at
 from pack_clips import write as write_clip, write_mirror
 
 OUT = "/Game/Parkour/LedgeHang/A_LedgeHang_"
@@ -35,7 +35,6 @@ CLIPS = {
 FINGERS_OFF_WALL = 1.5
 # Degrees around the fingers: the pack's idle has its knees in the wall.
 LEAN_BACK = 3.4
-REACH_RATE = 1.3
 
 GRAVITY = 980.0
 # In front of the root (cm), and how thick a leg is around its joints.
@@ -61,8 +60,6 @@ EXPECTED = {
     "Drop": (1.0, None),
     "ShimmyLeft": (1.0, (62, 0, 0)),
     "ShimmyRight": (1.0, (62, 0, 0)),
-    "ReachLeft": (1.4, (124, 0, 0)),
-    "ReachRight": (1.4, (124, 0, 0)),
     "CornerOutLeft": (None, (82, 81, 0)),
     "CornerOutRight": (None, (82, 81, 0)),
     "CornerInLeft": (None, (33, 35, 0)),
@@ -293,14 +290,8 @@ def bake():
     hands_off = grip(retargeted("Drop"), 10.0) - grip(retargeted("Idle"))
     log("the hands end (%.1f %.1f %.1f) off the idle's" % (hands_off.x, hands_off.y, hands_off.z))
     write("Drop", "Drop", hanging("Drop", lambda time: smooth((time - 0.3) / 0.35), None, unreal.Vector(0, hands_off.y, hands_off.z)))
-    for name in ("Idle", "CornerOutLeft", "CornerOutRight", "CornerInLeft", "CornerInRight"):
+    for name in ("Idle", "ShimmyLeft", "ShimmyRight", "CornerOutLeft", "CornerOutRight", "CornerInLeft", "CornerInRight"):
         write(name, name, hanging(name))
-    for side in ("Left", "Right"):
-        step = hanging("Shimmy" + side)
-        write("Shimmy" + side, "Shimmy" + side, step)
-        second = hanging("Shimmy" + side)
-        start_at(second, step[-1]["root"])
-        write("Reach" + side, "Shimmy" + side, faster(join(step, second, 26, 2, 4), REACH_RATE))
 
     to_wall = read_frames("ToBraced")
     move_root(to_wall, offset, always)

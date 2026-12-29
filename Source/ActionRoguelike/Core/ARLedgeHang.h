@@ -30,9 +30,8 @@ namespace ARLedgeHang
 		return LedgeHeight >= MinLedgeHeight && LedgeHeight <= MaxLedgeHeight;
 	}
 
-	/** One move sideways along the ledge, as long as its clips: the step of a tap, and the reach of a held key. */
+	/** One step sideways along the ledge, as long as its clips. */
 	constexpr double ShimmyStep = 62.0;
-	constexpr double ShimmyReach = 124.0;
 	/** The ledge has to reach this far to both sides of the body: the hands are at about 20 cm. */
 	constexpr double HandReach = 25.0;
 	/** How much the edge may rise or fall over one step, and between the hands. */
@@ -51,24 +50,10 @@ namespace ARLedgeHang
 	/** The shorter a step, the more the hands slide: up to 18 cm at 31 cm. The corner clip covers anything less than this. */
 	constexpr double ShortestStep = 24.0;
 
-	/** The same limits for a reach. */
-	constexpr double ShortestReach = 107.0;
-	constexpr double LongestReach = 139.0;
-
-	/** Length of the next move towards a corner that is Excess farther away than its clip wants; 0 to turn now. */
-	inline double StepToCorner(double Excess, bool bReach)
+	/** Length of the next step towards a corner that is Excess farther away than its clip wants; 0 to turn now. */
+	inline double StepToCorner(double Excess)
 	{
-		if (Excess < ShortestStep)
-		{
-			return 0.0;
-		}
-		if (!bReach || Excess < ShortestReach)
-		{
-			return Excess / FMath::CeilToDouble(Excess / LongestStep);
-		}
-		const double Reach = Excess / FMath::Max(1.0, FMath::RoundToDouble(Excess / ShimmyReach));
-		// No whole number of reaches fits: a short step first, so that the rest does.
-		return Reach >= ShortestReach && Reach <= LongestReach ? Reach : FMath::Clamp(Excess - ShimmyReach, ShortestStep, LongestStep);
+		return Excess < ShortestStep ? 0.0 : Excess / FMath::CeilToDouble(Excess / LongestStep);
 	}
 
 	/**
@@ -85,7 +70,9 @@ namespace ARLedgeHang
 		Up,
 		Down,
 		/** To the wall behind. */
-		Back
+		Back,
+		/** Lets go, also with a hold below. */
+		Off
 	};
 
 	/** 1 right, -1 left, 0 neither. */
