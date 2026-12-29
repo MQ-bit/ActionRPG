@@ -1,5 +1,5 @@
 """Narrow path clips (ledge walk, gap side step, balance beam) from the traversal pack -> the project's Manny for UARGA_NarrowPath (headless editor `py`). Logs "[NP]".
-LEDGE_HANG_SRC: see pack_clips.py. The A_NarrowPath_* clips are always baked again. In the pack a ledge or gap has its wall on the right; the _Mirror twins have it on the left."""
+LEDGE_HANG_SRC: see pack_clips.py. The A_NarrowPath_* clips are always baked again. In the pack a ledge or gap has its wall on the right; the _Mirror twins have it on the left. On the beam the left foot is ahead at the start, in the twins the right one."""
 import os
 import sys
 
@@ -29,8 +29,9 @@ CLIPS = {
     "BeamTurn": "Traversal_BalanceBeam_Turn_180",
     "BeamLeave": "Traversal_BalanceBeam_Forward_End",
 }
-# 0.27 s; the body hardly moves, only the root turns.
+# 0.27 s; the body hardly moves, only the root turns. Then it rests: a step may take over 0.05 s before the end, and the root has to be around by then.
 LEDGE_TURN_FRAMES = 8
+LEDGE_REST_FRAMES = 2
 GAP_IDLE_FRAMES = 30
 
 # How far the root goes (cm forward, cm right) and turns (degrees), for the constants in ARNarrowPath.h.
@@ -90,7 +91,7 @@ def ledge_turn():
         frame = mix(first, last, smooth(weight))
         put_root(frame, turned(root, 180 * weight))
         frames.append(frame)
-    return frames
+    return frames + frames[-1:] * LEDGE_REST_FRAMES
 
 
 def beam_turn():
@@ -112,8 +113,7 @@ def bake():
     for role in EXPECTED:
         like, frames = made.get(role, (role, lambda: read_frames(role)))
         check(role, write(OUT + role, like, frames()), 1)
-        if not role.startswith("Beam"):
-            check(role, write_mirror(OUT + role), -1)
+        check(role, write_mirror(OUT + role), -1)
 
 
 def run():
