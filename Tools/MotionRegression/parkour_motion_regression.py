@@ -139,6 +139,8 @@ ENTRY_WINDOW = 0.3
 EXIT_WINDOW = 0.6
 PLANT_MARGIN_CM = 2.0
 PLANT_MAX_VZ = 15.0  # cm/s
+# An editor that does not draw the character (-nullrhi, a tiny window) keeps its bones still, and every penetration check would pass.
+FROZEN_CM = 1.0
 builtins.MREG = {"t": 0.0, "phase": "boot", "i": 0, "pt": 0.0, "tries": 0, "pass": 0, "fail": 0}
 
 
@@ -180,6 +182,12 @@ def hand_windows():
 def finish_case(s, label, ok, msg):
     s["pass" if ok else "fail"] += 1
     log("CASE %s | %s | %s" % ("PASS" if ok else "FAIL", label, msg))
+
+
+def could_not_run(s, why):
+    log("SUMMARY could-not-run: " + why)
+    s["phase"] = "done"
+    unreal.SystemLibrary.execute_console_command(None, "QUIT_EDITOR")
 
 
 def evaluate(s, label, top, far_x, is_mantle, pawn, mesh):
@@ -249,8 +257,11 @@ def tick(dt):
     import builtins as b
     import unreal as u
     s = b.MREG
-    s["t"] += dt
     w = world()
+    if w is not None:
+        # The callback's own dt is real time, which differs from the game's under the runner's fixed frame rate.
+        dt = u.GameplayStatics.get_world_delta_seconds(w)
+    s["t"] += dt
     if s["phase"] == "boot":
         if not s.get("started"):
             s["started"] = True
@@ -281,9 +292,7 @@ def tick(dt):
         if pw is not None and pw.get_class().get_name().startswith("BP_PlayerCharacter") and s["t"] > 5.0:
             s["phase"] = "teleport"
         elif s["t"] > 120.0:
-            log("SUMMARY could-not-run: PIE did not start with BP_PlayerCharacter")
-            s["phase"] = "done"
-            u.SystemLibrary.execute_console_command(None, "QUIT_EDITOR")
+            could_not_run(s, "PIE did not start with BP_PlayerCharacter")
         return
     if s["phase"] == "done":
         return
@@ -356,7 +365,7 @@ def tick(dt):
                 s["i"], s["tries"] = s["i"] + 1, 0
             s["phase"] = "teleport"
             return
-        s.update({"tries": 0, "phase": "watch", "flying": False, "after": 0.0, "seg": {}, "hrec": [], "pt": 0.0,
+        s.update({"tries": 0, "phase": "watch", "spine": [], "flying": False, "after": 0.0, "seg": {}, "hrec": [], "pt": 0.0,
                   "ended": False, "endt": 0.0, "lastz": None, "pop": 0.0, "mname": "?", "on_top": None, "jump_t": None, "jump_rise": 0.0, "jump_off": None,
                   "v0": v0, "vmin": None, "vlast": v0, "dvmax": 0.0, "slip_in": 0.0, "slip_out": 0.0, "exit_from": None, "exit_travel": 0.0, "feet": None, "plant": [None, None]})
     elif s["phase"] == "watch":
@@ -431,6 +440,7 @@ def tick(dt):
             s["lastz"] = z
         if flying or (s["flying"] and s["after"] < 0.3):
             sp = {bn: mesh.get_socket_location(bn) for bn in SEG_BONES}
+            s["spine"].append(sp["spine_02"].z - loc.z)
             for (ba, bb, rad, group) in SEGS:
                 pa, pb = sp[ba], sp[bb]
                 for fr in (0.0, 0.25, 0.5, 0.75, 1.0):
@@ -446,6 +456,9 @@ def tick(dt):
             if s["jump_t"] is not None:
                 log("JUMP %s | pressed %.2f s after the top (%s) | %s | highest %.1f cm above the top" % (label, s["jump_t"] - (s["on_top"] or 0.0), s["jump_mode"],
                     "no jump" if s["jump_off"] is None else "left the ground %.2f s after the press" % s["jump_off"], s["jump_rise"]))
+            if max(s["spine"]) - min(s["spine"]) < FROZEN_CM:
+                could_not_run(s, "the skeleton did not animate, so nothing was measured")
+                return
             evaluate(s, label, top, x1, is_mantle, pawn, mesh)
             s["i"], s["phase"], s["pt"] = s["i"] + 1, "teleport", 0.0
 
