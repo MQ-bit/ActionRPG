@@ -23,7 +23,9 @@ enum class EARReticle : uint8;
 class UAREnergyBarWidget;
 class UARHealthBarWidget;
 class UARThrowComponent;
+class AARNarrowPath;
 class UARGA_LedgeHang;
+class UARGA_NarrowPath;
 class UARGA_StunGun;
 class UARGA_Throw;
 enum class EARSlidePhase : uint8;
@@ -131,6 +133,9 @@ public:
 	/** Noise at the end of a finished vault or mantle (called by UARGA_Parkour). */
 	void ReportParkourNoise(bool bMantle);
 
+	/** Called by a narrow path when the player comes near one of its ends or leaves it. */
+	void SetNarrowPathInReach(AARNarrowPath& Path, bool bInReach);
+
 	/** Footstep radius for the current ground speed (0 when standing or in the air). */
 	float GetFootstepNoiseRadius() const;
 
@@ -194,10 +199,11 @@ protected:
 	/** Moves the camera between the follow view and the over-the-shoulder aim view. */
 	void UpdateAimCamera(float DeltaSeconds);
 
-	/** Hanging puts the capsule partly into the wall: the camera's pivot moves back, or its collision test would start inside the wall. The view turns with the body around corners. */
+	/** Hanging puts the capsule partly into the wall: the camera's pivot moves back, or its collision test would start inside the wall. The view turns with the body around corners. A narrow path tells where to look itself. */
 	void UpdateHangCamera(float DeltaSeconds);
-	float LastBodyYaw = 0.f;
-	/** How far (degrees) the view still has to turn to follow the hanging body. */
+	float LastFollowedYaw = 0.f;
+	bool bFollowedNarrowPath = false;
+	/** How far (degrees) the view still has to turn to follow. */
 	float HangViewYawLeft = 0.f;
 
 	/** While hanging, a press of up climbs and down held for HangLetGoHoldSeconds lets go, or both take the next hold. A key still held from before the hang does nothing until it is released: a run at the wall would climb at once. */
@@ -263,6 +269,9 @@ protected:
 	bool StandUpNow();
 	/** At the edge of a high wall with the move key over it: climbs down and hangs from it. */
 	bool TryDropToHang();
+	/** Walking or jogging into the end of a narrow path with Push (world) along it starts the way across. */
+	bool TryNarrowPath(const FVector& Push);
+	TArray<TWeakObjectPtr<AARNarrowPath>> NarrowPathsInReach;
 	/** One press is enough for a high ledge: the jump it starts catches the ledge when it comes within reach. */
 	void CatchLedgeInJump();
 
@@ -378,6 +387,10 @@ protected:
 	/** Granted at begin play next to the startup abilities. */
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour")
 	TSubclassOf<UARGA_LedgeHang> LedgeHangAbilityClass;
+
+	/** Granted at begin play next to the startup abilities. */
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour")
+	TSubclassOf<UARGA_NarrowPath> NarrowPathAbilityClass;
 
 	/** Hand targets for the mantle hand IK, read by the post-process anim instance. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parkour")
