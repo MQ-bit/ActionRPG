@@ -590,6 +590,41 @@ bool ARParkourProbe::ExitPathClear(const ACharacter& Character, const FVector& S
 	return true;
 }
 
+bool ARParkourProbe::FindWallAhead(const ACharacter& Character, float ReachCm, float& OutDistance, float& OutHeight)
+{
+	const FProbeContext Context(Character, *Character.GetWorld());
+	FHitResult Wall;
+	FHitResult Top;
+	if (!FindWallAndTop(Context, ReachCm, Wall, Top))
+	{
+		return false;
+	}
+	OutDistance = Wall.Distance;
+	OutHeight = Top.ImpactPoint.Z - Context.FeetZ;
+	return true;
+}
+
+bool ARParkourProbe::FloorAhead(const ACharacter& Character, float DistanceCm)
+{
+	const FVector Forward = Character.GetActorForwardVector().GetSafeNormal2D();
+	const float Radius = Character.GetCapsuleComponent()->GetScaledCapsuleRadius();
+	const float Step = Radius * 0.5f;
+	const double FeetZ = Character.GetActorLocation().Z - Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const float Drop = Character.GetCharacterMovement()->MaxStepHeight;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARParkourFloorAhead), false, &Character);
+	for (float Along = Step; Along < DistanceCm + Step; Along += Step)
+	{
+		const FVector Point = Character.GetActorLocation() + Forward * FMath::Min(Along, DistanceCm);
+		FHitResult Support;
+		if (!Character.GetWorld()->SweepSingleByChannel(Support, FVector(Point.X, Point.Y, FeetZ + Radius + 5.0), FVector(Point.X, Point.Y, FeetZ + Radius - Drop),
+				FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Radius), Params))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool ARParkourProbe::FloorUnder(const ACharacter& Character, float HalfHeight, const FVector& Center, FHitResult& OutSupport)
 {
 	const FVector Up(0.f, 0.f, HalfHeight);
