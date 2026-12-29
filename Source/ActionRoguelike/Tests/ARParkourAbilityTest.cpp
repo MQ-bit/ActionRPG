@@ -11,6 +11,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/WorldSettings.h"
 #include "GAS/ARAbilitySystemComponent.h"
 #include "GAS/ARGA_BasicAttack.h"
 #include "GAS/ARGA_Parkour.h"
@@ -364,10 +365,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourAbilityHitchTest, "ActionRoguelike.Pa
 bool FARParkourAbilityHitchTest::RunTest(const FString& Parameters)
 {
 	// Codex review: a frame that spans a path corner swept the straight chord across it. At 0.2 s per frame the lift
-	// ends inside the first frame; the chord from the start to the first position would run into the wall (the world
-	// clamps longer frames, so 0.2 s is the biggest hitch a test can produce).
+	// ends inside the first frame; the chord from the start to the first position would run into the wall. The project
+	// clamps frames to 0.05 s (ADR-48), so this world lifts the limit.
 	FARParkourFixture F;
 	if (!F.Init(*this, 90.f, 55.f)) { return false; }
+	F.WorldWrapper.GetTestWorld()->GetWorldSettings()->MaxUndilatedFrameTime = 0.2f;
 	TestTrue(TEXT("vault starts"), F.TryParkour());
 	for (int32 i = 0; i < 10 && F.Parkouring(); ++i)
 	{
@@ -376,6 +378,19 @@ bool FARParkourAbilityHitchTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("the vault completed instead of being blocked and cancelled"), F.Parkouring());
 	TestEqual(TEXT("it arrives behind the wall"), F.Actor->GetActorLocation().X, 202.0, 5.0);
 	TestTrue(TEXT("walking again"), F.Actor->GetCharacterMovement()->MovementMode == MOVE_Walking);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourLongFrameTest, "ActionRoguelike.Parkour.LongFrameIsClamped", AR_TEST_FLAGS)
+bool FARParkourLongFrameTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	WorldWrapper.CreateTestWorld(EWorldType::Game);
+	WorldWrapper.BeginPlayInTestWorld();
+	const UWorld* World = WorldWrapper.GetTestWorld();
+	const double Before = World->GetTimeSeconds();
+	WorldWrapper.TickTestWorld(0.28f);
+	TestEqual(TEXT("a 0.28 s stall moves the game on by one 0.05 s step"), World->GetTimeSeconds() - Before, 0.05, 0.001);
 	return true;
 }
 
