@@ -54,11 +54,26 @@ namespace ARNarrowPath
 		return Left < ClipStep * ShortestStep ? 0.0 : Left / FMath::CeilToDouble(Left / (ClipStep * LongestStep));
 	}
 
-	/** Which way a push moves along a path that runs in Direction; 0 when it is mostly across. */
-	inline int32 PushWay(const FVector& Push, const FVector& Direction)
+	/** Which way a push moves along a path that runs in Direction; 0 when less than MinAlong of it goes along. On the path a little is enough: the view looks aslant at a ledge. */
+	inline int32 PushWay(const FVector& Push, const FVector& Direction, double MinAlong = 0.2)
 	{
 		const double Along = FVector::DotProduct(Push.GetSafeNormal2D(), Direction);
-		return FMath::Abs(Along) >= 0.7 ? (Along > 0.0 ? 1 : -1) : 0;
+		return FMath::Abs(Along) >= MinAlong ? (Along > 0.0 ? 1 : -1) : 0;
+	}
+
+	/** The wall is this close to the line. */
+	constexpr double WallGap = 23.0;
+	constexpr double ViewArm = 400.0;
+	constexpr double MinViewToWall = 35.0;
+	constexpr double MaxViewToWall = 75.0;
+
+	/**
+	 * How far (degrees) the view turns from the way along a ledge towards the wall. Right behind the body the wall beside it would stop the
+	 * camera; with only Room (cm) up to a wall across the way behind it, past an inside corner, the view looks more from the side.
+	 */
+	inline double ViewToWall(double Room)
+	{
+		return FMath::Clamp(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Room / ViewArm, 0.0, 1.0))), MinViewToWall, MaxViewToWall);
 	}
 
 	/** From where a body enters: before the end of the path, a little past it, to the side of it, and above or below it. Between the walls of a gap the capsule gets no nearer than 34. */
@@ -66,12 +81,16 @@ namespace ARNarrowPath
 	constexpr double EnterPast = 20.0;
 	constexpr double EnterAside = 60.0;
 	constexpr double EnterHeight = 30.0;
+	constexpr double EnterAlong = 0.7;
+	/** Slower than this (cm/s) a body on its way in does not get. */
+	constexpr double SlowestApproach = 60.0;
 
-	/** A push takes a body into the path. FromEnd: from the path's end to its feet; Inwards: the direction of the path there. */
-	inline bool Enters(const FVector& Push, const FVector& FromEnd, const FVector& Inwards)
+	/** How far (cm) a pushed body still has to go before it enters; not above 0 when it enters now, unset when the push does not lead in. FromEnd: from the path's end to its feet; Inwards: the direction of the path there. */
+	inline TOptional<double> LeftToEnter(const FVector& Push, const FVector& FromEnd, const FVector& Inwards)
 	{
 		const double Along = FVector::DotProduct(FromEnd, Inwards);
-		return PushWay(Push, Inwards) > 0 && Along >= -EnterBefore && Along <= EnterPast
+		const bool bLeadsIn = PushWay(Push, Inwards, EnterAlong) > 0 && Along <= EnterPast
 			&& (FromEnd - Inwards * Along).Size2D() <= EnterAside && FMath::Abs(FromEnd.Z) <= EnterHeight;
+		return bLeadsIn ? TOptional<double>(-Along - EnterBefore) : TOptional<double>();
 	}
 }

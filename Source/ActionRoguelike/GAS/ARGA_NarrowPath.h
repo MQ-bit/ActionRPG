@@ -65,14 +65,16 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
-	/** Starts along InPath when the character stands at one of its ends and Push (world) goes into it. */
-	bool Enter(AARNarrowPath& InPath, const FVector& Push);
+	/** Starts along InPath when the character stands at one of its ends and Push (world) goes into it. A little before that it returns the distance (cm) left in OutLeft. */
+	bool Enter(AARNarrowPath& InPath, const FVector& Push, TOptional<double>& OutLeft);
 
 	/** Moves on towards Push (world): one step, around a corner, off the end, or turns around first. Ignored during any other move: call it as long as the key is held. */
 	void Walk(const FVector& Push);
 
-	/** The body turns with the line, and the view should turn with it: the move key is relative to the view. */
-	bool TurnsView() const { return Phase == EPhase::Stepping || Phase == EPhase::Cornering; }
+	/** Where the view should look, changing smoothly with the way covered: along the path, so that the held key goes on around corners, and on a ledge partly at the wall. */
+	float GetViewYaw() const;
+	/** Away from the wall of a ledge; zero elsewhere. */
+	FVector GetAwayFromWall() const;
 
 private:
 	enum class EPhase : uint8
@@ -99,6 +101,7 @@ private:
 	/** The move under way goes on in the direction Way and is near its end. */
 	bool CanChain(int32 Way) const;
 	bool HasReachedTarget() const;
+	float ViewYawAt(double At) const;
 	FVector GetFeet() const;
 	const FARNarrowPathClips& GetClips() const;
 
@@ -109,8 +112,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Narrow Path")
 	FARNarrowPathClips GapClips[2];
 
+	/** For the right [0] and the left [1] foot ahead at the start. */
 	UPROPERTY(EditDefaultsOnly, Category = "Narrow Path")
-	FARNarrowPathClips BeamClips;
+	FARNarrowPathClips BeamClips[2];
 
 	TWeakObjectPtr<AARNarrowPath> Path;
 	EPhase Phase = EPhase::None;
@@ -122,6 +126,13 @@ private:
 	/** 1 towards the end of the path, -1 towards its start: how the body faces, and how it moves. They differ only backwards in a gap. */
 	int32 FacingWay = 1;
 	int32 MoveWay = 1;
+	bool bLeftFootFirst = true;
+	/** The way the view looks: up on the stick moves there. The body turning around does not change it. */
+	int32 ViewWay = 1;
+	/** Over the move under way, from where the feet were at its start. */
+	FVector MoveFrom = FVector::ZeroVector;
+	float ViewFrom = 0.f;
+	float ViewTo = 0.f;
 	/** In a gap: where the feet go when the ability is cut off, outside the nearer end. Kept here because the path may be gone by then. */
 	TOptional<FVector> GapExit;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> IgnoredWalls;

@@ -420,11 +420,11 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 		return;
 	}
 	const bool bHanging = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag());
-	const FVector Back = bHanging ? GetActorForwardVector() * -HangCameraBackCm : FVector::ZeroVector;
-	CameraBoom->TargetOffset = FMath::VInterpTo(CameraBoom->TargetOffset, FollowTargetOffset + Back, DeltaSeconds, AimCameraInterpSpeed);
-
 	const UARGA_NarrowPath* NarrowPath = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()) ? FindAbility<UARGA_NarrowPath>() : nullptr;
-	const float BodyYaw = GetActorRotation().Yaw;
+	const FVector Back = bHanging ? -GetActorForwardVector() : NarrowPath ? NarrowPath->GetAwayFromWall() : FVector::ZeroVector;
+	CameraBoom->TargetOffset = FMath::VInterpTo(CameraBoom->TargetOffset, FollowTargetOffset + Back * HangCameraBackCm, DeltaSeconds, AimCameraInterpSpeed);
+
+	const float FollowedYaw = NarrowPath ? NarrowPath->GetViewYaw() : GetActorRotation().Yaw;
 	if ((!bHanging && !NarrowPath) || !Controller)
 	{
 		HangViewYawLeft = 0.f;
@@ -432,13 +432,14 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 	else
 	{
 		// The move key is relative to the view: without this a held key points away from the wall after a corner.
-		const bool bFollows = NarrowPath ? NarrowPath->TurnsView() : FindAbility<UARGA_LedgeHang>()->IsOnLedge();
-		HangViewYawLeft += bFollows ? FMath::FindDeltaAngleDegrees(LastBodyYaw, BodyYaw) : 0.f;
+		const bool bFollows = NarrowPath ? bFollowedNarrowPath : FindAbility<UARGA_LedgeHang>()->IsOnLedge();
+		HangViewYawLeft += bFollows ? FMath::FindDeltaAngleDegrees(LastFollowedYaw, FollowedYaw) : 0.f;
 		const float Turn = FMath::Clamp(HangViewYawLeft, -HangViewTurnSpeed * DeltaSeconds, HangViewTurnSpeed * DeltaSeconds);
 		HangViewYawLeft -= Turn;
 		Controller->SetControlRotation(GetControlRotation() + FRotator(0.f, Turn, 0.f));
 	}
-	LastBodyYaw = BodyYaw;
+	LastFollowedYaw = FollowedYaw;
+	bFollowedNarrowPath = NarrowPath != nullptr;
 }
 
 void AARPlayerCharacter::UpdateHangKeys(float DeltaSeconds)
@@ -955,7 +956,6 @@ void AARPlayerCharacter::ARCrouch()
 	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()))
 	{
-		CrouchOnNarrowPath();
 		return;
 	}
 	const bool bWasCrouched = bIsCrouched;
@@ -1358,14 +1358,20 @@ bool AARPlayerCharacter::TryNarrowPath(const FVector& Push)
 	{
 		return false;
 	}
+	TOptional<double> Left;
 	for (const TWeakObjectPtr<AARNarrowPath>& Path : NarrowPathsInReach)
 	{
-		if (Path.IsValid() && NarrowPath->Enter(*Path, Push))
+		if (Path.IsValid() && NarrowPath->Enter(*Path, Push, Left))
 		{
 			LockOn->Release();
 			ClearParkourBuffer();
 			return true;
 		}
+	}
+	if (Left)
+	{
+		// The clips start from a stand: a run into one would stop dead.
+		CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->BrakeOver(*Left, ARNarrowPath::SlowestApproach);
 	}
 	return false;
 }

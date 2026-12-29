@@ -7,6 +7,7 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Core/ARNarrowPathActor.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -23,6 +24,8 @@ namespace
 	/** With the key held the next clip takes over this long (s) before the end: the poses join within 7 cm, and a frame at 30 fps is shorter. */
 	constexpr float ChainBeforeEnd = 0.05f;
 	constexpr float ChainBlendSeconds = 0.1f;
+	/** The root turns under a body that stays as it is: the pose before, blended in for longer, would turn along with it. */
+	constexpr float TurnBlendSeconds = 0.05f;
 	/** As high above the line (cm) as a walking capsule floats, or the ground would stop it. */
 	constexpr double FloatHeight = 2.0;
 	/** Farther than this (cm) from where a move should end, something held the body up. */
@@ -61,16 +64,16 @@ UARGA_NarrowPath::UARGA_NarrowPath()
 	// The clips are made with the wall on the right; the mirrored twins have it on the left.
 	static const FARNarrowPathClips Ledge[2] = {LoadClips(TEXT("Ledge"), TEXT("_Mirror")), LoadClips(TEXT("Ledge"), TEXT(""))};
 	static const FARNarrowPathClips Gap[2] = {LoadClips(TEXT("Gap"), TEXT("_Mirror")), LoadClips(TEXT("Gap"), TEXT(""))};
-	static const FARNarrowPathClips Beam = LoadClips(TEXT("Beam"), TEXT(""));
+	static const FARNarrowPathClips Beam[2] = {LoadClips(TEXT("Beam"), TEXT("_Mirror")), LoadClips(TEXT("Beam"), TEXT(""))};
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		LedgeClips[Side] = Ledge[Side];
 		GapClips[Side] = Gap[Side];
+		BeamClips[Side] = Beam[Side];
 	}
-	BeamClips = Beam;
 }
 
-bool UARGA_NarrowPath::Enter(AARNarrowPath& InPath, const FVector& Push)
+bool UARGA_NarrowPath::Enter(AARNarrowPath& InPath, const FVector& Push, TOptional<double>& OutLeft)
 {
 	if (IsActive() || !GetCharacter())
 	{
@@ -79,10 +82,16 @@ bool UARGA_NarrowPath::Enter(AARNarrowPath& InPath, const FVector& Push)
 	for (const int32 Way : {1, -1})
 	{
 		const double End = Way > 0 ? 0.0 : InPath.GetLength();
-		if (ARNarrowPath::Enters(Push, GetFeet() - InPath.PointAt(End), InPath.DirectionAt(End) * Way))
+		const TOptional<double> Left = ARNarrowPath::LeftToEnter(Push, GetFeet() - InPath.PointAt(End), InPath.DirectionAt(End) * Way);
+		if (Left && *Left > 0.0)
+		{
+			OutLeft = Left;
+		}
+		else if (Left)
 		{
 			Path = &InPath;
 			FacingWay = Way;
+			Distance = End;
 			return GetAbilitySystemComponentFromActorInfo()->TryActivateAbility(CurrentSpecHandle);
 		}
 	}
@@ -101,6 +110,12 @@ void UARGA_NarrowPath::ActivateAbility(const FGameplayAbilitySpecHandle Handle, 
 	Movement->SetMovementMode(MOVE_Flying);
 	Movement->StopMovementImmediately();
 	MoveWay = FacingWay;
+	const FRotator View = GetCharacter()->GetControlRotation();
+	ViewWay = FVector::DotProduct(View.Vector(), Path->DirectionAt(Distance) * FacingWay) < -0.3 ? -FacingWay : FacingWay;
+	const USkeletalMeshComponent* Mesh = GetCharacter()->GetMesh();
+	bLeftFootFirst = FVector::DotProduct(Mesh->GetSocketLocation(TEXT("foot_l")) - Mesh->GetSocketLocation(TEXT("foot_r")), Path->DirectionAt(Distance) * FacingWay) >= 0.0;
+	MoveFrom = Target = GetFeet();
+	ViewFrom = ViewTo = View.Yaw;
 	const double EnterTo = ARNarrowPath::MovesOf(Path->Kind).EnterTo;
 	MoveTo(EPhase::Entering, FacingWay > 0 ? EnterTo : Path->GetLength() - EnterTo, GetClips().Enter);
 }
@@ -164,7 +179,7 @@ void UARGA_NarrowPath::TurnAround()
 	UAnimSequenceBase* Clip = GetClips().Turn;
 	FacingWay = -FacingWay;
 	MoveWay = FacingWay;
-	MoveTo(EPhase::Turning, Distance, Clip);
+	MoveTo(EPhase::Turning, Distance, Clip, Path->Kind == EARNarrowPathKind::Ledge ? TurnBlendSeconds : BlendSeconds);
 }
 
 void UARGA_NarrowPath::Advance(int32 Way, float BlendIn)
@@ -199,9 +214,12 @@ void UARGA_NarrowPath::Advance(int32 Way, float BlendIn)
 
 void UARGA_NarrowPath::MoveTo(EPhase InPhase, double InDistance, UAnimSequenceBase* Clip, float BlendIn)
 {
+	ViewFrom = GetViewYaw();
+	MoveFrom = GetFeet();
 	Phase = InPhase;
 	MoveStart = Distance;
 	Distance = InDistance;
+	ViewTo = ViewYawAt(Distance);
 	const FVector Facing = Path->DirectionAt(Distance) * FacingWay;
 	Target = Path->PointAt(Distance) + FVector(0.0, 0.0, FloatHeight);
 	float BlendOutTrigger = FollowedBlendOutTrigger;
@@ -272,6 +290,33 @@ bool UARGA_NarrowPath::HasReachedTarget() const
 	return FVector::Dist(GetFeet(), Target) <= TargetMissedCm;
 }
 
+float UARGA_NarrowPath::GetViewYaw() const
+{
+	const double Way = FVector::Dist2D(MoveFrom, Target);
+	const double Done = Way > 1.0 ? FMath::Clamp(1.0 - FVector::Dist2D(GetFeet(), Target) / Way, 0.0, 1.0) : 1.0;
+	return ViewFrom + FMath::FindDeltaAngleDegrees(ViewFrom, ViewTo) * Done;
+}
+
+float UARGA_NarrowPath::ViewYawAt(double At) const
+{
+	const double Along = (Path->DirectionAt(At) * ViewWay).Rotation().Yaw;
+	// Off the end the held key has to lead straight on.
+	if (Path->Kind != EARNarrowPathKind::Ledge || Phase == EPhase::Leaving)
+	{
+		return Along;
+	}
+	double Corner = 0.0;
+	bool bInwards = false;
+	const bool bWallBehind = Path->FindCorner(At, -ViewWay, Corner, bInwards) && bInwards;
+	const double ToWall = ARNarrowPath::ViewToWall(bWallBehind ? FMath::Abs(At - Corner) + ARNarrowPath::WallGap : ARNarrowPath::ViewArm);
+	return Along + (Path->IsWallOnRight(ViewWay) ? ToWall : -ToWall);
+}
+
+FVector UARGA_NarrowPath::GetAwayFromWall() const
+{
+	return Path.IsValid() && Path->Kind == EARNarrowPathKind::Ledge ? Path->AwayFromWallAt(Distance) : FVector::ZeroVector;
+}
+
 FVector UARGA_NarrowPath::GetFeet() const
 {
 	const ACharacter* Character = GetCharacter();
@@ -280,8 +325,12 @@ FVector UARGA_NarrowPath::GetFeet() const
 
 const FARNarrowPathClips& UARGA_NarrowPath::GetClips() const
 {
+	if (Path->Kind == EARNarrowPathKind::Beam)
+	{
+		return BeamClips[bLeftFootFirst ? 1 : 0];
+	}
 	const int32 Side = Path->IsWallOnRight(FacingWay) ? 1 : 0;
-	return Path->Kind == EARNarrowPathKind::Ledge ? LedgeClips[Side] : Path->Kind == EARNarrowPathKind::Gap ? GapClips[Side] : BeamClips;
+	return Path->Kind == EARNarrowPathKind::Ledge ? LedgeClips[Side] : GapClips[Side];
 }
 
 void UARGA_NarrowPath::OnMoveDone()
@@ -295,6 +344,8 @@ void UARGA_NarrowPath::OnMoveDone()
 	}
 	if (!Path.IsValid() || (Phase == EPhase::Entering && !bReached))
 	{
+		// The move without a clip ends walking: EndAbility would take that for a body that got out.
+		GetCharacter()->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
 		OnMoveBroken();
 		return;
 	}

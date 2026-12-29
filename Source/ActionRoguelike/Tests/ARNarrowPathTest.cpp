@@ -186,14 +186,21 @@ bool FARNarrowPathRuleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("across"), ARNarrowPath::PushWay(Turned(90.0), Along), 0);
 	TestEqual(TEXT("no push"), ARNarrowPath::PushWay(FVector::ZeroVector, Along), 0);
 
-	TestTrue(TEXT("enters from in front of the end"), ARNarrowPath::Enters(Along, FVector(-40.0, 0.0, 2.0), Along));
-	TestTrue(TEXT("enters from beside it"), ARNarrowPath::Enters(Along, FVector(0.0, 50.0, 2.0), Along));
-	TestFalse(TEXT("too far in front"), ARNarrowPath::Enters(Along, FVector(-60.0, 0.0, 2.0), Along));
-	TestFalse(TEXT("too far in"), ARNarrowPath::Enters(Along, FVector(40.0, 0.0, 2.0), Along));
-	TestFalse(TEXT("too far aside"), ARNarrowPath::Enters(Along, FVector(0.0, 80.0, 2.0), Along));
-	TestFalse(TEXT("on the floor below"), ARNarrowPath::Enters(Along, FVector(0.0, 0.0, -100.0), Along));
-	TestFalse(TEXT("walks past"), ARNarrowPath::Enters(Turned(90.0), FVector(0.0, 0.0, 2.0), Along));
-	TestFalse(TEXT("walks away"), ARNarrowPath::Enters(-Along, FVector(0.0, 0.0, 2.0), Along));
+	const auto Enters = [&Along](const FVector& Push, const FVector& FromEnd) { return ARNarrowPath::LeftToEnter(Push, FromEnd, Along).Get(1.0) <= 0.0; };
+	TestTrue(TEXT("enters from in front of the end"), Enters(Along, FVector(-40.0, 0.0, 2.0)));
+	TestTrue(TEXT("enters from beside it"), Enters(Along, FVector(0.0, 50.0, 2.0)));
+	TestFalse(TEXT("too far in front"), Enters(Along, FVector(-60.0, 0.0, 2.0)));
+	TestEqual(TEXT("... and has this far to go"), ARNarrowPath::LeftToEnter(Along, FVector(-60.0, 0.0, 2.0), Along).Get(0.0), 15.0);
+	TestFalse(TEXT("too far in"), Enters(Along, FVector(40.0, 0.0, 2.0)));
+	TestFalse(TEXT("too far aside"), Enters(Along, FVector(0.0, 80.0, 2.0)));
+	TestFalse(TEXT("on the floor below"), Enters(Along, FVector(0.0, 0.0, -100.0)));
+	TestFalse(TEXT("walks past"), Enters(Turned(90.0), FVector(0.0, 0.0, 2.0)));
+	TestFalse(TEXT("walks in aslant"), Enters(Turned(60.0), FVector(0.0, 0.0, 2.0)));
+	TestFalse(TEXT("walks away"), Enters(-Along, FVector(0.0, 0.0, 2.0)));
+
+	TestEqual(TEXT("nothing behind the body: a little aslant"), ARNarrowPath::ViewToWall(ARNarrowPath::ViewArm), ARNarrowPath::MinViewToWall);
+	TestEqual(TEXT("a wall behind it: from the side"), ARNarrowPath::ViewToWall(ARNarrowPath::WallGap + ARNarrowPath::PastCorner), ARNarrowPath::MaxViewToWall);
+	TestEqual(TEXT("up still goes on then"), ARNarrowPath::PushWay(Turned(ARNarrowPath::MaxViewToWall), Along), 1);
 	return true;
 }
 
@@ -278,18 +285,25 @@ bool FARNarrowPathCornerTest::RunTest(const FString& Parameters)
 		Way > 0 ? F.StandAt(60.0, 0.0) : F.StandAt(540.0, 200.0);
 		F.HoldUp(Way, 0.04f);
 		if (!TestTrue(Case + TEXT("enters"), F.IsOnPath())) { return false; }
-		// The view would turn with the body, and with it the key.
+		// The key is relative to the view, and backwards that looks at the body from ahead.
 		double WorstOff = 0.0;
+		float ViewYaw = F.Ability()->GetViewYaw();
+		double FastestTurn = 0.0;
 		for (float Time = 0.f; Time < 20.f && F.HasPathTags(); Time += 0.02f)
 		{
-			F.Ability()->Walk(F.Player->GetActorForwardVector());
+			F.Ability()->Walk(FRotator(0.0, ViewYaw, 0.0).Vector() * Way);
 			F.WorldWrapper.TickTestWorld(0.02f);
+			const float NewYaw = F.Ability()->GetViewYaw();
+			FastestTurn = FMath::Max(FastestTurn, FMath::Abs(FMath::FindDeltaAngleDegrees(ViewYaw, NewYaw)));
+			ViewYaw = NewYaw;
 			WorstOff = FMath::Max(WorstOff, FMath::Abs(F.FeetZ()));
 		}
 		TestFalse(Case + TEXT("gets to the other end"), F.HasPathTags());
 		TestTrue(Case + TEXT("past it, away from the wall"), F.Location().Equals(Way > 0 ? FVector(537.6, 170.0, F.Location().Z) : FVector(62.4, -30.0, F.Location().Z), 3.0));
 		TestTrue(Case + TEXT("faces out of the path"), F.Faces(FVector::ForwardVector * Way));
 		TestTrue(Case + TEXT("stays on the ground"), WorstOff < 4.0);
+		TestTrue(Case + TEXT("the view does not jump"), FastestTurn < 20.0);
+		TestTrue(Case + TEXT("looks along the path again"), FMath::Abs(FMath::FindDeltaAngleDegrees(ViewYaw, 0.f)) < 2.f);
 		TestFalse(Case + TEXT("collides with the walls again"), F.IgnoresAnything());
 	}
 	return true;
@@ -358,9 +372,17 @@ bool FARNarrowPathStayOutTest::RunTest(const FString& Parameters)
 	F.Player->ARMove(0.f, 1.f);
 	TestFalse(TEXT("in the air"), F.HasPathTags());
 
-	F.StandAt(FARNarrowPathFixture::StartX - 30.0, 0.0);
-	F.HoldUp(1.f, 0.04f);
-	TestTrue(TEXT("walks into it"), F.IsOnPath());
+	F.StandAt(FARNarrowPathFixture::StartX - 300.0, 0.0);
+	double Fastest = 0.0;
+	double AtTheEnd = 0.0;
+	for (int32 Tries = 0; Tries < 100 && !F.IsOnPath(); ++Tries)
+	{
+		AtTheEnd = F.Player->GetVelocity().Size2D();
+		Fastest = FMath::Max(Fastest, AtTheEnd);
+		F.HoldUp(1.f, 0.02f);
+	}
+	TestTrue(TEXT("runs into it"), F.IsOnPath() && Fastest > 300.0);
+	TestTrue(TEXT("and slows down before"), AtTheEnd < 120.0);
 	return true;
 }
 

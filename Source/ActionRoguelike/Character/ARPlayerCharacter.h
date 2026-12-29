@@ -199,10 +199,11 @@ protected:
 	/** Moves the camera between the follow view and the over-the-shoulder aim view. */
 	void UpdateAimCamera(float DeltaSeconds);
 
-	/** Hanging puts the capsule partly into the wall: the camera's pivot moves back, or its collision test would start inside the wall. The view turns with the body around corners, also those of a narrow path. */
+	/** Hanging puts the capsule partly into the wall: the camera's pivot moves back, or its collision test would start inside the wall. The view turns with the body around corners. A narrow path tells where to look itself. */
 	void UpdateHangCamera(float DeltaSeconds);
-	float LastBodyYaw = 0.f;
-	/** How far (degrees) the view still has to turn to follow the body. */
+	float LastFollowedYaw = 0.f;
+	bool bFollowedNarrowPath = false;
+	/** How far (degrees) the view still has to turn to follow. */
 	float HangViewYawLeft = 0.f;
 
 	/** While hanging, a press of up climbs and down held for HangLetGoHoldSeconds lets go, or both take the next hold. A key still held from before the hang does nothing until it is released: a run at the wall would climb at once. */
@@ -271,8 +272,6 @@ protected:
 	/** Walking or jogging into the end of a narrow path with Push (world) along it starts the way across. */
 	bool TryNarrowPath(const FVector& Push);
 	TArray<TWeakObjectPtr<AARNarrowPath>> NarrowPathsInReach;
-	/** Crouch does nothing on a narrow path. The ledge hang's DropIn, for a push over the edge of a ledge, goes in here. */
-	void CrouchOnNarrowPath() {}
 	/** One press is enough for a high ledge: the jump it starts catches the ledge when it comes within reach. */
 	void CatchLedgeInJump();
 

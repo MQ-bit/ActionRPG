@@ -50,8 +50,16 @@ float UARCharacterMovementComponent::GetMaxSpeed() const
 		Speed = WalkSpeedCap > 0.f ? FMath::Min(Speed, WalkSpeedCap) : Speed;
 		Speed = CappedStance.IsValid() && StanceMode == CappedStance ? FMath::Min(Speed, StanceSpeedCap) : Speed;
 		Speed = WallApproachCap >= 0.f ? FMath::Min(Speed, WallApproachCap) : Speed;
+		Speed = BrakeCap >= 0.f ? FMath::Min(Speed, BrakeCap) : Speed;
 	}
 	return Speed;
+}
+
+void UARCharacterMovementComponent::BrakeOver(float LeftCm, float EndSpeed)
+{
+	BrakeCap = FMath::Max(EndSpeed, ARMovement::StopSpeedCap(LeftCm, ARMovement::WallStopDeceleration));
+	// Set directly, as in UpdateWallApproachCap: the engine's over-speed braking has its own strength.
+	Velocity = Velocity.GetClampedToMaxSize2D(BrakeCap);
 }
 
 void UARCharacterMovementComponent::UpdateWallApproachCap()
@@ -216,9 +224,12 @@ void UARCharacterMovementComponent::PhysWalking(float DeltaTime, int32 Iteration
 	{
 		UpdateWallApproachCap();
 		Super::PhysWalking(DeltaTime, Iterations);
-		return;
 	}
-	UCharacterMovementComponent::PhysWalking(DeltaTime, Iterations);
+	else
+	{
+		UCharacterMovementComponent::PhysWalking(DeltaTime, Iterations);
+	}
+	BrakeCap = -1.f;
 }
 
 void UARCharacterMovementComponent::PhysNavWalking(float DeltaTime, int32 Iterations)

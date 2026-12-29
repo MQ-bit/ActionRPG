@@ -36,6 +36,9 @@ public:
 	 */
 	void SetWalkSpeedCap(float CapCmPerSecond) { WalkSpeedCap = CapCmPerSecond; }
 
+	/** Slows a run so that it is down to EndSpeed (cm/s) after LeftCm. For the next walking step only: call it every frame. */
+	void BrakeOver(float LeftCm, float EndSpeed);
+
 	/** Limits the ground speed whenever this stance is on, apart from SetWalkSpeedCap: neither undoes the other. One stance only. */
 	void SetStanceSpeedCap(const FGameplayTag& Stance, float CapCmPerSecond)
 	{
@@ -70,6 +73,8 @@ protected:
 	float StanceSpeedCap = 0.f;
 	/** Speed limit (cm/s) while running straight at a wall, so the body stops at it instead of against it; negative: none. */
 	float WallApproachCap = -1.f;
+	/** Speed limit (cm/s) of the next walking step (BrakeOver); negative: none. */
+	float BrakeCap = -1.f;
 	EARSlidePhase SlidePhase = EARSlidePhase::None;
 	float SlideDeceleration = 0.f;
 	bool bSeparateBrakingFrictionBeforeSlide = false;
