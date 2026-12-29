@@ -115,6 +115,12 @@ namespace ARLedgeHang
 		return FMath::Abs(Along) >= 0.7 ? (Along > 0.0 ? 1 : -1) : 0;
 	}
 
+	/** A push in Direction goes into the wall. */
+	inline bool PushesIn(const FVector& Direction, const FVector& Inward)
+	{
+		return FVector::DotProduct(Direction.GetSafeNormal2D(), Inward) > 0.7;
+	}
+
 	/** Feet of a body that hangs from Edge and faces Inward (horizontal unit vector into the wall). */
 	inline FVector HangFeet(const FVector& Edge, const FVector& Inward)
 	{

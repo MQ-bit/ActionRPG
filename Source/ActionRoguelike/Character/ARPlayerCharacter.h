@@ -261,6 +261,8 @@ protected:
 
 	/** Tries a parkour move: with GASP locomotion the traversal component, then a hang from a ledge too high for it; the parkour ability otherwise. */
 	bool TryParkour();
+	/** Starts the GASP move for what is in front, if there is one. */
+	bool TryTraversal();
 	bool TryLedgeHang();
 	/** Where a jump from the ledge goes: where the held move key points, down for back, or where the view looks without one. */
 	ARLedgeHang::EWay GetHangWay(const UARGA_LedgeHang& LedgeHang) const;
@@ -271,8 +273,8 @@ protected:
 	/** Walking or jogging into the end of a narrow path with Push (world) along it starts the way across. */
 	bool TryNarrowPath(const FVector& Push);
 	TArray<TWeakObjectPtr<AARNarrowPath>> NarrowPathsInReach;
-	/** One press is enough for a high ledge: the jump it starts catches the ledge when it comes within reach. */
-	void CatchLedgeInJump();
+	/** One press is enough from farther away too: the jump it starts grabs a high ledge that comes within reach, and vaults or climbs what it is steered into. */
+	void CatchInJump();
 
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	double LastMoveInputTime = -1000.0;
@@ -301,6 +303,10 @@ protected:
 
 	/** A running character pressed jump with a wall ahead that is still too far for the parkour clip. */
 	bool ShouldBufferParkour() const;
+	/** The same on the GASP pawn: the character runs at something it can vault, climb or grab a few steps from here. */
+	bool ShouldRunUp() const;
+	/** The move keys held now, in the world; zero without any. */
+	FVector GetHeldPush() const;
 
 	/** Retries the parkour ability every frame while the buffered press is valid. */
 	void StartParkourBuffer();

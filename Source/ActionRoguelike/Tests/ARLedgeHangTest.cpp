@@ -672,8 +672,19 @@ bool FARLedgeHangKeysTest::RunTest(const FString& Parameters)
 		F.Actor->SetActorLocation(FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::ResetPhysics);
 		F.Tick(0.1f);
 		TestTrue(Key + TEXT("grabs again"), F.TryHang());
-		F.HoldKeys(0.f, Up, 2.f);
-		TestTrue(Key + TEXT("held since before the hang: hangs on"), F.HasHangTags() && F.Ability()->IsOnLedge());
+		for (int32 Step = 0; Step < 125 && F.HasHangTags(); ++Step)
+		{
+			F.HoldKeys(0.f, Up, 0.02f);
+		}
+		if (Up > 0.f)
+		{
+			TestTrue(Key + TEXT("held since before the hang: climbs on without a stop"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), 300.0, 4.0));
+			TestTrue(Key + TEXT("hangs again"), F.HangAtOrigin());
+		}
+		else
+		{
+			TestTrue(Key + TEXT("held since before the hang: hangs on"), F.HasHangTags() && F.Ability()->IsOnLedge());
+		}
 		F.Tick(0.1f);
 		F.HoldKeys(0.f, Up, 0.04f);
 		TestFalse(Key + TEXT("a new press leaves the hang at once"), F.Ability()->IsOnLedge());
@@ -919,7 +930,9 @@ bool FARLedgeHangLeapKeysTest::RunTest(const FString& Parameters)
 	{
 		return F.Ability()->IsOnLedge() && FMath::IsNearlyEqual(F.Actor->GetActorLocation().Y, Y, 2.0) && FMath::IsNearlyEqual(F.FeetZ(), LedgeZ - ARLedgeHang::LedgeAboveFeet, 1.0);
 	};
-	if (!TestTrue(TEXT("hangs"), F.HangAtOrigin())) { return false; }
+	if (!TestTrue(TEXT("grabs"), F.TryHang())) { return false; }
+	F.HoldKeys(0.f, 1.f, 2.f);
+	TestTrue(TEXT("up held since before the hang, no top to climb onto: hangs, a leap takes a press"), At(0.0, 300.0));
 
 	F.HoldKeys(1.f, 0.f, 0.04f);
 	Player->ARJump();
@@ -956,6 +969,53 @@ bool FARLedgeHangLeapKeysTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a wall behind: down waits for a jump"), F.Ability()->IsOnLedge());
 	F.Tick(0.2f);
 	TestFalse(TEXT("then lets go, with nothing below"), F.HasHangTags());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangRunUpTest, "ActionRoguelike.LedgeHang.RunUpToObstacle", AR_TEST_FLAGS)
+bool FARLedgeHangRunUpTest::RunTest(const FString& Parameters)
+{
+	// GASP's moves need an anim instance, so none starts here: the press ends in a jump, at once or after the run-up.
+	struct FCase { const TCHAR* Name; float WallX; float Height; float Forward; bool bWaits; bool bHangs; bool bGap = false; };
+	const FCase Cases[] = {
+		{TEXT("a low wall a few steps ahead: runs up to it"), 230.f, 120.f, 1.f, true, false},
+		{TEXT("no key held: jumps at once"), 190.f, 120.f, 0.f, false, false},
+		{TEXT("backwards: jumps at once"), 190.f, 120.f, -1.f, false, false},
+		{TEXT("a low wall far away: jumps at once"), 600.f, 120.f, 1.f, false, false},
+		{TEXT("a kerb: jumps at once"), 190.f, 30.f, 1.f, false, false},
+		{TEXT("a ledge to hang from: runs up to it and grabs it"), 190.f, 300.f, 1.f, true, true},
+		{TEXT("the same with a gap before it: jumps at once"), 230.f, 120.f, 1.f, false, false, true},
+	};
+	for (const FCase& Case : Cases)
+	{
+		FARLedgeHangFixture F;
+		if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
+		UCharacterMovementComponent* Movement = F.Actor->GetCharacterMovement();
+		FindFProperty<FBoolProperty>(Movement->GetClass(), TEXT("bGaspLocomotion"))->SetPropertyValue_InContainer(Movement, true);
+		const float FloorZ = Case.bGap ? 400.f : 0.f;
+		if (Case.bGap)
+		{
+			F.AddBox(FVector(-140.f, 0.f, FloorZ * 0.5f), FVector(160.f, 300.f, FloorZ * 0.5f));
+			F.Actor->SetActorLocation(FVector(0.f, 0.f, FloorZ + 98.f), false, nullptr, ETeleportType::ResetPhysics);
+		}
+		const float WallTop = FloorZ + Case.Height;
+		F.AddBox(FVector(Case.WallX + 150.f, 0.f, WallTop * 0.5f), FVector(150.f, 300.f, WallTop * 0.5f));
+		F.Tick(0.2f);
+		TestTrue(FString(Case.Name) + TEXT(" (stands before it)"), Movement->IsMovingOnGround());
+		F.HoldKeys(0.f, Case.Forward, 0.04f);
+		CastChecked<AARPlayerCharacter>(F.Actor)->ARJump();
+		F.HoldKeys(0.f, Case.Forward, 0.04f);
+		TestEqual(Case.Name, Movement->IsMovingOnGround(), Case.bWaits);
+		bool bJumped = false;
+		bool bHung = false;
+		for (int32 Step = 0; Step < 40; ++Step)
+		{
+			F.HoldKeys(0.f, Case.Forward, 0.02f);
+			bJumped |= F.Mode() == MOVE_Falling;
+			bHung |= F.HasHangTags();
+		}
+		TestTrue(FString(Case.Name) + TEXT(" (the press is not lost)"), Case.bHangs ? bHung : bJumped);
+	}
 	return true;
 }
 

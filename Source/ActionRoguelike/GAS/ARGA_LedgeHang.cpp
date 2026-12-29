@@ -50,6 +50,10 @@ namespace
 	constexpr double StepMissedCm = 20.0;
 	/** The climb's push out of the wall turns from back to up as the hips pass the edge; at the rig's own speed (cm/s) that shows as a jump. */
 	constexpr float ClimbPushSpeed = 100.f;
+	/** The climb clip starts from a still hang and pulls only from ClimbPullTime (s) on. Right after a grab that reads as a rest: the feet get to the wall sooner. */
+	constexpr float ClimbFlowStart = 0.1f;
+	constexpr float ClimbPullTime = 0.6f;
+	constexpr float ClimbFlowRate = 1.6f;
 	/** Ground speed (cm/s) from which the body counts as moving. */
 	constexpr float MovingSpeed = 50.f;
 }
@@ -151,6 +155,7 @@ void UARGA_LedgeHang::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 	{
 		Phase = EPhase::None;
 		PressedWay.Reset();
+		bJustGrabbed = false;
 		for (const TWeakObjectPtr<UPrimitiveComponent>& Wall : IgnoredWalls)
 		{
 			Character->GetCapsuleComponent()->IgnoreComponentWhenMoving(Wall.Get(), false);
@@ -184,6 +189,7 @@ void UARGA_LedgeHang::Grab()
 	const float StartTime = bInAir ? GrabStartInAir : Movement->Velocity.Size2D() > MovingSpeed ? GrabTakeoffTime : 0.f;
 
 	Phase = EPhase::Grabbing;
+	bJustGrabbed = true;
 	MoveOnTime = GrabContactTime;
 	IgnoreWalls();
 	Movement->SetMovementMode(MOVE_Flying);
@@ -256,6 +262,20 @@ void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 	if (Side != 0 && !bTurnsBack && !PressedWay.IsSet() && CanMoveOn() && TakeNextLedge(Side))
 	{
 		PlayStep(Side);
+	}
+}
+
+void UARGA_LedgeHang::ClimbOn(const FVector& Push)
+{
+	if (!bJustGrabbed || !CanMoveOn())
+	{
+		return;
+	}
+	// Only the first push counts: a key held through a later move must not climb.
+	bJustGrabbed = false;
+	if (!PressedWay.IsSet() && ARLedgeHang::ShimmySide(Push, Ledge.Inward) == 0 && ARLedgeHang::PushesIn(Push, Ledge.Inward))
+	{
+		Climb();
 	}
 }
 
@@ -497,16 +517,32 @@ bool UARGA_LedgeHang::Climb()
 	{
 		return false;
 	}
+	const bool bFlowsOn = Phase == EPhase::Grabbing;
+	const float StartTime = bFlowsOn ? ClimbFlowStart : 0.f;
 	Phase = EPhase::Climbing;
-	if (UAnimMontage* Montage = PlayClip(ClimbAnim))
+	if (UAnimMontage* Montage = PlayClip(ClimbAnim, StartTime, BlendSeconds, BlendSeconds, bFlowsOn ? ClimbFlowRate : 1.f))
 	{
+		if (bFlowsOn)
+		{
+			FTimerHandle Pull;
+			GetWorld()->GetTimerManager().SetTimer(Pull, this, &UARGA_LedgeHang::PullUp, (ClimbPullTime - ClimbFlowStart) / ClimbFlowRate);
+		}
 		const FVector Feet = Ledge.StandCenter - FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-		WarpFeetTo(WarpTargetName, Feet, Ledge.Inward, Montage, 0.f, Montage->GetPlayLength() - BlendSeconds);
+		WarpFeetTo(WarpTargetName, Feet, Ledge.Inward, Montage, StartTime, Montage->GetPlayLength() - BlendSeconds);
 		BeginClimbIK(Montage);
 		return true;
 	}
 	MoveWithoutClip(Ledge.StandCenter, Ledge.Inward);
 	return true;
+}
+
+void UARGA_LedgeHang::PullUp()
+{
+	UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	if (Anim && Phase == EPhase::Climbing)
+	{
+		Anim->Montage_SetPlayRate(GetCurrentMontage(), 1.f);
+	}
 }
 
 void UARGA_LedgeHang::BeginClimbIK(UAnimMontage* Montage)

@@ -49,8 +49,13 @@ public:
 	/** Moves one step along the ledge towards Direction (world), or around its corner, up to where the ledge goes on. Ignored during any other move: call it as long as the key is held. */
 	void Shimmy(const FVector& Direction);
 
+	/** The key held when the hands take the ledge out of a jump: into the wall climbs on without a stop. Push is in world space; call it as long as the key is held. */
+	void ClimbOn(const FVector& Push);
+
 	/** In a jump from the floor at FloorZ: a ledge that is too high to climb from there is within reach. */
 	bool CanCatchInJump(double FloorZ) const;
+
+	float GetReach() const { return Reach; }
 
 	/** Hangs or moves along the ledge: not on the way to it or onto it. */
 	bool IsOnLedge() const { return Phase == EPhase::Shimmying || CanMoveOn(); }
@@ -148,6 +153,8 @@ private:
 	/** Keeps the legs out of the wall while Montage lifts the body. */
 	void BeginClimbIK(UAnimMontage* Montage);
 	bool Climb();
+	/** The climb after a grab goes on at the clip's own speed. */
+	void PullUp();
 	bool FindLeap(ARLedgeHang::EWay Way, FARHangLedge& Out) const;
 	bool Leap(ARLedgeHang::EWay Way);
 	/** In a leap to the wall behind: the view at its start and how far (degrees) it turns, right positive. */
@@ -177,6 +184,8 @@ private:
 	float MoveOnTime = 0.f;
 	/** Pressed during a move. */
 	TOptional<ARLedgeHang::EWay> PressedWay;
+	/** From a grab until the first push while the hands hold the ledge. */
+	bool bJustGrabbed = false;
 	/** On only while DropIn starts the ability. */
 	bool bDroppingIn = false;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> IgnoredWalls;
