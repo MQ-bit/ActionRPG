@@ -187,7 +187,7 @@ void AARPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, u
 	// The traversal component flies the capsule for the length of a move, and sets its own flag before it changes the mode.
 	if (UsesGaspLocomotion())
 	{
-		GaspTraversal->SyncState();
+		GaspTraversal->SyncState(PrevMovementMode == MOVE_Walking);
 	}
 	// A slide keeps the body on the floor: off an edge, into a traversal or dead (movement disabled), its stance, braking and cap go.
 	const bool bEndedSlide = GetSlidePhase() != EARSlidePhase::None && !GetCharacterMovement()->IsMovingOnGround();

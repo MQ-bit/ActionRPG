@@ -87,6 +87,11 @@ CASES = [
     ("vault h130 sprint650", 130.0, 40.0, 650.0, 120.0),
     ("vault h140 run400", 140.0, 40.0, 400.0, 120.0),
     ("vault h140 sprint650", 140.0, 40.0, 650.0, 120.0),
+    # With the sprint key held (720 cm/s): the entry that eases into the clip's speed (ADR-47).
+    ("vault h90 sprint720 far", 90.0, 40.0, 720.0, 340.0, 400.0),
+    ("vault h130 sprint720 far", 130.0, 40.0, 720.0, 340.0, 400.0),
+    ("mantle h140 sprint720 far", 140.0, 300.0, 720.0, 340.0, 400.0),
+    ("mantle h200 sprint720 far", 200.0, 300.0, 720.0, 340.0, 400.0),
 ]
 # The braking distance differs per pawn, so either end is right: stopped on the top, or on the floor behind (each with its own checks).
 TOP_OR_FAR_SIDE = ("mantle h115 sprint650 mid top",)
@@ -97,6 +102,8 @@ OFF_FAR_SIDE = ("mantle h115 run400 narrow top", "mantle h115 run400 short top")
 # The run-up caps the movement component at this speed or at the case speed when faster, and scales the
 # input to reach the case speed, so the cases above keep the run-up they were measured with.
 RUNUP_MAX_SPEED = 600.0
+# The GASP pawn sets its own speed cap, so the sprint650 cases enter at its jog (515); from this speed on a case holds the sprint key.
+SPRINT_KEY_SPEED = 700.0
 LANE_Y = -700.0
 FRONT_X = 1000.0
 RUNUP_X = 300.0
@@ -230,8 +237,8 @@ def evaluate(s, label, top, far_x, is_mantle, pawn, mesh):
             fails.append("ends %.1f cm off the top" % (bottom - top))
         if pop > LIMITS["end_pop"]:
             fails.append("end pop %.1f" % pop)
-    seam = " | seams: entry drop %.0f, max speed step %.0f, foot slip max per plant entry %.1f exit %.1f, travel after the move %.0f" % (
-        s["v0"] - s["vmin"] if s["vmin"] is not None else 0.0, s["dvmax"], s["slip_in"], s["slip_out"], s["exit_travel"])
+    seam = " | seams: entry speed %.0f, entry drop %.0f, max speed step %.0f, foot slip max per plant entry %.1f exit %.1f, travel after the move %.0f" % (
+        s["v0"], s["v0"] - s["vmin"] if s["vmin"] is not None else 0.0, s["dvmax"], s["slip_in"], s["slip_out"], s["exit_travel"])
     msg = "%s from %.2f | segments: %s | hands: %s%s%s" % (s.get("mname", "?"), s.get("mstart", 0.0), ", ".join(parts), hand_txt, end_txt, seam)
     if fails:
         msg += " | " + "; ".join(fails)
@@ -308,6 +315,7 @@ def tick(dt):
         pc.set_control_rotation(u.Rotator(0, 0, 0))
         cmc.set_editor_property("velocity", V(0, 0, 0))
         cmc.set_editor_property("max_walk_speed", max(RUNUP_MAX_SPEED, speed))
+        u.SystemLibrary.execute_console_command(w, "ARSprint %d" % (speed >= SPRINT_KEY_SPEED), pc)
         s["phase"], s["pt"], s["jumped"] = "settle", 0.0, None
     elif s["phase"] == "settle" and s["pt"] > 2.0:
         # Standing still on the floor (z 0): each ball bone's height here is its planted height.

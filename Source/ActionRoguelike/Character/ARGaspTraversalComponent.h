@@ -24,14 +24,20 @@ class ACTIONROGUELIKE_API UARGaspTraversalComponent : public UActorComponent
 public:
 	UARGaspTraversalComponent();
 
-	/** Call when the movement mode changes: the plugin sets its traversal flag before it changes the mode at a move's start and end. */
-	void SyncState();
+	/**
+	 * Call when the movement mode changes: the plugin sets its traversal flag before it changes the mode at a move's start and end.
+	 * bFromGround: the mode before the change was walking.
+	 */
+	void SyncState(bool bFromGround);
 
 	/** Height of the front ledge of the running (or last) move, read at its start before any warp target is moved. */
 	double GetLedgeZ() const { return LedgeZ; }
 
 	/** Stops the traversal only inside a MontageBlendOut notify window (ADR-21). */
 	bool LeaveEarly();
+
+	/** Runs only while a sprint eases into a move. */
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -51,6 +57,10 @@ private:
 	UFUNCTION()
 	void AddPendingReachWarp(UMotionWarpingComponent* WarpingComponent);
 
+	/** A sprint keeps its speed into the move and eases to the clip's own (ADR-47). */
+	void BeginSprintEase(UAnimMontage* Montage, const FARTraversalClip& Clip);
+	void UpdateSprintEase();
+
 	double FloorZ() const;
 	UAnimInstance* GetAnimInstance() const;
 
@@ -65,6 +75,10 @@ private:
 	TWeakObjectPtr<UAnimMontage> PendingReachMontage;
 	float PendingReachEnd = 0.f;
 	FName PendingReachBone;
+	TWeakObjectPtr<UAnimMontage> EaseMontage;
+	float EaseEntrySpeed = 0.f;
+	float EaseClipSpeed = 0.f;
+	double EaseStartTime = 0.0;
 	bool bTagged = false;
 	uint64 StartFrame = 0;
 	float StartZ = 0.f;

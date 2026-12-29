@@ -194,6 +194,43 @@ bool FARParkourReachTimeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourSprintEntryTest, "ActionRoguelike.Parkour.Traversal.SprintEntry", AR_TEST_FLAGS)
+bool FARParkourSprintEntryTest::RunTest(const FString& Parameters)
+{
+	using namespace ARParkour;
+	TestEqual(TEXT("starts at the run's speed"), 600.f * SprintEntryPlayRate(720.f, 600.f, 0.f), 720.f, 0.1f);
+	TestEqual(TEXT("ends at the clip's own"), SprintEntryPlayRate(720.f, 600.f, SprintEntrySeconds), 1.f, 0.001f);
+	TestEqual(TEXT("never faster than still looks right"), SprintEntryPlayRate(720.f, 100.f, 0.f), SprintEntryMaxPlayRate);
+	TestEqual(TEXT("a clip standing still does not divide by zero"), SprintEntryPlayRate(720.f, 0.f, 0.f), SprintEntryMaxPlayRate);
+	TestEqual(TEXT("a clip faster than the run is not slowed down"), SprintEntryPlayRate(600.f, 700.f, 0.f), 1.f);
+	TestEqual(TEXT("a jog plays the clip as made"), SprintEntryPlayRate(515.f, 400.f, 0.f), 1.f);
+	float Last = SprintEntryPlayRate(720.f, 500.f, 0.f);
+	for (float Seconds = 1.f / 60.f; Seconds < SprintEntrySeconds; Seconds += 1.f / 60.f)
+	{
+		const float Rate = SprintEntryPlayRate(720.f, 500.f, Seconds);
+		TestTrue(FString::Printf(TEXT("%.2f s: slows by less than 25 cm/s a frame"), Seconds), Rate <= Last && 500.f * (Last - Rate) < 25.f);
+		Last = Rate;
+	}
+
+	// 10 cm a sample towards the ledge, warped from 0.1 to 0.3 s; the clip ends that window 30 cm in front of the ledge.
+	FARTraversalClip Clip;
+	Clip.WarpStart = 0.1f;
+	Clip.WarpEnd = 0.3f;
+	Clip.LedgeAheadAtWarpEnd = 30.f;
+	for (int32 Frame = 0; Frame < 13; ++Frame)
+	{
+		Clip.LedgeAhead.Add(120.f - 10.f * Frame);
+	}
+	TestEqual(TEXT("approach speed"), Clip.GetApproachSpeed(0.05f), 300.f, 0.1f);
+	TestEqual(TEXT("no speed past the clip's end"), Clip.GetApproachSpeed(5.f), 0.f);
+	TestEqual(TEXT("before the window the clip moves as made"), Clip.GetWarpScale(0.05f, 200.f), 1.f);
+	TestEqual(TEXT("twice as far to go as the clip"), Clip.GetWarpScale(0.2f, 90.f), 2.f, 0.01f);
+	TestEqual(TEXT("half as far"), Clip.GetWarpScale(0.2f, 45.f), 0.5f, 0.01f);
+	TestEqual(TEXT("already closer than the clip gets"), Clip.GetWarpScale(0.2f, 10.f), 0.f);
+	TestEqual(TEXT("after the window"), Clip.GetWarpScale(0.35f, 90.f), 1.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourHandWeightTest, "ActionRoguelike.Parkour.HandIK.Weight", AR_TEST_FLAGS)
 bool FARParkourHandWeightTest::RunTest(const FString& Parameters)
 {

@@ -51,6 +51,25 @@ float FARTraversalClip::GetReachTime() const
 	return Earliest;
 }
 
+float FARTraversalClip::GetApproachSpeed(float Time) const
+{
+	const int32 Frame = FMath::FloorToInt32(Time / ARTraversalClip::SampleSeconds);
+	return LedgeAhead.IsValidIndex(Frame) && LedgeAhead.IsValidIndex(Frame + 1)
+		? (LedgeAhead[Frame] - LedgeAhead[Frame + 1]) / ARTraversalClip::SampleSeconds : 0.f;
+}
+
+float FARTraversalClip::GetWarpScale(float Time, float LedgeDistance) const
+{
+	const float Sample = Time / ARTraversalClip::SampleSeconds;
+	const int32 Frame = FMath::FloorToInt32(Sample);
+	if (Time < WarpStart || Time >= WarpEnd || !LedgeAhead.IsValidIndex(Frame) || !LedgeAhead.IsValidIndex(Frame + 1))
+	{
+		return 1.f;
+	}
+	const float ClipTravel = FMath::Lerp(LedgeAhead[Frame], LedgeAhead[Frame + 1], Sample - Frame) - LedgeAheadAtWarpEnd;
+	return ClipTravel > 1.f ? FMath::Max(LedgeDistance - LedgeAheadAtWarpEnd, 0.f) / ClipTravel : 1.f;
+}
+
 void ARTraversalClip::OffsetWarpTargetsForMissingBones(const ACharacter& Character, UMotionWarpingComponent& Warping, const UAnimMontage& Montage)
 {
 	USkeleton* Skeleton = Montage.GetSkeleton();
@@ -162,7 +181,13 @@ FARTraversalClip ARTraversalClip::Read(const ACharacter& Character, const UAnimM
 	FTransform AtLedge[BoneCount];
 	Sample(LedgeWindow->EndTime, AtLedge);
 	const FVector Forward = (AtLedge[WarpPoint].GetTranslation() - AtLedge[Root].GetTranslation()).GetSafeNormal2D();
+	const auto LedgeAhead = [&Forward](const FTransform(&Pose)[BoneCount])
+	{
+		return FVector::DotProduct(Pose[WarpPoint].GetTranslation() - Pose[Root].GetTranslation(), Forward);
+	};
+	Clip.WarpStart = LedgeWindow->StartTime;
 	Clip.WarpEnd = LedgeWindow->EndTime;
+	Clip.LedgeAheadAtWarpEnd = LedgeAhead(AtLedge);
 	Clip.WarpBone = BoneNames[WarpPoint];
 	Clip.LedgeAboveRootAtWarpEnd = AtLedge[WarpPoint].GetLocation().Z - AtLedge[Root].GetLocation().Z;
 
@@ -179,6 +204,7 @@ FARTraversalClip ARTraversalClip::Read(const ACharacter& Character, const UAnimM
 		{
 			Sample(Frame * SampleSeconds, Now);
 			Clip.LedgeAboveRoot.Add(Now[WarpPoint].GetLocation().Z - Now[Root].GetLocation().Z);
+			Clip.LedgeAhead.Add(LedgeAhead(Now));
 		}
 		for (int32 Side = HandL; Side <= HandR; ++Side)
 		{
