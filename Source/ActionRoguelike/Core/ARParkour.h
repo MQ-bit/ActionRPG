@@ -470,6 +470,22 @@ namespace ARParkour
 		return ClipSpeed > 1.f ? FMath::Clamp(EntrySpeed / ClipSpeed, 0.8f, 1.3f) : 1.f;
 	}
 
+	/** Slower runs (cm/s) enter GASP's moves at close to the clips' own speed. */
+	constexpr float SprintEntryMinSpeed = 550.f;
+	constexpr float SprintEntryMaxPlayRate = 1.6f;
+	constexpr float SprintEntrySeconds = 0.35f;
+
+	/** Play rate of a GASP move Seconds after a sprint into it: the body starts at EntrySpeed and eases to the clip's own speed (ADR-47). */
+	inline float SprintEntryPlayRate(float EntrySpeed, float ClipSpeed, float Seconds)
+	{
+		if (EntrySpeed < SprintEntryMinSpeed)
+		{
+			return 1.f;
+		}
+		const float Start = FMath::Clamp(EntrySpeed / FMath::Max(ClipSpeed, 1.f), 1.f, SprintEntryMaxPlayRate);
+		return FMath::Lerp(Start, 1.f, FMath::SmoothStep(0.f, SprintEntrySeconds, Seconds));
+	}
+
 	/** How far (cm) a walking capsule slides from Speed with no input: dv/dt = -(Friction * v + Deceleration), Friction with the braking friction factor applied. */
 	inline float BrakingDistance(float Speed, float Friction, float Deceleration)
 	{

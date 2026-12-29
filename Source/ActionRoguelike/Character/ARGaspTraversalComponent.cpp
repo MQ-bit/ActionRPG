@@ -9,8 +9,10 @@
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Core/ARParkour.h"
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/ARGameplayTags.h"
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier.h"
@@ -36,7 +38,10 @@ namespace
 
 UARGaspTraversalComponent::UARGaspTraversalComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+	// The movement component waits for this tick and would move to its later default group with it.
+	PrimaryComponentTick.TickGroup = TG_PrePhysics;
 }
 
 AARPlayerCharacter* UARGaspTraversalComponent::GetPlayer() const
@@ -64,6 +69,8 @@ void UARGaspTraversalComponent::BeginPlay()
 	{
 		Warping->OnPreUpdate.AddDynamic(this, &UARGaspTraversalComponent::AddPendingReachWarp);
 	}
+	// The movement component advances the montage: a rate set after it would be a frame late.
+	GetPlayer()->GetCharacterMovement()->AddTickPrerequisiteComponent(this);
 }
 
 void UARGaspTraversalComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -75,7 +82,7 @@ void UARGaspTraversalComponent::EndPlay(const EEndPlayReason::Type EndPlayReason
 	Super::EndPlay(EndPlayReason);
 }
 
-void UARGaspTraversalComponent::SyncState()
+void UARGaspTraversalComponent::SyncState(bool bFromGround)
 {
 	AARPlayerCharacter* Player = GetPlayer();
 	UAbilitySystemComponent* ASC = Player->GetAbilitySystemComponent();
@@ -83,6 +90,8 @@ void UARGaspTraversalComponent::SyncState()
 	// Before BeginPlay nothing traverses, so the early return covers the references found there.
 	if (bTraversing == bTagged || !Warping || !ParkourIK || !ASC)
 	{
+		// The replay on the start frame has its own play rate.
+		UpdateSprintEase();
 		return;
 	}
 	// GASP replays the montage on the start frame, interrupting the first play without ending traversal (ADR-23).
@@ -91,6 +100,7 @@ void UARGaspTraversalComponent::SyncState()
 		return;
 	}
 	bTagged = bTraversing;
+	EaseMontage = nullptr;
 	if (bTraversing)
 	{
 		StartFrame = GFrameCounter;
@@ -111,6 +121,10 @@ void UARGaspTraversalComponent::SyncState()
 			WarpReachOntoLedge(Montage, Clip);
 			WarpRiseOntoLedge(Montage, Clip);
 			ARTraversalClip::OffsetWarpTargetsForMissingBones(*Player, *Warping, *Montage);
+			if (bFromGround)
+			{
+				BeginSprintEase(Montage, Clip);
+			}
 		}
 		return;
 	}
@@ -235,6 +249,47 @@ void UARGaspTraversalComponent::BeginIK(UAnimMontage* Montage, const FARTraversa
 	// Compatible UEFN montages keep the original rig path. Resolve residual intersections on native clips.
 	const USkeletalMesh* Mesh = GetPlayer()->GetMesh()->GetSkeletalMeshAsset();
 	ParkourIK->Begin(Montage, HandContactRampSeconds, Mesh && Mesh->GetSkeleton() == Montage->GetSkeleton());
+}
+
+void UARGaspTraversalComponent::BeginSprintEase(UAnimMontage* Montage, const FARTraversalClip& Clip)
+{
+	const UAnimInstance* Anim = GetAnimInstance();
+	EaseEntrySpeed = GetPlayer()->GetVelocity().Size2D();
+	if (EaseEntrySpeed < ARParkour::SprintEntryMinSpeed || !Anim)
+	{
+		return;
+	}
+	EaseMontage = Montage;
+	EaseClipSpeed = Clip.GetApproachSpeed(Anim->Montage_GetPosition(Montage));
+	EaseStartTime = GetWorld()->GetTimeSeconds();
+	SetComponentTickEnabled(true);
+	UpdateSprintEase();
+}
+
+void UARGaspTraversalComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	UpdateSprintEase();
+}
+
+void UARGaspTraversalComponent::UpdateSprintEase()
+{
+	UAnimMontage* Montage = EaseMontage.Get();
+	UAnimInstance* Anim = GetAnimInstance();
+	const FMotionWarpingTarget* FrontLedge = Warping ? Warping->FindWarpTarget(FrontLedgeName) : nullptr;
+	if (!Montage || !Anim || !FrontLedge || !Anim->Montage_IsPlaying(Montage))
+	{
+		SetComponentTickEnabled(false);
+		return;
+	}
+	const float Seconds = GetWorld()->TimeSince(EaseStartTime);
+	const float LedgeDistance = FVector::Dist2D(FrontLedge->GetLocation(), GetPlayer()->GetActorLocation());
+	const float WarpScale = GetClip(Montage).GetWarpScale(Anim->Montage_GetPosition(Montage), LedgeDistance);
+	Anim->Montage_SetPlayRate(Montage, ARParkour::SprintEntryPlayRate(EaseEntrySpeed, EaseClipSpeed * WarpScale, Seconds));
+	if (Seconds >= ARParkour::SprintEntrySeconds)
+	{
+		SetComponentTickEnabled(false);
+	}
 }
 
 bool UARGaspTraversalComponent::LeaveEarly()

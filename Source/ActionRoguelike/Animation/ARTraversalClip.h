@@ -15,17 +15,26 @@ struct FARTraversalClip
 	float HandStart[2] = {0.f, 0.f};
 	float HandEnd[2] = {0.f, 0.f};
 	FVector HandOffset[2] = {FVector::ZeroVector, FVector::ZeroVector};
-	/** The FrontLedge warp window's end, its warp point bone, and how high the ledge is above the root there (cm). */
+	/** The FrontLedge warp window, its warp point bone, and how high above and how far ahead of the root the ledge is at its end (cm). */
+	float WarpStart = 0.f;
 	float WarpEnd = 0.f;
 	FName WarpBone;
 	float LedgeAboveRootAtWarpEnd = 0.f;
+	float LedgeAheadAtWarpEnd = 0.f;
 	/** When the root has finished rising onto the ledge. */
 	float RiseEnd = 0.f;
-	/** Ledge height above the root in cm, sampled every ARTraversalClip::SampleSeconds. */
+	/** Ledge height above the root and distance ahead of it in cm, sampled every ARTraversalClip::SampleSeconds. */
 	TArray<float> LedgeAboveRoot;
+	TArray<float> LedgeAhead;
 
 	/** First sustained contact, or a brief approach contact for body warping only. Zero disables the warp. */
 	float GetReachTime() const;
+
+	/** Speed (cm/s) towards the ledge as animated. */
+	float GetApproachSpeed(float Time) const;
+
+	/** How much the FrontLedge warp speeds the root up at Time with the ledge LedgeDistance cm ahead; 1 outside its window. */
+	float GetWarpScale(float Time, float LedgeDistance) const;
 
 	/** The hand holds the ledge long enough in the clip to be put back there in the game. */
 	bool HasHandContact(int32 Side) const;
