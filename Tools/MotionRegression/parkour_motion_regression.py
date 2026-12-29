@@ -80,6 +80,13 @@ CASES = [
     ("mantle h100 walk150 mid top", 100.0, 140.0, 150.0, 120.0),
     # Room for the run clip's stop (188 cm) but not for the GASP pawn's sprint coast (219): off the far side for that pawn, a coast for the original one.
     ("mantle h115 sprint650 mid top", 115.0, 200.0, 650.0, 120.0),
+    # The 125-145 cm hurdles (ADR-46): the pack's fence vault at a run, GASP's standing hurdle below it.
+    ("vault h130 stand", 130.0, 40.0, 0.0, 90.0),
+    ("vault h130 walk150", 130.0, 40.0, 150.0, 120.0),
+    ("vault h130 run400", 130.0, 40.0, 400.0, 120.0),
+    ("vault h130 sprint650", 130.0, 40.0, 650.0, 120.0),
+    ("vault h140 run400", 140.0, 40.0, 400.0, 120.0),
+    ("vault h140 sprint650", 140.0, 40.0, 650.0, 120.0),
 ]
 # The braking distance differs per pawn, so either end is right: stopped on the top, or on the floor behind (each with its own checks).
 TOP_OR_FAR_SIDE = ("mantle h115 sprint650 mid top",)
