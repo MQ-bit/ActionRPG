@@ -471,6 +471,72 @@ bool FARCameraLagTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARCameraWallEaseTest, "ActionRoguelike.Camera.EasesAroundWalls", AR_TEST_FLAGS)
+bool FARCameraWallEaseTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	AStaticMeshActor* Block = World->SpawnActor<AStaticMeshActor>(FVector(270.f, -450.f, 200.f), FRotator::ZeroRotator);
+	Block->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+	Block->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Block->SetActorScale3D(FVector(6.6, 4.0, 8.0));
+	AARPlayerCharacter* Player = World->SpawnActor<AARPlayerCharacter>(FVector::ZeroVector, FRotator::ZeroRotator);
+	USpringArmComponent* Boom = Player ? Player->FindComponentByClass<USpringArmComponent>() : nullptr;
+	if (!TestNotNull(TEXT("player with a camera boom"), Boom))
+	{
+		return false;
+	}
+	Player->GetCharacterMovement()->GravityScale = 0.f;
+	auto Camera = [&]() { return Boom->GetSocketLocation(USpringArmComponent::SocketName); };
+	auto Distance = [&]() { return FVector::Dist(Camera(), Boom->GetComponentLocation()); };
+	// An overlap test would miss it: the cube collides only at its surface.
+	const FBox NearBlock = Block->GetComponentsBoundingBox().ExpandBy(Boom->ProbeSize - 1.0);
+
+	double BiggestStep = 0.0;
+	bool bInsideBlock = false;
+	// Without a controller the view is the body's own rotation.
+	auto Turn = [&](double To, double DegreesPerSecond, double Seconds, float Fps)
+	{
+		for (int32 Frame = 0; Frame < Seconds * Fps; ++Frame)
+		{
+			const FVector Last = Camera();
+			Player->SetActorRotation(FRotator(0.0, FMath::FixedTurn(Player->GetActorRotation().Yaw, To, DegreesPerSecond / Fps), 0.0));
+			WorldWrapper.TickTestWorld(1.f / Fps);
+			BiggestStep = FMath::Max(BiggestStep, FVector::Dist(Last, Camera()));
+			bInsideBlock |= NearBlock.IsInside(Camera());
+		}
+	};
+
+	for (const float Fps : {60.f, 30.f})
+	{
+		const FString At = FString::Printf(TEXT(" at %.0f fps"), Fps);
+		const double OrbitStep = 400.0 * FMath::DegreesToRadians(90.0 / Fps);
+		Turn(0.0, 90.0, 1.0, Fps);
+		TestEqual(TEXT("nothing behind the body: full distance") + At, Distance(), 400.0, 1.0);
+
+		BiggestStep = 0.0;
+		Turn(90.0, 90.0, 1.5, Fps);
+		TestEqual(TEXT("the block stops the camera") + At, Distance(), 238.0, 3.0);
+		TestTrue(FString::Printf(TEXT("the camera eases in ahead of the block (step %.0f cm)"), BiggestStep) + At, BiggestStep < OrbitStep * 2.5);
+
+		BiggestStep = 0.0;
+		Turn(0.0, 90.0, 2.0, Fps);
+		TestEqual(TEXT("past the block it is back at full distance") + At, Distance(), 400.0, 1.0);
+		TestTrue(FString::Printf(TEXT("and eased out (step %.0f cm)"), BiggestStep) + At, BiggestStep < OrbitStep * 2.5);
+
+		Turn(90.0, 900.0, 0.5, Fps);
+		TestEqual(TEXT("a fast turn ends in front of the block too") + At, Distance(), 238.0, 3.0);
+		Turn(0.0, 900.0, 0.5, Fps);
+	}
+	TestFalse(TEXT("the camera is never in the block"), bInsideBlock);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARPlayerWalkTest, "ActionRoguelike.Player.Walk", AR_TEST_FLAGS)
 bool FARPlayerWalkTest::RunTest(const FString& Parameters)
 {
