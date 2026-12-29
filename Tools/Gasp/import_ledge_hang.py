@@ -7,8 +7,8 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pack_clips import E, FPS, WORLD, carriers, faster, hold_root, join, log, pose_at, read_frames, retarget_clips, retargeted, smooth, start, start_at
-from pack_clips import write as write_clip
+from pack_clips import E, FPS, WORLD, carriers, faster, hold_root, join, log, mix, pose_at, read_frames, retarget_clips, retargeted, smooth, start as run_in_editor, start_at
+from pack_clips import write as write_clip, write_mirror
 
 OUT = "/Game/Parkour/LedgeHang/A_LedgeHang_"
 CLIPS = {
@@ -24,6 +24,10 @@ CLIPS = {
     "ToBraced": "Traversal_Ledge_Climb_HangingIdle_To_4Limbs_Hold_Idle",
     "BracedIdle": "Traversal_Wall_Climb_4Limbs_Hold_Idle",
     "BracedClimb": "Traversal_Climb_End_toCliffTop",
+    "LeapLeft": "Traversal_Climb_Leap_Left",
+    "LeapRight": "Traversal_Climb_Leap_Right",
+    "LeapUp": "Traversal_Climb_Leap_Up",
+    "LeapDown": "Traversal_Climb_ReleaseGrip_Recover_Hold",
 }
 
 # The fingers end this far (cm) in front of where the braced idle has them, clear of the wall.
@@ -31,6 +35,21 @@ FINGERS_OFF_WALL = 1.5
 # Degrees around the fingers: the pack's idle has its knees in the wall.
 LEAN_BACK = 3.4
 REACH_RATE = 1.3
+
+GRAVITY = 980.0
+# In front of the root (cm), and how thick a leg is around its joints.
+WALL = 33.0
+LEG_SIZES = {"calf_l": 7.0, "calf_r": 7.0, "foot_l": 6.0, "foot_r": 6.0, "ball_l": 4.0, "ball_r": 4.0}
+PATHS = {}
+# The leaps of the pack go twice as far as a person can jump: the hands hold as in the pack, only the way through the air is shorter, and it falls
+# with gravity (ADR-49). Seconds of the pack's clip: from, last hand off, first hand on, to; the hand that holds before and after (b: both);
+# where the root goes (cm: left, up); frames in the air; frames to mix from the idle and back to it.
+LEAPS = {
+    "LeapLeft": ((0.30, 0.767, 1.033, 1.133), "r", "l", (155, 0), 11, 9, 11),
+    "LeapRight": ((0.30, 0.767, 1.033, 1.133), "l", "r", (-155, 0), 11, 9, 11),
+    "LeapUp": ((0.0, 0.367, 0.633, 0.75), "b", "l", (0, 88), 11, 8, 11),
+    "LeapDown": ((0.2, 0.2, 0.4, 0.55), "b", "b", (0, -120), 11, 9, 11),
+}
 # Length (s) and how far the root goes (cm: sideways, away from or into the wall, up) for the constants in ARLedgeHang.h.
 EXPECTED = {
     "Idle": (None, (0, 0, 0)),
@@ -45,6 +64,10 @@ EXPECTED = {
     "CornerOutRight": (None, (82, 81, 0)),
     "CornerInLeft": (None, (33, 35, 0)),
     "CornerInRight": (None, (33, 35, 0)),
+    "LeapLeft": (None, (155, 0, 0)),
+    "LeapRight": (None, (155, 0, 0)),
+    "LeapUp": (None, (0, 0, 88)),
+    "LeapDown": (None, (0, 0, 120)),
 }
 TOLERANCE_CM = 2.0
 TOLERANCE_S = 0.03
@@ -103,6 +126,139 @@ def check(role, clip):
             log("CHECK FAIL %s goes %.1f, not %.0f" % (role, got, want))
 
 
+def sample(frames, time):
+    at = min(max(time * FPS, 0.0), len(frames) - 1.0)
+    before = min(int(at), len(frames) - 2)
+    return mix(frames[before], frames[before + 1], at - before)
+
+
+def from_root(frame, bone):
+    """The bone's transform in the frame of the root."""
+    if bone not in PATHS:
+        PATHS[bone] = [str(b) for b in unreal.AnimationLibrary.find_bone_path_to_root(unreal.load_asset(retargeted("Idle")), bone)]
+    at = frame[bone]
+    for parent in PATHS[bone][1:PATHS[bone].index("root")]:
+        at = at.multiply(frame[parent])
+    return at
+
+
+def fingertip(frame, hand):
+    """Where the hand's middle finger is, from the root; b: between the two."""
+    if hand == "b":
+        return (fingertip(frame, "l") + fingertip(frame, "r")) * 0.5
+    return from_root(frame, "middle_03_" + hand).translation
+
+
+def turned(at, old, new):
+    """at, turned about its own place as old has to turn to point along new."""
+    axis, dot = old.cross(new), old.dot(new)
+    turn = unreal.Quat(axis.x, axis.y, axis.z, old.length() * new.length() + dot)
+    turn.normalize()
+    out = unreal.Transform(unreal.Vector(0, 0, 0), at.rotation.rotator(), at.scale3d).multiply(unreal.Transform(unreal.Vector(0, 0, 0), turn.rotator()))
+    out.translation = at.translation
+    return out
+
+
+def reach(frame, hand, tip):
+    """Bends the arm so that the fingertip is at tip; the hand keeps its angle."""
+    names = [bone + "_" + hand for bone in ("clavicle", "upperarm", "lowerarm", "hand")]
+    clavicle, upper, lower, palm = (from_root(frame, bone) for bone in names)
+    a, b = (lower.translation - upper.translation).length(), (palm.translation - lower.translation).length()
+    target = palm.translation + tip - fingertip(frame, hand)
+    way = target - upper.translation
+    length = min(way.length(), (a + b) * 0.995)
+    way = way.normal()
+    bend = (lower.translation - upper.translation) - way * (lower.translation - upper.translation).dot(way)
+    along = (a * a + length * length - b * b) / (2 * length)
+    elbow = upper.translation + way * along + bend.normal() * math.sqrt(max(0.0, a * a - along * along))
+    new_upper = turned(upper, lower.translation - upper.translation, elbow - upper.translation)
+    carried = lower.multiply(upper.inverse()).multiply(new_upper)
+    new_lower = turned(carried, palm.multiply(upper.inverse()).multiply(new_upper).translation - carried.translation, upper.translation + way * length - carried.translation)
+    new_palm = unreal.Transform(upper.translation + way * length, palm.rotation.rotator(), palm.scale3d)
+    for bone, new, parent in zip(names[1:], (new_upper, new_lower, new_palm), (clavicle, new_upper, new_lower)):
+        frame[bone] = new.multiply(parent.inverse())
+
+
+def clear_wall(frames):
+    """Moves the body away from the wall where a leg would be in it, evenly over the frames around."""
+    deep = [max(0.0, max(from_root(frame, bone).translation.y + size for bone, size in LEG_SIZES.items()) - WALL) for frame in frames]
+    wide = [max(deep[max(0, i - 3):i + 4]) for i in range(len(deep))]
+    for index, frame in enumerate(frames):
+        near = [wide[min(max(i, 0), len(wide) - 1)] for i in range(index - 3, index + 4)]
+        ends = smooth(index / 4) * smooth((len(frames) - 1 - index) / 4)
+        shift_body(frame, unreal.Vector(0, -sum(near) / len(near) * ends, 0))
+
+
+def shift_body(frame, shift):
+    for bone in carriers(frame):
+        local = frame[bone]
+        frame[bone] = unreal.Transform(local.translation + shift, local.rotation.rotator(), local.scale3d)
+
+
+def leap(role, idle):
+    """The root stands still while a hand holds, and that hand stays where the idle has it."""
+    (start, off, on, end), before, after, (left, up), air, mix_in, mix_out = LEAPS[role]
+    first, last = read_frames(role), read_frames(role)
+    hold_root(first, first[0]["root"])
+    hold_root(last, last[-1]["root"])
+    pelvis = lambda time: sample(first, time)["pelvis"].translation
+    go = unreal.Vector(left, 0, up)
+
+    def held(frame, hand):
+        shift_body(frame, fingertip(idle, hand) - fingertip(frame, hand))
+        return frame
+
+    across = held(sample(last, on), after)["pelvis"].translation + go - held(sample(first, off) if off > start else dict(idle), before)["pelvis"].translation
+    fall = unreal.Vector(0, 0, GRAVITY * air / FPS / 2)
+    take_off, landing = across / (air / FPS) + fall, across / (air / FPS) - fall
+
+    def times(a, b, speed):
+        """Clip times one frame apart from a to b, slowed down to the speed (cm/s) at that end of the flight where the body is faster."""
+        played, at, out = 0.0, a, [(0.0, a)]
+        while at < b - 1e-6:
+            step = min(1 / 240, b - at)
+            fast = (pelvis(at + step) - pelvis(at)).length() / step
+            played += step / min(1.0, max(0.3, speed / max(fast, 1.0)))
+            at += step
+            out.append((played, at))
+        count = round(played * FPS)
+        return [next(at for when, at in out if when >= min(frame / count * played, played) - 1e-9) for frame in range(count + 1)] if count else [b]
+
+    from_idle = lambda time, frame: mix(idle, sample(first, time), smooth(frame / mix_in))
+    begin = times(start, off, take_off.length())
+    out = [held(from_idle(time, index), before) for index, time in enumerate(begin)]
+    finish = times(on, end, landing.length())
+    finish += [end] * max(0, mix_out + 1 - len(finish))
+    rest = [held(mix(sample(last, time), idle, smooth((index - len(finish) + 1 + mix_out) / mix_out)), after) for index, time in enumerate(finish)]
+    released, caught = out[-1]["pelvis"].translation, rest[0]["pelvis"].translation + go
+    root = lambda move: unreal.Transform(idle["root"].translation + move, idle["root"].rotation.rotator(), idle["root"].scale3d)
+    for index in range(1, air):
+        part = index / air
+        rise = unreal.Vector(0, 0, GRAVITY * (air / FPS) ** 2 * part * (1 - part) / 2)
+        frame = from_idle(off + (on - off) * part, len(begin) - 1 + index)
+        # The capsule goes straight over a gap, but up and down with the body.
+        move = go * part + (rise if up else rise * 0.0)
+        shift_body(frame, released + (caught - released) * part + rise - move - frame["pelvis"].translation)
+        frame["root"] = root(move)
+        out.append(frame)
+    for frame in rest:
+        frame["root"] = root(go)
+    for frame in out[:len(begin)]:
+        frame["root"] = root(go * 0.0)
+    out += rest
+    clear_wall(out)
+    # A hand is on its hold as long as it holds the body, and the other one once it is there; it leaves and comes back over a few frames.
+    leaves, comes = len(begin) - 1, len(begin) - 1 + air
+    for index, frame in enumerate(out):
+        for hand in "lr":
+            weight = max(1.0 - smooth((index - leaves) / 4) if before in ("b", hand) else 0.0, smooth((index - comes + 4) / 4) if after in ("b", hand) else smooth((index - comes) / 5))
+            now = fingertip(frame, hand)
+            if weight > 0 and start < off or index > leaves + 4:
+                reach(frame, hand, now + (fingertip(idle, hand) - now) * weight)
+    log("%s leaves at %.3f s, holds at %.3f s, takes off at %.0f and lands at %.0f cm/s" % (role, (len(begin) - 1) / FPS, (len(begin) - 1 + air) / FPS, take_off.length(), landing.length()))
+    write(role, role, out)
+
+
 def bake():
     """The hanging clips with the root where the braced idle has it, and a climb that first puts the feet on the wall."""
     braced = grip(retargeted("BracedIdle"))
@@ -141,6 +297,15 @@ def bake():
     start_at(climb, to_wall[0]["root"])
     write("Climb", "BracedClimb", join(to_wall, climb, 18, 0, 6))
 
+    bake_leaps(hanging("Idle")[0])
+
+
+def bake_leaps(idle):
+    for role in LEAPS:
+        leap(role, idle)
+    for role in ("LeapUp", "LeapDown"):
+        write_mirror(OUT + role)
+
 
 def run():
     retarget_clips(CLIPS)
@@ -148,4 +313,4 @@ def run():
     log("DONE")
 
 
-start("LH", run)
+run_in_editor("LH", run)
