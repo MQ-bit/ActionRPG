@@ -430,10 +430,17 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 
 void AARPlayerCharacter::UpdateHangKeys(float DeltaSeconds)
 {
-	const UARGA_LedgeHang* LedgeHang = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()) ? FindAbility<UARGA_LedgeHang>() : nullptr;
+	UARGA_LedgeHang* LedgeHang = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()) ? FindAbility<UARGA_LedgeHang>() : nullptr;
 	// Input comes every frame while a key is held.
 	const bool bHeld = FMath::Abs(LastMoveInput.Y) > 0.2 && GetWorld()->GetTimeSeconds() - LastMoveInputTime < DeltaSeconds * 1.5;
 	bHangUpDownReady = LedgeHang && LedgeHang->IsOnLedge() && (bHangUpDownReady || !bHeld);
+
+	HangDownSeconds = bHangUpDownReady && bHangDown ? HangDownSeconds + DeltaSeconds : 0.f;
+	bHangDown = false;
+	if (HangDownSeconds > 0.f && HangDownSeconds >= HangLetGoHoldSeconds)
+	{
+		LedgeHang->LetGo();
+	}
 }
 
 void AARPlayerCharacter::BeginVaultCamera(UPrimitiveComponent& Wall, const FVector& Ledge, double LandingFloorZ)
@@ -841,11 +848,13 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 		LedgeHang->Shimmy(Push);
 		if (bHangUpDownReady && FMath::Abs(Y) > FMath::Max(FMath::Abs(X), 0.5f))
 		{
-			bHangUpDownReady = false;
 			// With the view along the ledge, up and down are the keys that move sideways.
-			if (ARLedgeHang::ShimmySide(Push, LedgeHang->GetHangRotation().Vector()) == 0)
+			const bool bSideways = ARLedgeHang::ShimmySide(Push, LedgeHang->GetHangRotation().Vector()) != 0;
+			bHangDown = Y < 0.f && !bSideways;
+			bHangUpDownReady = bHangDown;
+			if (Y > 0.f && !bSideways)
 			{
-				Y > 0.f ? LedgeHang->ClimbUp() : LedgeHang->LetGo();
+				LedgeHang->ClimbUp();
 			}
 		}
 		return;

@@ -199,9 +199,12 @@ protected:
 	/** How far (degrees) the view still has to turn to follow the hanging body. */
 	float HangViewYawLeft = 0.f;
 
-	/** While hanging, a press of up climbs and a press of down lets go. A key still held from before the hang does nothing until it is released: a run at the wall would climb at once. */
+	/** While hanging, a press of up climbs and down held for HangLetGoHoldSeconds lets go. A key still held from before the hang does nothing until it is released: a run at the wall would climb at once. */
 	void UpdateHangKeys(float DeltaSeconds);
 	bool bHangUpDownReady = false;
+	/** Down is held in this frame. */
+	bool bHangDown = false;
+	float HangDownSeconds = 0.f;
 
 	float FollowArmLength = 0.f;
 	FVector FollowSocketOffset = FVector::ZeroVector;
@@ -563,6 +566,10 @@ protected:
 	/** How far (cm) the camera's pivot moves away from the wall while hanging from a ledge. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0"))
 	float HangCameraBackCm = 40.f;
+
+	/** How long (s) down is held to let go of a ledge: a slip of the finger is no fall. The crouch key lets go at once. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
+	float HangLetGoHoldSeconds = 0.4f;
 
 	/** Fastest turn (deg/s) of the view with a hanging body: climbing down, the body turns around in half a second. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "1"))
