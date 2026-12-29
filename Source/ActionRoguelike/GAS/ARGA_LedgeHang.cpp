@@ -2,7 +2,6 @@
 
 #include "GAS/ARGA_LedgeHang.h"
 
-#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -15,11 +14,8 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "GAS/ARAbilityTask_ParkourMove.h"
 #include "GAS/ARGameplayTags.h"
-#include "Misc/PackageName.h"
 #include "MotionWarpingComponent.h"
-#include "RootMotionModifier_SkewWarp.h"
 #include "TimerManager.h"
 
 namespace
@@ -30,8 +26,6 @@ namespace
 	constexpr float DropTurnTime = 0.267f;
 	/** The pack's clip is a sped-up one: its feet move 34 cm in a frame. */
 	constexpr float DropRate = 0.85f;
-	constexpr float BlendSeconds = 0.2f;
-	constexpr float MoveWithoutClipSeconds = 0.6f;
 	/** Short: the clips start in the hang pose, and a hand that holds the edge slides along it while the pose blends. */
 	constexpr float ShimmyBlendSeconds = 0.05f;
 	constexpr float ShimmyBlendOutTrigger = 0.02f;
@@ -60,12 +54,7 @@ UARGA_LedgeHang::UARGA_LedgeHang()
 	ActivationBlockedTags.AddTag(TAG_State_Parkouring.GetTag());
 	ActivationBlockedTags.AddTag(TAG_State_Throwing.GetTag());
 
-	// Checked first: the clips are git-ignored, and a missing one must not log an error in a fresh clone.
-	const auto LoadClip = [](const TCHAR* Name)
-	{
-		const FString Package = FString(TEXT("/Game/Parkour/LedgeHang/A_LedgeHang_")) + Name;
-		return FPackageName::DoesPackageExist(Package) ? LoadObject<UAnimSequenceBase>(nullptr, *Package) : nullptr;
-	};
+	const auto LoadClip = [](const TCHAR* Name) { return UARGA_ClipMove::LoadClip(FString(TEXT("/Game/Parkour/LedgeHang/A_LedgeHang_")) + Name); };
 	static UAnimSequenceBase* const Grab = LoadClip(TEXT("Grab"));
 	static UAnimSequenceBase* const Hang = LoadClip(TEXT("Idle"));
 	static UAnimSequenceBase* const Climb = LoadClip(TEXT("Climb"));
@@ -85,11 +74,6 @@ UARGA_LedgeHang::UARGA_LedgeHang()
 		OutsideCornerAnim[Side] = OutsideCorner[Side];
 		InsideCornerAnim[Side] = InsideCorner[Side];
 	}
-}
-
-ACharacter* UARGA_LedgeHang::GetCharacter() const
-{
-	return Cast<ACharacter>(GetAvatarActorFromActorInfo());
 }
 
 bool UARGA_LedgeHang::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -191,7 +175,7 @@ void UARGA_LedgeHang::Grab()
 		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, FMath::Max(StartTime, GrabTakeoffTime), GrabContactTime);
 		return;
 	}
-	MoveWithoutClip(Ledge.HangCenter);
+	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);
 }
 
 void UARGA_LedgeHang::Drop()
@@ -209,7 +193,7 @@ void UARGA_LedgeHang::Drop()
 		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, DropTurnTime, Montage->GetPlayLength() - ShimmyBlendOutTrigger);
 		return;
 	}
-	MoveWithoutClip(Ledge.HangCenter);
+	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);
 }
 
 void UARGA_LedgeHang::IgnoreWalls(double Aside)
@@ -261,7 +245,7 @@ void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, StartTime, Montage->GetPlayLength() - ShimmyBlendOutTrigger);
 		return;
 	}
-	MoveWithoutClip(Ledge.HangCenter);
+	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);
 }
 
 bool UARGA_LedgeHang::FindHoldBeside(int32 Side, double Length, FARHangLedge& Out) const
@@ -344,7 +328,7 @@ void UARGA_LedgeHang::ClimbUp()
 		BeginClimbIK(Montage);
 		return;
 	}
-	MoveWithoutClip(Ledge.StandCenter);
+	MoveWithoutClip(Ledge.StandCenter, Ledge.Inward);
 }
 
 void UARGA_LedgeHang::BeginClimbIK(UAnimMontage* Montage)
@@ -413,59 +397,4 @@ void UARGA_LedgeHang::OnMoveDone()
 	{
 		FinishClimb();
 	}
-}
-
-void UARGA_LedgeHang::OnMoveBroken()
-{
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
-}
-
-UAnimMontage* UARGA_LedgeHang::PlayClip(UAnimSequenceBase* Clip, float StartTime, float BlendIn, float BlendOutTrigger, float Rate)
-{
-	UAnimInstance* Anim = CurrentActorInfo->GetAnimInstance();
-	UAnimMontage* Montage = Clip && Anim
-		? UAnimMontage::CreateSlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), BlendIn, BlendSeconds, 1.f, 1, BlendOutTrigger) : nullptr;
-	if (!Montage)
-	{
-		return nullptr;
-	}
-	if (ClipTask)
-	{
-		// Ended first: it would take the next clip for an interruption.
-		ClipTask->EndTask();
-	}
-	ClipTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage, Rate, NAME_None, true, 1.f, StartTime);
-	ClipTask->ReadyForActivation();
-	if (!Anim->Montage_IsPlaying(Montage))
-	{
-		ClipTask->EndTask();
-		ClipTask = nullptr;
-		return nullptr;
-	}
-	// Bound after the start: a clip that cannot play cancels at once, which would end the ability instead of moving without it.
-	ClipTask->OnBlendOut.AddDynamic(this, &UARGA_LedgeHang::OnMoveDone);
-	ClipTask->OnInterrupted.AddDynamic(this, &UARGA_LedgeHang::OnMoveBroken);
-	ClipTask->OnCancelled.AddDynamic(this, &UARGA_LedgeHang::OnMoveBroken);
-	return Montage;
-}
-
-void UARGA_LedgeHang::WarpFeetTo(FName TargetName, const FVector& Feet, const FVector& Facing, UAnimMontage* Montage, float StartTime, float EndTime)
-{
-	UMotionWarpingComponent* Warping = GetCharacter()->FindComponentByClass<UMotionWarpingComponent>();
-	if (!Warping)
-	{
-		return;
-	}
-	Warping->AddOrUpdateWarpTargetFromLocationAndRotation(TargetName, Feet, Facing.Rotation());
-	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(Warping, Montage, StartTime, EndTime, TargetName,
-		EWarpPointAnimProvider::None, FTransform::Identity, NAME_None, true, false, true);
-}
-
-void UARGA_LedgeHang::MoveWithoutClip(const FVector& Center)
-{
-	GetCharacter()->SetActorRotation(Ledge.Inward.Rotation());
-	UARAbilityTask_ParkourMove* Move = UARAbilityTask_ParkourMove::ParkourMove(this, Center, Center.Z, MoveWithoutClipSeconds);
-	Move->OnFinished.AddDynamic(this, &UARGA_LedgeHang::OnMoveDone);
-	Move->OnBlocked.AddDynamic(this, &UARGA_LedgeHang::OnMoveBroken);
-	Move->ReadyForActivation();
 }

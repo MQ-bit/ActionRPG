@@ -3,11 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GAS/ARGameplayAbility.h"
+#include "GAS/ARGA_ClipMove.h"
 #include "GAS/ARParkourProbe.h"
 #include "ARGA_LedgeHang.generated.h"
 
-class UAbilityTask_PlayMontageAndWait;
 class UAnimMontage;
 class UAnimSequenceBase;
 
@@ -17,7 +16,7 @@ class UAnimSequenceBase;
  * or an anim instance the capsule moves along the same way without an animation.
  */
 UCLASS()
-class ACTIONROGUELIKE_API UARGA_LedgeHang : public UARGameplayAbility
+class ACTIONROGUELIKE_API UARGA_LedgeHang : public UARGA_ClipMove
 {
 	GENERATED_BODY()
 
@@ -120,11 +119,7 @@ private:
 		Climbing
 	};
 
-	UFUNCTION()
-	void OnMoveDone();
-
-	UFUNCTION()
-	void OnMoveBroken();
+	virtual void OnMoveDone() override;
 
 	void Grab();
 	void Drop();
@@ -139,16 +134,9 @@ private:
 	void BeginClimbIK(UAnimMontage* Montage);
 	void FinishClimb();
 
-	/** Plays Clip from StartTime; returns null when it cannot play. OnMoveDone comes BlendOutTrigger (s) before its end. Needed when a clip follows: by default this one is gone up to a frame too soon, and the pose behind both shows. */
-	UAnimMontage* PlayClip(UAnimSequenceBase* Clip, float StartTime = 0.f, float BlendIn = 0.2f, float BlendOutTrigger = -1.f, float Rate = 1.f);
 	bool HasReachedLedge() const;
 	/** The step under way to Side is near its end, where the clip slows down to a hang. */
 	bool CanChainStep(int32 Side) const;
-	/** Bends the root motion of Montage so that the feet are at Feet, facing Facing, at EndTime. Windows that follow each other need their own TargetName. */
-	void WarpFeetTo(FName TargetName, const FVector& Feet, const FVector& Facing, UAnimMontage* Montage, float StartTime, float EndTime);
-	void MoveWithoutClip(const FVector& Center);
-
-	ACharacter* GetCharacter() const;
 
 	FARHangLedge Ledge;
 	/** Where the step under way began. */
@@ -163,7 +151,4 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequenceBase> StepClip;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UAbilityTask_PlayMontageAndWait> ClipTask;
 };
