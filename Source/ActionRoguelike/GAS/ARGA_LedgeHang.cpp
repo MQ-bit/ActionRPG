@@ -348,7 +348,7 @@ void UARGA_LedgeHang::Go(ARLedgeHang::EWay Way)
 {
 	using ARLedgeHang::EWay;
 	FARHangLedge Next;
-	if (Way == EWay::Back && IsOnLedge() && !ARParkourProbe::FindLeapLedge(*GetCharacter(), Ledge, Way, Next))
+	if (Way == EWay::Back && IsOnLedge() && !HasWallBehind())
 	{
 		Way = EWay::Down;
 	}
@@ -378,6 +378,12 @@ void UARGA_LedgeHang::Go(ARLedgeHang::EWay Way)
 	{
 		Climb() || Leap(Way);
 	}
+}
+
+bool UARGA_LedgeHang::HasWallBehind() const
+{
+	FARHangLedge Next;
+	return IsOnLedge() && ARParkourProbe::FindLeapLedge(*GetCharacter(), Ledge, ARLedgeHang::EWay::Back, Next);
 }
 
 bool UARGA_LedgeHang::FindLeap(ARLedgeHang::EWay Way, FARHangLedge& Out) const
@@ -422,8 +428,14 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 	IgnoreWalls();
 	const int32 Index = static_cast<int32>(Way);
 	const bool bMirrored = Index >= 2 && StepSide < 0 && MirroredLeapAnim[Index - 2];
-	LeapTurn = Way != ARLedgeHang::EWay::Back ? 0 : bMirrored ? -1 : 1;
-	LeapViewFrom = GetCharacter()->GetActorRotation().Yaw;
+	bLeapsBack = Way == ARLedgeHang::EWay::Back;
+	if (bLeapsBack)
+	{
+		LeapViewFrom = GetCharacter()->GetActorRotation().Yaw + ViewYawOffset;
+		const bool bLooksThere = FVector::DotProduct(GetCharacter()->GetControlRotation().Vector(), Ledge.Inward) > 0.0;
+		LeapViewTurn = bLooksThere ? 0.f : bMirrored ? -180.f : 180.f;
+		ViewYawOffset += bLooksThere ? 180.f : 0.f;
+	}
 	if (UAnimMontage* Montage = PlayClip(bMirrored ? MirroredLeapAnim[Index - 2] : LeapAnim[Index], 0.f, ShimmyBlendSeconds, ShimmyBlendOutTrigger))
 	{
 		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, LeapLeaves[Index], LeapHolds[Index]);
@@ -435,13 +447,13 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 
 float UARGA_LedgeHang::GetViewYaw() const
 {
+	if (Phase != EPhase::Leaping || !bLeapsBack)
+	{
+		return GetCharacter()->GetActorRotation().Yaw + ViewYawOffset;
+	}
 	const UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
 	const UAnimMontage* Clip = GetCurrentMontage();
-	if (Phase != EPhase::Leaping || LeapTurn == 0 || !Anim || !Clip)
-	{
-		return GetCharacter()->GetActorRotation().Yaw;
-	}
-	return LeapViewFrom + LeapTurn * 180.f * FMath::SmoothStep(LeapViewTurns, LeapViewTurned, Anim->Montage_GetPosition(Clip));
+	return LeapViewFrom + LeapViewTurn * (Anim && Clip ? FMath::SmoothStep(LeapViewTurns, LeapViewTurned, Anim->Montage_GetPosition(Clip)) : 1.f);
 }
 
 bool UARGA_LedgeHang::Climb()

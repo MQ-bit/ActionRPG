@@ -450,13 +450,13 @@ void AARPlayerCharacter::UpdateHangKeys(float DeltaSeconds)
 	const bool bHeld = FMath::Abs(LastMoveInput.Y) > 0.2 && GetWorld()->GetTimeSeconds() - LastMoveInputTime < DeltaSeconds * 1.5;
 	bHangUpDownReady = LedgeHang && LedgeHang->IsOnLedge() && (bHangUpDownReady || !bHeld);
 
-	HangDownSeconds = bHangUpDownReady && bHangDown ? HangDownSeconds + DeltaSeconds : 0.f;
-	bHangDown = false;
-	if (HangDownSeconds > 0.f && HangDownSeconds >= HangLetGoHoldSeconds)
+	if (HangDownWaitLeft > 0.f)
 	{
-		// Once a press: held on, it would let go of the hold below as well.
-		bHangUpDownReady = false;
-		LedgeHang->Go(ARLedgeHang::EWay::Down);
+		HangDownWaitLeft -= DeltaSeconds;
+		if (HangDownWaitLeft <= 0.f && LedgeHang)
+		{
+			LedgeHang->Go(ARLedgeHang::EWay::Down);
+		}
 	}
 }
 
@@ -880,11 +880,15 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 		{
 			// With the view along the ledge, up and down are the keys that move sideways.
 			const bool bSideways = ARLedgeHang::ShimmySide(Push, LedgeHang->GetHangRotation().Vector()) != 0;
-			bHangDown = Y < 0.f && !bSideways;
-			bHangUpDownReady = bHangDown;
-			if (Y > 0.f && !bSideways)
+			// Once a press: held on, down would let go of the hold below as well.
+			bHangUpDownReady = false;
+			if (!bSideways && Y < 0.f && LedgeHang->HasWallBehind())
 			{
-				LedgeHang->Go(ARLedgeHang::EWay::Up);
+				HangDownWaitLeft = HangDownJumpSeconds;
+			}
+			else if (!bSideways)
+			{
+				LedgeHang->Go(Y > 0.f ? ARLedgeHang::EWay::Up : ARLedgeHang::EWay::Down);
 			}
 		}
 		return;
@@ -1230,7 +1234,8 @@ void AARPlayerCharacter::OnJumpInput()
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
 	{
 		UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
-		LedgeHang->Go(GetHangWay(LedgeHang->GetHangRotation().Vector()));
+		HangDownWaitLeft = 0.f;
+		LedgeHang->Go(GetHangWay(*LedgeHang));
 		return;
 	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()))
@@ -1285,16 +1290,19 @@ void AARPlayerCharacter::OnJumpInput()
 	Jump();
 }
 
-ARLedgeHang::EWay AARPlayerCharacter::GetHangWay(const FVector& Inward) const
+ARLedgeHang::EWay AARPlayerCharacter::GetHangWay(const UARGA_LedgeHang& LedgeHang) const
 {
 	using ARLedgeHang::EWay;
-	if (!IsMoveInputHeld())
+	const FVector2D Keys = IsMoveInputHeld() ? LastMoveInput : FVector2D(0.0, 1.0);
+	const FVector Push = FRotator(0.f, GetControlRotation().Yaw, 0.f).RotateVector(FVector(Keys.Y, Keys.X, 0.0));
+	const FVector Inward = LedgeHang.GetHangRotation().Vector();
+	if (const int32 Side = ARLedgeHang::ShimmySide(Push, Inward))
 	{
-		return EWay::Up;
+		return Side > 0 ? EWay::Right : EWay::Left;
 	}
-	const FVector Push = FRotator(0.f, GetControlRotation().Yaw, 0.f).RotateVector(FVector(LastMoveInput.Y, LastMoveInput.X, 0.0));
-	const int32 Side = ARLedgeHang::ShimmySide(Push, Inward);
-	return Side > 0 ? EWay::Right : Side < 0 ? EWay::Left : LastMoveInput.Y < 0.0 ? EWay::Back : EWay::Up;
+	// A look around must not turn a climb into a fall: the view only counts with a wall to leap to.
+	const bool bLooksAway = FVector::DotProduct(Push, Inward) < 0.0 && LedgeHang.HasWallBehind();
+	return Keys.Y < 0.0 || bLooksAway ? EWay::Back : EWay::Up;
 }
 
 bool AARPlayerCharacter::TryParkour()

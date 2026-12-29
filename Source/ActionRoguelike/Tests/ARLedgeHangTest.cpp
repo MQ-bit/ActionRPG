@@ -658,19 +658,8 @@ bool FARLedgeHangKeysTest::RunTest(const FString& Parameters)
 		F.HoldKeys(0.f, Up, 2.f);
 		TestTrue(Key + TEXT("held since before the hang: hangs on"), F.HasHangTags() && F.Ability()->IsOnLedge());
 		F.Tick(0.1f);
-		if (Up < 0.f)
-		{
-			F.HoldKeys(0.f, Up, 0.2f);
-			F.Tick(0.1f);
-			F.HoldKeys(0.f, Up, 0.2f);
-			TestTrue(TEXT("down: two short presses do not add up to a long one"), F.Ability()->IsOnLedge());
-			F.HoldKeys(1.f, Up, 0.2f);
-			F.HoldKeys(0.f, Up, 0.2f);
-			TestTrue(TEXT("down: a step sideways starts the hold over"), F.Ability()->IsOnLedge());
-			F.FinishStep();
-		}
-		F.HoldKeys(0.f, Up, Up > 0.f ? 0.04f : 0.3f);
-		TestFalse(Key + TEXT("a new press leaves the hang, down after a while"), F.Ability()->IsOnLedge());
+		F.HoldKeys(0.f, Up, 0.04f);
+		TestFalse(Key + TEXT("a new press leaves the hang at once"), F.Ability()->IsOnLedge());
 		F.Tick(1.5f);
 		TestFalse(Key + TEXT("tags off"), F.HasHangTags());
 		TestEqual(Key + TEXT("ends on the top or on the floor"), F.FeetZ(), Up > 0.f ? 300.0 : 0.0, 4.0);
@@ -916,12 +905,18 @@ bool FARLedgeHangLeapKeysTest::RunTest(const FString& Parameters)
 	F.Tick(1.5f);
 	TestTrue(TEXT("down and jump: at once to the hold below"), At(0.0, 300.0));
 	F.AddBox(FVector(FARLedgeHangFixture::WallX - ARLedgeHang::LeapBack.Clip - 150.0, 0.0, 150.0), FVector(150.0, 100.0, 150.0));
-	F.HoldKeys(0.f, -1.f, 0.2f);
+	F.HoldKeys(0.f, -1.f, 0.1f);
 	Player->ARJump();
 	F.Tick(1.5f);
-	TestTrue(TEXT("a wall behind: down and jump leaps there, also with the jump 0.2 s later"), F.Ability()->IsOnLedge() && F.Actor->GetActorForwardVector().X < -0.99);
-	F.HoldKeys(0.f, -1.f, 0.5f);
-	TestFalse(TEXT("nothing below: down lets go"), F.HasHangTags());
+	TestTrue(TEXT("a wall behind: down and jump leaps there, also with the jump 0.1 s later"), F.Ability()->IsOnLedge() && F.Actor->GetActorForwardVector().X < -0.99);
+	// The view still looks along +X, away from this wall.
+	Player->ARJump();
+	F.Tick(1.5f);
+	TestTrue(TEXT("jump alone with the view on the wall behind: leaps there"), At(0.0, 300.0) && F.Actor->GetActorForwardVector().X > 0.99);
+	F.HoldKeys(0.f, -1.f, 0.04f);
+	TestTrue(TEXT("a wall behind: down waits for a jump"), F.Ability()->IsOnLedge());
+	F.Tick(0.2f);
+	TestFalse(TEXT("then lets go, with nothing below"), F.HasHangTags());
 	return true;
 }
 
