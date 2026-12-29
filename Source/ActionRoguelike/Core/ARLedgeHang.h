@@ -102,6 +102,15 @@ namespace ARLedgeHang
 		return (LedgeHeight <= GrabClipHeight || Velocity.Z <= 0.0) && FVector::DotProduct(Velocity, Inward) >= -1.0 && FVector::DotProduct(Push, Inward) >= -1.0;
 	}
 
+	/** How far (cm) a jump at Speed carries the body while its feet are still high enough to catch a ledge LedgeHeight above the floor; negative when it never gets that high. */
+	inline double CatchCarry(double LedgeHeight, double Speed, double JumpSpeed, double Gravity)
+	{
+		// The catch is looked for once a frame.
+		constexpr double Margin = 0.05;
+		const double FallSpeedSquared = JumpSpeed * JumpSpeed - 2.0 * Gravity * FMath::Max(LedgeHeight - MaxLedgeHeight, 0.0);
+		return FallSpeedSquared < 0.0 ? -1.0 : Speed * ((JumpSpeed + FMath::Sqrt(FallSpeedSquared)) / Gravity - Margin);
+	}
+
 	/** To the right of a body that faces Inward. */
 	inline FVector Rightward(const FVector& Inward)
 	{

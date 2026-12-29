@@ -16,6 +16,8 @@ namespace
 	constexpr float KneeHeight = 40.f;
 	/** The top surface is looked for from this height above the feet; taller things are not climbable anyway. */
 	constexpr float TopProbeHeight = ARParkour::MantleMaxHeight + 100.f;
+	/** The same for a ledge that a jump lifts the hands to. */
+	constexpr float JumpTopProbeHeight = ARLedgeHang::MaxLedgeHeight + 100.f;
 	constexpr float ClearanceProbeLength = 400.f;
 	/** The top depth is measured this far beyond what the capsule needs at the usual spot, so a clip can move its landing inward (cm). */
 	constexpr float MantleDepthScanExtraCm = 40.f;
@@ -54,9 +56,9 @@ namespace
 			return World.LineTraceSingleByChannel(Hit, From, To, ECC_Visibility, Params);
 		}
 
-		bool TraceDown(FHitResult& Hit, const FVector& At) const
+		bool TraceDown(FHitResult& Hit, const FVector& At, float FromHeight = TopProbeHeight) const
 		{
-			return Trace(Hit, FVector(At.X, At.Y, FeetZ + TopProbeHeight), FVector(At.X, At.Y, FeetZ - 10.f));
+			return Trace(Hit, FVector(At.X, At.Y, FeetZ + FromHeight), FVector(At.X, At.Y, FeetZ - 10.f));
 		}
 
 		bool Fits(const FVector& Center) const
@@ -78,7 +80,7 @@ namespace
 	};
 
 	/** A near-vertical surface in front (floors and ramps are not obstacles), and its top, found from above a little inside it. */
-	bool FindWallAndTop(const FProbeContext& Probe, float ReachCm, FHitResult& OutWall, FHitResult& OutTop)
+	bool FindWallAndTop(const FProbeContext& Probe, float ReachCm, FHitResult& OutWall, FHitResult& OutTop, float FromHeight = TopProbeHeight)
 	{
 		const FVector WallStart(Probe.Origin.X, Probe.Origin.Y, Probe.FeetZ + KneeHeight);
 		if (!Probe.Trace(OutWall, WallStart, WallStart + Probe.Forward * ReachCm) || FMath::Abs(OutWall.ImpactNormal.Z) > 0.5f)
@@ -87,7 +89,7 @@ namespace
 		}
 		// Starting inside geometry means it is far too tall; a slab or ceiling above can be hit first, so the top must belong to the wall.
 		const FVector Inside = OutWall.ImpactPoint + Probe.Forward * 5.f;
-		return Probe.TraceDown(OutTop, Inside) && !OutTop.bStartPenetrating && OutTop.GetComponent() == OutWall.GetComponent();
+		return Probe.TraceDown(OutTop, Inside, FromHeight) && !OutTop.bStartPenetrating && OutTop.GetComponent() == OutWall.GetComponent();
 	}
 
 	/**
@@ -595,7 +597,8 @@ bool ARParkourProbe::FindWallAhead(const ACharacter& Character, float ReachCm, f
 	const FProbeContext Context(Character, *Character.GetWorld());
 	FHitResult Wall;
 	FHitResult Top;
-	if (!FindWallAndTop(Context, ReachCm, Wall, Top))
+	// The higher look is only for a wall that reaches above the first one: a ceiling there would hide the top of a lower wall.
+	if (!FindWallAndTop(Context, ReachCm, Wall, Top) && !(Top.bStartPenetrating && FindWallAndTop(Context, ReachCm, Wall, Top, JumpTopProbeHeight)))
 	{
 		return false;
 	}

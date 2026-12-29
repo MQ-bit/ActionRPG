@@ -441,8 +441,6 @@ namespace ARParkour
 	constexpr float MaxRunUpSeconds = 0.45f;
 	/** Counts for a body that has only just started to move (cm/s). */
 	constexpr float RunUpMinSpeed = 250.f;
-	/** The same for a ledge to hang from (cm): from farther away a running jump gets there. */
-	constexpr float MaxHangRunUpCm = 90.f;
 
 	enum class EBufferedJump : uint8 { Keep, Extend, Drop };
 
