@@ -1,5 +1,6 @@
 # Runs the parkour motion regression test in a headless editor and prints the result.
 # Exit code: 0 = all cases pass, 1 = a case failed, 2 = could not run (editor open, timeout, no summary).
+# The game advances 1/60 s per frame whatever the machine manages, so another program on the GPU cannot fail a case.
 # -Cvars "ar.Parkour.MatchFeet 0" sets console variables before the cases run (separate several with ;).
 param([int]$TimeoutSeconds = 600, [string]$Cvars = "")
 $env:MREG_CVARS = $Cvars
@@ -18,7 +19,7 @@ if (Get-CimInstance Win32_Process -Filter "Name = 'UnrealEditor.exe'" | Where-Ob
     exit 2
 }
 Remove-Item $Log -ErrorAction SilentlyContinue
-$proc = Start-Process -FilePath $Editor -ArgumentList "`"$Project`"", "/Game/Maps/L_Parkour", "-RenderOffScreen", "-unattended", "-nosplash",
+$proc = Start-Process -FilePath $Editor -ArgumentList "`"$Project`"", "/Game/Maps/L_Parkour", "-RenderOffScreen", "-unattended", "-nosplash", "-benchmark", "-fps=60",
     "-ExecCmds=`"py $Script`"", "-ABSLOG=`"$Log`"" -PassThru -WindowStyle Hidden
 if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
     $proc.Kill()
