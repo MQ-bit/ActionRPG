@@ -263,7 +263,7 @@ protected:
 	/** Tries a parkour move: with GASP locomotion the traversal component, then a hang from a ledge too high for it; the parkour ability otherwise. */
 	bool TryParkour();
 	bool TryLedgeHang();
-	/** Where the held move key points from a ledge whose wall is Inward; up without one. */
+	/** Where the held move key points from a ledge whose wall is Inward, down for back; up without one. */
 	ARLedgeHang::EWay GetHangWay(const FVector& Inward) const;
 	/** Stands up at once, without the stand-up clip, so that a probe right after sees the standing capsule. False under a low ceiling: the body stands up once there is room. */
 	bool StandUpNow();

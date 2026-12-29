@@ -36,8 +36,11 @@ namespace
 	/** The same for a corner clip, at both its ends: it gets up to speed sooner. */
 	constexpr float CornerChainSeconds = 0.03f;
 	/** When the hands leave the hold and take the next one in the leap clips (s): the root moves only between them. */
-	constexpr float LeapLeaves[4] = {0.5f, 0.5f, 0.5f, 0.f};
-	constexpr float LeapHolds[4] = {0.867f, 0.867f, 0.867f, 0.367f};
+	constexpr float LeapLeaves[5] = {0.5f, 0.5f, 0.5f, 0.f, 0.433f};
+	constexpr float LeapHolds[5] = {0.867f, 0.867f, 0.867f, 0.367f, 0.867f};
+	/** When the view turns in the leap to the wall behind (s): it looks along both walls halfway through the air, or one of them would be in the camera's way. */
+	constexpr float LeapViewTurns = 0.2f;
+	constexpr float LeapViewTurned = 1.1f;
 	/** From this many steps before the end of the ledge on, a leap goes there first. */
 	constexpr int32 MaxStepsToLeap = 2;
 	/** Farther than this (cm) from where a step should end, something held the body up. */
@@ -68,8 +71,8 @@ UARGA_LedgeHang::UARGA_LedgeHang()
 	static UAnimSequenceBase* const ShimmyReach[2] = {LoadClip(TEXT("ReachLeft")), LoadClip(TEXT("ReachRight"))};
 	static UAnimSequenceBase* const OutsideCorner[2] = {LoadClip(TEXT("CornerOutLeft")), LoadClip(TEXT("CornerOutRight"))};
 	static UAnimSequenceBase* const InsideCorner[2] = {LoadClip(TEXT("CornerInLeft")), LoadClip(TEXT("CornerInRight"))};
-	static UAnimSequenceBase* const Leaps[4] = {LoadClip(TEXT("LeapLeft")), LoadClip(TEXT("LeapRight")), LoadClip(TEXT("LeapUp")), LoadClip(TEXT("LeapDown"))};
-	static UAnimSequenceBase* const MirroredLeaps[2] = {LoadClip(TEXT("LeapUp_Mirror")), LoadClip(TEXT("LeapDown_Mirror"))};
+	static UAnimSequenceBase* const Leaps[5] = {LoadClip(TEXT("LeapLeft")), LoadClip(TEXT("LeapRight")), LoadClip(TEXT("LeapUp")), LoadClip(TEXT("LeapDown")), LoadClip(TEXT("LeapBack"))};
+	static UAnimSequenceBase* const MirroredLeaps[3] = {LoadClip(TEXT("LeapUp_Mirror")), LoadClip(TEXT("LeapDown_Mirror")), LoadClip(TEXT("LeapBack_Mirror"))};
 	GrabAnim = Grab;
 	HangAnim = Hang;
 	ClimbAnim = Climb;
@@ -80,11 +83,14 @@ UARGA_LedgeHang::UARGA_LedgeHang()
 		ReachAnim[Side] = ShimmyReach[Side];
 		OutsideCornerAnim[Side] = OutsideCorner[Side];
 		InsideCornerAnim[Side] = InsideCorner[Side];
-		MirroredLeapAnim[Side] = MirroredLeaps[Side];
 	}
-	for (int32 Way = 0; Way < 4; ++Way)
+	for (int32 Way = 0; Way < UE_ARRAY_COUNT(LeapAnim); ++Way)
 	{
 		LeapAnim[Way] = Leaps[Way];
+	}
+	for (int32 Way = 0; Way < UE_ARRAY_COUNT(MirroredLeapAnim); ++Way)
+	{
+		MirroredLeapAnim[Way] = MirroredLeaps[Way];
 	}
 }
 
@@ -342,6 +348,10 @@ void UARGA_LedgeHang::Go(ARLedgeHang::EWay Way)
 {
 	using ARLedgeHang::EWay;
 	FARHangLedge Next;
+	if (Way == EWay::Back && IsOnLedge() && !ARParkourProbe::FindLeapLedge(*GetCharacter(), Ledge, Way, Next))
+	{
+		Way = EWay::Down;
+	}
 	if (Way == EWay::Down && IsOnLedge() && !ARParkourProbe::FindLeapLedge(*GetCharacter(), Ledge, Way, Next))
 	{
 		LetGo();
@@ -356,7 +366,7 @@ void UARGA_LedgeHang::Go(ARLedgeHang::EWay Way)
 		return;
 	}
 	const int32 Side = ARLedgeHang::SideOf(Way);
-	if (Way == EWay::Down)
+	if (Way == EWay::Down || Way == EWay::Back)
 	{
 		Leap(Way);
 	}
@@ -412,6 +422,8 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 	IgnoreWalls();
 	const int32 Index = static_cast<int32>(Way);
 	const bool bMirrored = Index >= 2 && StepSide < 0 && MirroredLeapAnim[Index - 2];
+	LeapTurn = Way != ARLedgeHang::EWay::Back ? 0 : bMirrored ? -1 : 1;
+	LeapViewFrom = GetCharacter()->GetActorRotation().Yaw;
 	if (UAnimMontage* Montage = PlayClip(bMirrored ? MirroredLeapAnim[Index - 2] : LeapAnim[Index], 0.f, ShimmyBlendSeconds, ShimmyBlendOutTrigger))
 	{
 		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, LeapLeaves[Index], LeapHolds[Index]);
@@ -419,6 +431,17 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 	}
 	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);
 	return true;
+}
+
+float UARGA_LedgeHang::GetViewYaw() const
+{
+	const UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	const UAnimMontage* Clip = GetCurrentMontage();
+	if (Phase != EPhase::Leaping || LeapTurn == 0 || !Anim || !Clip)
+	{
+		return GetCharacter()->GetActorRotation().Yaw;
+	}
+	return LeapViewFrom + LeapTurn * 180.f * FMath::SmoothStep(LeapViewTurns, LeapViewTurned, Anim->Montage_GetPosition(Clip));
 }
 
 bool UARGA_LedgeHang::Climb()

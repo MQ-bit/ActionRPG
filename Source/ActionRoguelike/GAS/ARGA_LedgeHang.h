@@ -55,6 +55,11 @@ public:
 	/** Hangs or moves along the ledge: not on the way to it or onto it. */
 	bool IsOnLedge() const { return Phase == EPhase::Hanging || Phase == EPhase::Shimmying; }
 
+	/** The view turns with the body, but not on the way to the first ledge or onto it. */
+	bool TurnsView() const { return IsOnLedge() || Phase == EPhase::Leaping; }
+	/** Where the view should look. In a leap to the wall behind it starts to turn before the body does, or the body would jump past the camera. */
+	float GetViewYaw() const;
+
 	/** The way a body on the ledge faces. */
 	FRotator GetHangRotation() const { return Ledge.Inward.Rotation(); }
 
@@ -91,13 +96,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> InsideCornerAnim[2];
 
-	/** To the hold to the left, to the right, above and below (ARLedgeHang::EWay). */
+	/** To the hold to the left, to the right, above, below and behind (ARLedgeHang::EWay). */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
-	TObjectPtr<UAnimSequenceBase> LeapAnim[4];
+	TObjectPtr<UAnimSequenceBase> LeapAnim[5];
 
-	/** The leaps up and down with left and right swapped. */
+	/** The leaps up, down and back with left and right swapped. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
-	TObjectPtr<UAnimSequenceBase> MirroredLeapAnim[2];
+	TObjectPtr<UAnimSequenceBase> MirroredLeapAnim[3];
 
 	/** Time (s) in GrabAnim at which the hands are on the ledge and the body has stopped rising. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
@@ -147,6 +152,9 @@ private:
 	bool Climb();
 	bool FindLeap(ARLedgeHang::EWay Way, FARHangLedge& Out) const;
 	bool Leap(ARLedgeHang::EWay Way);
+	/** In a leap to the wall behind: the view at its start, and which way around the body turns (1 right, -1 left). */
+	float LeapViewFrom = 0.f;
+	int32 LeapTurn = 0;
 	/** Steps to the end of the ledge when a leap goes on from there. */
 	bool StepToLeap(ARLedgeHang::EWay Way);
 	void PlayStep(int32 Side, bool bChained);

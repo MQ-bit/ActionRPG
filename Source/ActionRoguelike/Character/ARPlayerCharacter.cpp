@@ -424,7 +424,8 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 	const FVector Back = bHanging ? -GetActorForwardVector() : NarrowPath ? NarrowPath->GetAwayFromWall() : FVector::ZeroVector;
 	CameraBoom->TargetOffset = FMath::VInterpTo(CameraBoom->TargetOffset, FollowTargetOffset + Back * HangCameraBackCm, DeltaSeconds, AimCameraInterpSpeed);
 
-	const float FollowedYaw = NarrowPath ? NarrowPath->GetViewYaw() : GetActorRotation().Yaw;
+	const UARGA_LedgeHang* LedgeHang = bHanging ? FindAbility<UARGA_LedgeHang>() : nullptr;
+	const float FollowedYaw = NarrowPath ? NarrowPath->GetViewYaw() : LedgeHang ? LedgeHang->GetViewYaw() : GetActorRotation().Yaw;
 	if ((!bHanging && !NarrowPath) || !Controller)
 	{
 		HangViewYawLeft = 0.f;
@@ -432,7 +433,7 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 	else
 	{
 		// The move key is relative to the view: without this a held key points away from the wall after a corner.
-		const bool bFollows = NarrowPath ? bFollowedNarrowPath : FindAbility<UARGA_LedgeHang>()->IsOnLedge();
+		const bool bFollows = NarrowPath ? bFollowedNarrowPath : LedgeHang->TurnsView();
 		HangViewYawLeft += bFollows ? FMath::FindDeltaAngleDegrees(LastFollowedYaw, FollowedYaw) : 0.f;
 		const float Turn = FMath::Clamp(HangViewYawLeft, -HangViewTurnSpeed * DeltaSeconds, HangViewTurnSpeed * DeltaSeconds);
 		HangViewYawLeft -= Turn;
@@ -1293,7 +1294,7 @@ ARLedgeHang::EWay AARPlayerCharacter::GetHangWay(const FVector& Inward) const
 	}
 	const FVector Push = FRotator(0.f, GetControlRotation().Yaw, 0.f).RotateVector(FVector(LastMoveInput.Y, LastMoveInput.X, 0.0));
 	const int32 Side = ARLedgeHang::ShimmySide(Push, Inward);
-	return Side > 0 ? EWay::Right : Side < 0 ? EWay::Left : LastMoveInput.Y < 0.0 ? EWay::Down : EWay::Up;
+	return Side > 0 ? EWay::Right : Side < 0 ? EWay::Left : LastMoveInput.Y < 0.0 ? EWay::Back : EWay::Up;
 }
 
 bool AARPlayerCharacter::TryParkour()
