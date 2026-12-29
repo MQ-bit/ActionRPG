@@ -73,7 +73,7 @@ namespace ARLedgeHang
 
 	/**
 	 * On a component that hands can hold but nobody stands on (a strip on a wall, a beam): only these are ledges without a top to climb on.
-	 * A strip should block Visibility but not Pawn: otherwise nobody can hang from the top of the wall above it.
+	 * A strip should not block pawns (collision profile IgnoreOnlyPawn): otherwise nobody can hang from the top of the wall above it.
 	 */
 	inline const FName HoldTag(TEXT("LedgeHold"));
 
@@ -85,6 +85,12 @@ namespace ARLedgeHang
 		Up,
 		Down
 	};
+
+	/** 1 right, -1 left, 0 neither. */
+	inline int32 SideOf(EWay Way)
+	{
+		return Way == EWay::Right ? 1 : Way == EWay::Left ? -1 : 0;
+	}
 
 	/** From one hold to the next in a leap (cm): the clip's own distance, and as far as it may be warped (ADR-49). */
 	struct FLeap

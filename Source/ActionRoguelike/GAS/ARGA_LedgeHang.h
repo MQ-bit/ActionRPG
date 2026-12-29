@@ -39,7 +39,7 @@ public:
 
 	/**
 	 * Up: climbs onto the ledge, or leaps to the hold above where there is no top to stand on. Down: drops to the hold below, or lets go. To a side: leaps across
-	 * the gap there, or climbs. Waits for the end of a step sideways; ignored during any other move, and while something is in the way.
+	 * the gap there, from the end of the ledge, or climbs. Waits for the end of a step sideways; ignored during any other move, and while something is in the way.
 	 */
 	void Go(ARLedgeHang::EWay Way);
 
@@ -145,7 +145,11 @@ private:
 	/** Keeps the legs out of the wall while Montage lifts the body. */
 	void BeginClimbIK(UAnimMontage* Montage);
 	bool Climb();
+	bool FindLeap(ARLedgeHang::EWay Way, FARHangLedge& Out) const;
 	bool Leap(ARLedgeHang::EWay Way);
+	/** Steps to the end of the ledge when a leap goes on from there. */
+	bool StepToLeap(ARLedgeHang::EWay Way);
+	void PlayStep(int32 Side, bool bChained);
 	void FinishClimb();
 
 	bool HasReachedLedge() const;

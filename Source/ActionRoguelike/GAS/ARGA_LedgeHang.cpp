@@ -38,6 +38,8 @@ namespace
 	/** When the hands leave the hold and take the next one in the leap clips (s): the root moves only between them. */
 	constexpr float LeapLeaves[4] = {0.5f, 0.5f, 0.5f, 0.f};
 	constexpr float LeapHolds[4] = {0.867f, 0.867f, 0.867f, 0.367f};
+	/** From this many steps before the end of the ledge on, a leap goes there first. */
+	constexpr int32 MaxStepsToLeap = 2;
 	/** Farther than this (cm) from where a step should end, something held the body up. */
 	constexpr double StepMissedCm = 20.0;
 	/** The climb's push out of the wall turns from back to up as the hips pass the edge; at the rig's own speed (cm/s) that shows as a jump. */
@@ -247,6 +249,11 @@ void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 	{
 		return;
 	}
+	PlayStep(Side, bChained);
+}
+
+void UARGA_LedgeHang::PlayStep(int32 Side, bool bChained)
+{
 	Phase = EPhase::Shimmying;
 	StepSide = Side;
 	const float StartTime = !bChained ? 0.f : bStepTurnsCorner ? CornerChainSeconds : ShimmyChainStart;
@@ -284,12 +291,21 @@ bool UARGA_LedgeHang::TakeNextLedge(int32 Side, bool bReach)
 		Step = ARLedgeHang::StepToCorner(ToCorner - (bOutside ? ARLedgeHang::ToOutsideCorner : ARLedgeHang::ToInsideCorner), bReach);
 	}
 	const bool bTurn = Step == 0.0;
+	FARHangLedge Across;
+	if (bTurn && bOutside && ARParkourProbe::FindLeapLedge(*GetCharacter(), Ledge, Side > 0 ? ARLedgeHang::EWay::Right : ARLedgeHang::EWay::Left, Across))
+	{
+		// Too narrow a gap to turn into: the camera would be in the other wall.
+		return false;
+	}
 	if (!bTurn && !FindHoldBeside(Side, Step, Next))
 	{
-		Step = ARLedgeHang::ShimmyStep;
-		if (!FindHoldBeside(Side, Step, Next))
+		// Right up to the end of the ledge: from farther away the next one may be out of reach of a leap.
+		for (Step = ARLedgeHang::ShimmyStep; !FindHoldBeside(Side, Step, Next); Step -= (ARLedgeHang::ShimmyStep - ARLedgeHang::ShortestStep) * 0.5)
 		{
-			return false;
+			if (Step <= ARLedgeHang::ShortestStep)
+			{
+				return false;
+			}
 		}
 	}
 	StepStart = Ledge;
@@ -339,25 +355,52 @@ void UARGA_LedgeHang::Go(ARLedgeHang::EWay Way)
 	{
 		return;
 	}
-	const int32 Side = Way == EWay::Right ? 1 : Way == EWay::Left ? -1 : 0;
-	// To a side only a gap is leapt: where the ledge goes on, the hands walk.
-	if (Way == EWay::Down || (Side != 0 && !FindHoldBeside(Side, ARLedgeHang::ShimmyReach, Next)))
-	{
-		if (Leap(Way))
-		{
-			return;
-		}
-	}
-	if (Way != EWay::Down && !Climb() && Side == 0)
+	const int32 Side = ARLedgeHang::SideOf(Way);
+	if (Way == EWay::Down)
 	{
 		Leap(Way);
 	}
+	else if (Side != 0)
+	{
+		Leap(Way) || StepToLeap(Way) || Climb();
+	}
+	else
+	{
+		Climb() || Leap(Way);
+	}
+}
+
+bool UARGA_LedgeHang::FindLeap(ARLedgeHang::EWay Way, FARHangLedge& Out) const
+{
+	const int32 Side = ARLedgeHang::SideOf(Way);
+	// To a side only a gap is leapt: where the ledge goes on, the hands walk.
+	return (Side == 0 || !FindHoldBeside(Side, ARLedgeHang::ShimmyReach, Out)) && ARParkourProbe::FindLeapLedge(*GetCharacter(), Ledge, Way, Out);
+}
+
+bool UARGA_LedgeHang::StepToLeap(ARLedgeHang::EWay Way)
+{
+	const int32 Side = ARLedgeHang::SideOf(Way);
+	const FARHangLedge Start = Ledge;
+	FARHangLedge Next;
+	bool bLeaps = false;
+	for (int32 Step = 0; !bLeaps && Step < MaxStepsToLeap && TakeNextLedge(Side, false) && !bStepTurnsCorner; ++Step)
+	{
+		bLeaps = FindLeap(Way, Next);
+	}
+	Ledge = Start;
+	if (!bLeaps || !TakeNextLedge(Side, false))
+	{
+		return false;
+	}
+	PlayStep(Side, false);
+	AfterStep = Way;
+	return true;
 }
 
 bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 {
 	FARHangLedge Next;
-	if (!ARParkourProbe::FindLeapLedge(*GetCharacter(), Ledge, Way, Next))
+	if (!FindLeap(Way, Next))
 	{
 		return false;
 	}

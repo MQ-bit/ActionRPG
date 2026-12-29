@@ -53,7 +53,7 @@ namespace
 		AActor* AddHold(float Y, float TopZ, float HalfWidth = 60.f, bool bTagged = true)
 		{
 			AActor* Hold = AddBox(FVector(WallX - 4.f, Y, TopZ - 6.f), FVector(4.f, HalfWidth, 6.f));
-			CastChecked<UPrimitiveComponent>(Hold->GetRootComponent())->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+			CastChecked<UPrimitiveComponent>(Hold->GetRootComponent())->SetCollisionProfileName(TEXT("IgnoreOnlyPawn"));
 			if (bTagged)
 			{
 				Hold->GetRootComponent()->ComponentTags.Add(ARLedgeHang::HoldTag);
@@ -734,7 +734,7 @@ bool FARLedgeHangHoldTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("no top and nothing above: hangs on"), F.Ability()->IsOnLedge());
 	F.HoldShimmy(1, 5.f);
 	F.FinishStep();
-	TestEqual(TEXT("walks along it to its end"), F.Actor->GetActorLocation().Y, 2.0 * ARLedgeHang::ShimmyStep, 1.0);
+	TestEqual(TEXT("walks along it to its end, the last step a short one"), F.Actor->GetActorLocation().Y, 2.0 * ARLedgeHang::ShimmyStep + ARLedgeHang::ShortestStep, 1.0);
 	F.Ability()->Go(ARLedgeHang::EWay::Down);
 	F.Tick(1.5f);
 	TestTrue(TEXT("nothing below: lets go"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), 0.0, 4.0));
@@ -791,6 +791,24 @@ bool FARLedgeHangLeapTest::RunTest(const FString& Parameters)
 	}
 	Near->Destroy();
 
+	// 100 cm from the end of a ledge, with a gap of 100 cm after it.
+	Near = AddPiece(-300.f, 100.f, 300.f);
+	AActor* Far = AddPiece(200.f, 600.f, 300.f);
+	TestTrue(TEXT("hangs away from the gap"), F.HangAtOrigin());
+	F.Ability()->Go(EWay::Right);
+	F.Tick(3.f);
+	TestTrue(TEXT("steps to the end first, then leaps"), F.Ability()->IsOnLedge() && F.Actor->GetActorLocation().Y >= 225.0);
+	TestTrue(TEXT("hangs away from the gap again"), F.HangAtOrigin());
+	F.HoldShimmy(1, 5.f);
+	F.FinishStep();
+	TestTrue(TEXT("the key alone stops at the gap"), F.Ability()->IsOnLedge() && FMath::IsNearlyEqual(F.Actor->GetActorLocation().Y, 100.0 - ARLedgeHang::ToOutsideCorner, 2.0)
+		&& F.Actor->GetActorForwardVector().X > 0.99);
+	Far->Destroy();
+	F.HoldShimmy(1, 1.5f);
+	F.FinishStep();
+	TestTrue(TEXT("and turns the corner without a wall across"), F.Actor->GetActorForwardVector().Y < -0.99);
+	Near->Destroy();
+
 	// Holds above each other on a tall wall, and its top above them.
 	AActor* Wall = F.AddWall(470.f);
 	F.AddHold(0.f, 300.f);
@@ -837,7 +855,8 @@ bool FARLedgeHangLeapKeysTest::RunTest(const FString& Parameters)
 	if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
 	AARPlayerCharacter* Player = CastChecked<AARPlayerCharacter>(F.Actor);
 	F.AddWall(700.f);
-	F.AddHold(0.f, 300.f, 60.f);
+	// No room for a step on the first one.
+	F.AddHold(0.f, 300.f, 45.f);
 	F.AddHold(155.f, 300.f, 40.f);
 	F.AddHold(0.f, 400.f, 60.f);
 	const auto At = [&F](double Y, double LedgeZ)
