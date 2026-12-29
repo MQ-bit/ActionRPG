@@ -5,7 +5,7 @@ Run headless with the editor closed:
 Layout (cm, X forward from the start): alley -> street patrolled by enemy A, low walls (120 cm) along both sides to sneak behind ->
 either the gate watched by guard B from inside (lure it out with a bottle), or the container (260 cm, a high mantle) onto the roof,
 where a duct hides the north lane from rooftop patrol C, vault the vent, drop down -> EXIT.
-Heights follow ARParkour: vault 50-95 cm and <= 59 cm thick, mantle <= 275 cm.
+Heights follow the level spec in Docs/features/parkour/README.md: vault 50-95 cm and <= 59 cm thick, fence 125-145 cm, mantle <= 275 cm.
 """
 import random
 import sys
@@ -36,6 +36,8 @@ BOXES = {
     "Bound_E": (8250, -1650, 8300, 1650, 0, WALL_H),
     "Alley_N": (-650, 350, 1500, 450, 0, WALL_H),
     "Alley_S": (-650, -450, 1500, -350, 0, WALL_H),
+    # Vaulted with the pack clip (ADR-46). Without it the player cannot cross 130 cm: the gap on the north side keeps the way open.
+    "Alley_Fence": (780, -350, 820, 150, 0, 130),
     "Car_1": (2075, -950, 2525, -750, 0, 100),
     "Car_2": (2875, 650, 3325, 850, 0, 100),
     "Crates": (3740, -360, 3860, -240, 0, 100),
