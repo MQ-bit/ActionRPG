@@ -537,6 +537,103 @@ bool FARCameraWallEaseTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARCameraMovingBodyTest, "ActionRoguelike.Camera.BodyMovesBehindWalls", AR_TEST_FLAGS)
+bool FARCameraMovingBodyTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	auto SpawnBlock = [&]()
+	{
+		AStaticMeshActor* Actor = World->SpawnActor<AStaticMeshActor>(FVector(0.0, 0.0, 5000.0), FRotator::ZeroRotator);
+		Actor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		Actor->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		return Actor;
+	};
+	AStaticMeshActor* Block = SpawnBlock();
+	AStaticMeshActor* Floor = SpawnBlock();
+	Floor->SetActorScale3D(FVector(40.0, 40.0, 1.0));
+	AARPlayerCharacter* Player = World->SpawnActor<AARPlayerCharacter>();
+	USpringArmComponent* Boom = Player ? Player->FindComponentByClass<USpringArmComponent>() : nullptr;
+	if (!TestNotNull(TEXT("player with a camera boom"), Boom))
+	{
+		return false;
+	}
+	UCharacterMovementComponent* Movement = Player->GetCharacterMovement();
+	Movement->bRunPhysicsWithNoController = true;
+	Movement->bOrientRotationToMovement = false;
+	auto Arm = [&]() { return Boom->GetSocketLocation(USpringArmComponent::SocketName) - Boom->GetComponentLocation(); };
+
+	double BiggestStep = 0.0;
+	double Nearest = 0.0;
+	bool bInsideBlock = false;
+	auto Move = [&](const FVector& Velocity, double Seconds, float Fps)
+	{
+		BiggestStep = 0.0;
+		Nearest = Arm().Size();
+		for (int32 Frame = 0; Frame < Seconds * Fps; ++Frame)
+		{
+			const FVector Last = Arm();
+			Movement->SetMovementMode(MOVE_Flying);
+			Movement->Velocity = Velocity;
+			WorldWrapper.TickTestWorld(1.f / Fps);
+			BiggestStep = FMath::Max(BiggestStep, FVector::Dist(Last, Arm()));
+			Nearest = FMath::Min(Nearest, Arm().Size());
+			bInsideBlock |= Block->GetComponentsBoundingBox().IsInside(Boom->GetSocketLocation(USpringArmComponent::SocketName));
+		}
+	};
+	auto Start = [&](const FBox& Obstacle, const FVector& Body, float Fps)
+	{
+		Block->SetActorLocation(FVector(0.0, 0.0, 5000.0));
+		Player->SetActorLocation(Body);
+		Move(FVector::ZeroVector, 1.0, Fps);
+		Block->SetActorScale3D(Obstacle.GetSize() / 100.0);
+		Block->SetActorLocation(Obstacle.GetCenter());
+	};
+
+	// The body faces +X and the camera is 400 cm behind it.
+	const FVector Strafe(0.0, 500.0, 0.0);
+	for (const float Fps : {60.f, 30.f})
+	{
+		const FString At = FString::Printf(TEXT(" at %.0f fps"), Fps);
+		const FBox Pillar(FVector(-220.0, -20.0, -300.0), FVector(-180.0, 20.0, 300.0));
+		Start(Pillar, FVector(0.0, -400.0, 0.0), Fps);
+		Move(Strafe, 1.6, Fps);
+		TestTrue(FString::Printf(TEXT("a pillar passes in front of the camera without moving it (nearest %.0f cm)"), Nearest) + At, Nearest > 395.0);
+
+		Start(Pillar, FVector::ZeroVector, Fps);
+		Move(FVector::ZeroVector, 0.4, Fps);
+		TestTrue(TEXT("standing behind a pillar: the camera waits") + At, Nearest > 395.0);
+		Move(FVector::ZeroVector, 1.0, Fps);
+		TestEqual(TEXT("and then comes in front of it") + At, Arm().Size(), 168.0, 3.0);
+		TestTrue(FString::Printf(TEXT("not at once (step %.0f cm)"), BiggestStep) + At, BiggestStep < 5000.0 / Fps);
+
+		bInsideBlock = false;
+		Start(FBox(FVector(-220.0, 0.0, -300.0), FVector(-180.0, 800.0, 300.0)), FVector(0.0, -400.0, 0.0), Fps);
+		Move(Strafe, 1.6, Fps);
+		TestEqual(TEXT("behind a wide wall the camera is in front of it") + At, Arm().X, -168.0, 3.0);
+		TestTrue(FString::Printf(TEXT("it eased in ahead of the wall (step %.0f cm)"), BiggestStep) + At, BiggestStep < 4000.0 / Fps);
+
+		Start(FBox(FVector(-800.0, -400.0, -500.0), FVector(-60.0, 400.0, -50.0)), FVector::ZeroVector, Fps);
+		Move(FVector(0.0, 0.0, -500.0), 0.6, Fps);
+		TestEqual(TEXT("dropping below an edge the camera stays off the wall") + At, Arm().X, -48.0, 3.0);
+		TestTrue(FString::Printf(TEXT("it eased in ahead of the edge (step %.0f cm)"), BiggestStep) + At, BiggestStep < 6000.0 / Fps);
+		TestFalse(TEXT("the camera is never in the wall") + At, bInsideBlock);
+
+		const double FloorZ = -300.0 - Player->GetSimpleCollisionHalfHeight();
+		Start(FBox(FVector(-800.0, -400.0, FloorZ), FVector(-250.0, 400.0, -330.0)), FVector::ZeroVector, Fps);
+		Floor->SetActorLocation(FVector(0.0, 0.0, FloorZ - 50.0));
+		Move(FVector(0.0, 0.0, -700.0), 0.8, Fps);
+		TestTrue(FString::Printf(TEXT("landing behind something lower than the view does not move the camera (nearest %.0f cm)"), Nearest) + At, Nearest > 395.0);
+		Floor->SetActorLocation(FVector(0.0, 0.0, 5000.0));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARPlayerWalkTest, "ActionRoguelike.Player.Walk", AR_TEST_FLAGS)
 bool FARPlayerWalkTest::RunTest(const FString& Parameters)
 {
