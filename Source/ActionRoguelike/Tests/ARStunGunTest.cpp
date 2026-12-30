@@ -228,6 +228,9 @@ bool FARStunGunLyingDeathTest::RunTest(const FString& Parameters)
 		}
 		USkeletalMeshComponent* Body = F.Enemy->GetMesh();
 		Body->SetSkeletalMeshAsset(LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple")));
+		// Set in the Blueprint only; a body without a death clip falls at once either way.
+		CastFieldChecked<FObjectProperty>(AARCharacterBase::StaticClass()->FindPropertyByName(TEXT("DeathMontage")))
+			->SetObjectPropertyValue_InContainer(F.Enemy, NewObject<UAnimMontage>());
 		if (bKnockedOut)
 		{
 			F.Enemy->KnockOut(10.f);

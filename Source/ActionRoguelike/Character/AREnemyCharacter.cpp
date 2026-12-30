@@ -142,25 +142,4 @@ void AAREnemyCharacter::OnDeath()
 	{
 		SetLifeSpan(DeathLifeSpan);
 	}
-
-	if (IsKnockedOut())
-	{
-		StartRagdoll();
-		return;
-	}
-	// The death clips only start the fall and end on the feet: physics has to finish it, or the body blends back to idle.
-	FTimerHandle RagdollTimer;
-	GetWorldTimerManager().SetTimer(RagdollTimer, this, &AAREnemyCharacter::StartRagdoll, DeathRagdollDelay);
-}
-
-void AAREnemyCharacter::StartRagdoll()
-{
-	if (!GetMesh()->GetPhysicsAsset())
-	{
-		return;
-	}
-	GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
-	// No queries: a corpse must not stop the camera, thrown props or parkour traces.
-	GetMesh()->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
-	GetMesh()->SetSimulatePhysics(true);
 }
