@@ -90,7 +90,11 @@ UARGA_LedgeHang::UARGA_LedgeHang()
 	static UAnimSequenceBase* const InsideCorner[2] = {LoadClip(TEXT("CornerInLeft")), LoadClip(TEXT("CornerInRight"))};
 	static UAnimSequenceBase* const Leaps[5] = {LoadClip(TEXT("LeapLeft")), LoadClip(TEXT("LeapRight")), LoadClip(TEXT("LeapUp")), LoadClip(TEXT("LeapDown")), LoadClip(TEXT("LeapBack"))};
 	static UAnimSequenceBase* const MirroredLeaps[3] = {LoadClip(TEXT("LeapUp_Mirror")), LoadClip(TEXT("LeapDown_Mirror")), LoadClip(TEXT("LeapBack_Mirror"))};
+	const auto LoadDatabase = [](const TCHAR* Name) { return UARGA_ClipMove::LoadClip<UPoseSearchDatabase>(FString(TEXT("/Game/Parkour/LedgeHang/PSD_LedgeGrab_")) + Name); };
+	static const TMap<EARGrabFrom, TObjectPtr<UPoseSearchDatabase>> Databases = {{EARGrabFrom::Stand, LoadDatabase(TEXT("Stand"))}, {EARGrabFrom::Move, LoadDatabase(TEXT("Move"))},
+		{EARGrabFrom::WallRun, LoadDatabase(TEXT("WallRun"))}, {EARGrabFrom::Rise, LoadDatabase(TEXT("Rise"))}, {EARGrabFrom::Fall, LoadDatabase(TEXT("Fall"))}};
 	GrabAnim = Grab;
+	GrabDatabases = Databases;
 	HangAnim = Hang;
 	ClimbAnim = Climb;
 	DropAnim = DropDown;
