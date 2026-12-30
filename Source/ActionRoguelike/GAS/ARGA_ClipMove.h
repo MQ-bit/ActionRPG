@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GAS/ARGameplayAbility.h"
+#include "Misc/PackageName.h"
 #include "ARGA_ClipMove.generated.h"
 
 class ACharacter;
@@ -19,7 +20,12 @@ class ACTIONROGUELIKE_API UARGA_ClipMove : public UARGameplayAbility
 
 protected:
 	/** The clip, or null when it is not on this machine. */
-	static UAnimSequenceBase* LoadClip(const FString& Package);
+	template <typename AssetType = UAnimSequenceBase>
+	static AssetType* LoadClip(const FString& Package)
+	{
+		// Checked first: the clips are git-ignored, and a missing one must not log an error in a fresh clone.
+		return FPackageName::DoesPackageExist(Package) ? LoadObject<AssetType>(nullptr, *Package) : nullptr;
+	}
 
 	/** The clip or the move without one has ended. */
 	virtual void OnMoveDone() {}

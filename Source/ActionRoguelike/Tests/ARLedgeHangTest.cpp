@@ -17,6 +17,7 @@
 #include "GAS/ARGA_LedgeHang.h"
 #include "GAS/ARGameplayTags.h"
 #include "GAS/ARParkourProbe.h"
+#include "PoseSearch/PoseSearchDatabase.h"
 #include "Types/TagTypes.h"
 #include "Tests/ARTestBox.h"
 
@@ -449,8 +450,15 @@ bool FARLedgeHangWallRunTest::RunTest(const FString& Parameters)
 	FARHangLedge Ledge;
 	TestFalse(TEXT("in the air"), ARParkourProbe::FindWallRunLedge(*F.Actor, Ledge));
 
+	const FMapProperty* Property = FindFProperty<FMapProperty>(UARGA_LedgeHang::StaticClass(), TEXT("GrabDatabases"));
+	if (!TestNotNull(TEXT("the clips to grab with"), Property) || !TestNotNull(TEXT("ledge hang ability instance"), F.Ability())) { return false; }
+	auto& Databases = *Property->ContainerPtrToValuePtr<TMap<EARGrabFrom, TObjectPtr<UPoseSearchDatabase>>>(F.Ability());
+	Databases.Empty();
 	RunAt(250.0, 500.0);
 	TestFalse(TEXT("an ability without clips for it does not run up: the press stays a jump"), F.TryHang());
+	Databases.Add(EARGrabFrom::WallRun, NewObject<UPoseSearchDatabase>());
+	RunAt(250.0, 500.0);
+	TestTrue(TEXT("with clips for it the same press runs up"), F.TryHang());
 	return true;
 }
 

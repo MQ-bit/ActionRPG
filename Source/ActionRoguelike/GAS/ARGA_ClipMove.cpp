@@ -8,19 +8,12 @@
 #include "Animation/AnimSequenceBase.h"
 #include "GameFramework/Character.h"
 #include "GAS/ARAbilityTask_ParkourMove.h"
-#include "Misc/PackageName.h"
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier_SkewWarp.h"
 
 namespace
 {
 	constexpr float MoveWithoutClipSeconds = 0.6f;
-}
-
-UAnimSequenceBase* UARGA_ClipMove::LoadClip(const FString& Package)
-{
-	// Checked first: the clips are git-ignored, and a missing one must not log an error in a fresh clone.
-	return FPackageName::DoesPackageExist(Package) ? LoadObject<UAnimSequenceBase>(nullptr, *Package) : nullptr;
 }
 
 ACharacter* UARGA_ClipMove::GetCharacter() const
