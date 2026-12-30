@@ -158,6 +158,20 @@ bool FARParkourVariantAllowedTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourWindowSillTest, "ActionRoguelike.Parkour.WindowSill", AR_TEST_FLAGS)
+bool FARParkourWindowSillTest::RunTest(const FString& Parameters)
+{
+	using namespace ARParkour;
+	TestTrue(TEXT("a wall that is vaulted"), IsWindowSill(100.0, 20.0));
+	TestTrue(TEXT("the deepest and highest of them"), IsWindowSill(145.0, 59.0));
+	TestFalse(TEXT("too deep: climbed onto"), IsWindowSill(100.0, 60.0));
+	TestFalse(TEXT("too high: climbed onto"), IsWindowSill(146.0, 20.0));
+	TestFalse(TEXT("a step"), IsWindowSill(49.0, 20.0));
+	TestTrue(TEXT("a crouched body's window is enough at 100 cm"), WindowMinOpening(100.0) <= 130.f);
+	TestTrue(TEXT("the high vault raises a hand"), WindowMinOpening(140.0) > 135.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourStartsAtTakeoffTest, "ActionRoguelike.Parkour.StartsAtTakeoff", AR_TEST_FLAGS)
 bool FARParkourStartsAtTakeoffTest::RunTest(const FString& Parameters)
 {

@@ -501,6 +501,7 @@ void AARPlayerCharacter::UpdateVaultCamera(float DeltaSeconds)
 			// The boom cannot ignore a single component, so its own test is off only while nothing else is in the way.
 			FCollisionQueryParams Params(SCENE_QUERY_STAT(ARVaultCamera), false, this);
 			Params.AddIgnoredComponent(Wall);
+			Params.AddIgnoredComponent(GaspTraversal->GetLintel());
 			CameraBoom->bDoCollisionTest = GetWorld()->SweepSingleByChannel(Hit, Pivot, Pivot + Arm, FQuat::Identity, CameraBoom->ProbeChannel, Probe, Params);
 		}
 		else
@@ -1332,12 +1333,22 @@ bool AARPlayerCharacter::TryTraversal()
 {
 	const FTraversalCheckInputs Check = GetTraversalCheckInputs();
 	const FVector From = GetActorLocation() + Check.TraceOriginOffset;
-	if (!ARParkourProbe::TraversalEndFits(*this, From, From + Check.TraceForwardDirection * Check.TraceForwardDistance + Check.TraceEndOffset, Check.TraceRadius, Check.TraceHalfHeight))
+	const FVector To = From + Check.TraceForwardDirection * Check.TraceForwardDistance + Check.TraceEndOffset;
+	if (!ARParkourProbe::TraversalEndFits(*this, From, To, Check.TraceRadius, Check.TraceHalfHeight))
 	{
 		return false;
 	}
+	if (GetCharacterMovement()->IsMovingOnGround())
+	{
+		GaspTraversal->SetLintel(ARParkourProbe::FindWindowLintel(*this, From, To, Check.TraceRadius, Check.TraceHalfHeight));
+	}
 	const FTraversalResult Result = TryTraversalAction();
-	return !Result.bTraversalCheckFailed && !Result.bMontageSelectionFailed;
+	const bool bStarted = !Result.bTraversalCheckFailed && !Result.bMontageSelectionFailed;
+	if (!bStarted)
+	{
+		GaspTraversal->SetLintel(nullptr);
+	}
+	return bStarted;
 }
 
 bool AARPlayerCharacter::TryLedgeHang()

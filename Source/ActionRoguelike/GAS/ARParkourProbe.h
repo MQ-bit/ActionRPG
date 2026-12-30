@@ -89,6 +89,12 @@ namespace ARParkourProbe
 	 */
 	bool TraversalEndFits(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight);
 
+	/**
+	 * The wall over a window that this sweep meets, when only a lower body than a standing one fits through: a sill to vault, enough room
+	 * for the clip, and a floor with room to stand behind. Null when a standing body fits or nothing does.
+	 */
+	UPrimitiveComponent* FindWindowLintel(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight);
+
 	/** Walkable floor about a capsule's half height under Center (not the edge of a platform or a gap). */
 	bool FloorUnder(const ACharacter& Character, float HalfHeight, const FVector& Center, FHitResult& OutSupport);
 }
