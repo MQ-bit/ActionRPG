@@ -63,6 +63,12 @@ public:
 	float FootWeightR = 0.f;
 
 private:
+	/** Share of each hand's window weight that is left because of how far its goal is, negative while nothing pulls the hand; see LimitHandReach. */
+	float HandReach[2] = {-1.f, -1.f};
+
+	/** Lets a hand go while its goal is out of the arm's reach, instead of pointing a straight arm at it. */
+	void LimitHandReach(int32 Side, float DeltaSeconds);
+
 	/** Offset (cm) applied to each hand last frame to keep it out of the obstacle; see UpdateHandPush. */
 	FVector HandPush[2] = {FVector::ZeroVector, FVector::ZeroVector};
 

@@ -250,6 +250,22 @@ bool FARParkourHandWeightTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourHandReachTest, "ActionRoguelike.Parkour.HandIK.Reach", AR_TEST_FLAGS)
+bool FARParkourHandReachTest::RunTest(const FString& Parameters)
+{
+	using namespace ARParkour;
+	constexpr float Arm = 55.f;
+	constexpr float Middle = 0.5f * (HandReachFull + HandReachNone);
+	TestEqual(TEXT("goal at the shoulder"), HandReachWeight(0.f, Arm), 1.f);
+	TestEqual(TEXT("goal a little past the fingers"), HandReachWeight(Arm * HandReachFull, Arm), 1.f, 0.001f);
+	TestEqual(TEXT("halfway through letting go"), HandReachWeight(Arm * Middle, Arm), 0.5f, 0.001f);
+	TestEqual(TEXT("goal out of reach"), HandReachWeight(Arm * HandReachNone, Arm), 0.f, 0.001f);
+	TestEqual(TEXT("far away"), HandReachWeight(Arm * 10.f, Arm), 0.f);
+	TestEqual(TEXT("a longer arm reaches the same goal"), HandReachWeight(Arm * HandReachNone, Arm * HandReachNone), 1.f);
+	TestEqual(TEXT("no arm bones: the window alone decides"), HandReachWeight(100.f, 0.f), 1.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourHandCandidateTest, "ActionRoguelike.Parkour.HandIK.Candidate", AR_TEST_FLAGS)
 bool FARParkourHandCandidateTest::RunTest(const FString& Parameters)
 {
