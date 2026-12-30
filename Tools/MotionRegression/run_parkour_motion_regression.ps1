@@ -2,13 +2,14 @@
 # Exit code: 0 = all cases pass, 1 = a case failed, 2 = could not run (editor open, timeout, no summary).
 # The game advances 1/60 s per frame whatever the machine manages, so another program on the GPU cannot fail a case.
 # -Cvars "ar.Parkour.MatchFeet 0" sets console variables before the cases run (separate several with ;).
-param([int]$TimeoutSeconds = 600, [string]$Cvars = "")
+# -Shapes runs the shape test for the jump key instead (traversal_shapes.py).
+param([int]$TimeoutSeconds = 600, [string]$Cvars = "", [switch]$Shapes)
 $env:MREG_CVARS = $Cvars
 
 $Root = Resolve-Path "$PSScriptRoot\..\.."
 $Project = Join-Path $Root "ActionRoguelike.uproject"
-$Script = Join-Path $PSScriptRoot "parkour_motion_regression.py"
-$Log = Join-Path $Root "Saved\Logs\MotionRegression.log"
+$Script = Join-Path $PSScriptRoot $(if ($Shapes) { "traversal_shapes.py" } else { "parkour_motion_regression.py" })
+$Log = Join-Path $Root $(if ($Shapes) { "Saved\Logs\TraversalShapes.log" } else { "Saved\Logs\MotionRegression.log" })
 . "$PSScriptRoot\..\engine_root.ps1"
 $Editor = Join-Path (Get-ProjectEngineRoot) "Engine\Binaries\Win64\UnrealEditor.exe"
 
