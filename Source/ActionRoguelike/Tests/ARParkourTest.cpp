@@ -211,8 +211,16 @@ bool FARParkourSettleTimeTest::RunTest(const FString& Parameters)
 	FARTraversalClip Climb;
 	Climb.WarpEnd = Vault.WarpEnd;
 	Climb.RiseEnd = 6 * SampleSeconds;
+	Climb.LedgeAboveRootAtWarpEnd = 100.f;
 	Climb.LedgeAboveRoot = {100.f, 100.f, 100.f, 75.f, 50.f, 25.f, 0.f};
-	TestEqual(TEXT("a climb takes its whole rise"), Climb.GetSettleTime(60.f), Climb.RiseEnd);
+	// The feet clear the floor under a 60 cm wall at frame 3, and one swings below it again at frame 4.
+	Climb.LedgeAboveLowest = {100.f, 100.f, 100.f, 60.f, 70.f, 45.f, 0.f};
+	TestEqual(TEXT("a climb waits until no foot goes under the floor again"), Climb.GetSettleTime(60.f), 5 * SampleSeconds);
+	TestEqual(TEXT("a higher ledge: sooner"), Climb.GetSettleTime(72.f), 3 * SampleSeconds);
+	TestEqual(TEXT("a ledge the clip never clears: its whole rise"), Climb.GetSettleTime(-10.f), Climb.RiseEnd);
+	TestEqual(TEXT("10 cm too high is left to the whole rise"), Climb.GetSettleTime(90.f), Climb.RiseEnd);
+	Climb.LedgeAboveLowest = {70.f, 70.f, 70.f, 60.f, 50.f, 25.f, 0.f};
+	TestEqual(TEXT("not before the warp has ended"), Climb.GetSettleTime(75.f), 2 * SampleSeconds);
 	return true;
 }
 

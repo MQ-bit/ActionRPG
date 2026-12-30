@@ -24,7 +24,7 @@ namespace
 	DEFINE_LOG_CATEGORY_STATIC(LogTraversalReach, Log, All);
 
 	TAutoConsoleVariable<bool> CVarLowVault(TEXT("ar.Parkour.LowVault"), true,
-		TEXT("Lowers the body onto a wall lower than the vault clip's own as soon as the floor allows (0 = off, for A/B measurements)."));
+		TEXT("Lowers the body onto a wall lower than the clip's own as soon as the floor allows (0 = off, for A/B measurements)."));
 
 	using ARTraversalClip::FrontLedgeName;
 	// The plugin sets this target only for a move that lands behind the obstacle.
@@ -149,12 +149,12 @@ const FARTraversalClip& UARGaspTraversalComponent::GetClip(UAnimMontage* Montage
 void UARGaspTraversalComponent::WarpRiseOntoLedge(UAnimMontage* Montage, const FARTraversalClip& Clip)
 {
 	const FMotionWarpingTarget* FrontLedge = Warping->FindWarpTarget(FrontLedgeName);
-	if (!FrontLedge || (Clip.RiseEnd <= 0.f && !CVarLowVault.GetValueOnGameThread()))
+	if (!FrontLedge)
 	{
 		return;
 	}
 	const double LedgeHeight = FrontLedge->GetLocation().Z - FloorZ();
-	const float SettleTime = Clip.GetSettleTime(LedgeHeight);
+	const float SettleTime = CVarLowVault.GetValueOnGameThread() ? Clip.GetSettleTime(LedgeHeight) : Clip.RiseEnd;
 	if (SettleTime <= Clip.WarpEnd || LedgeHeight - Clip.LedgeAboveRootAtWarpEnd > -FloorBlockedMinCm)
 	{
 		return;

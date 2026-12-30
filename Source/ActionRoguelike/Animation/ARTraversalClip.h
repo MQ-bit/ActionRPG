@@ -26,13 +26,15 @@ struct FARTraversalClip
 	/** Ledge height above the root and distance ahead of it in cm, sampled every ARTraversalClip::SampleSeconds. */
 	TArray<float> LedgeAboveRoot;
 	TArray<float> LedgeAhead;
+	/** The same height above the lowest of the root and the feet, which hang below the root while climbing. */
+	TArray<float> LedgeAboveLowest;
 
 	/** First sustained contact, or a brief approach contact for body warping only. Zero disables the warp. */
 	float GetReachTime() const;
 
 	/**
-	 * When the body can sit at the ledge as animated although the floor kept it too high at WarpEnd: a climb by the end of its rise, a vault
-	 * once the clip has lifted the root to the floor under a ledge LedgeHeight cm up. Zero: never.
+	 * When the body can sit at the ledge as animated although the floor kept it too high at WarpEnd: once the clip has lifted the root to the
+	 * floor under a ledge LedgeHeight cm up, for a climb the feet too and for good. A climb barely too high takes its whole rise. Zero: never.
 	 */
 	float GetSettleTime(float LedgeHeight) const;
 
