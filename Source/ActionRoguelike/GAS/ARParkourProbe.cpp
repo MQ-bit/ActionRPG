@@ -628,6 +628,52 @@ bool ARParkourProbe::FloorAhead(const ACharacter& Character, float DistanceCm)
 	return true;
 }
 
+bool ARParkourProbe::TraversalEndFits(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight)
+{
+	const UWorld& World = *Character.GetWorld();
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARTraversalEnd), true, &Character);
+	FHitResult Face;
+	if (!World.SweepSingleByChannel(Face, From, To, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeCapsule(SweepRadius, SweepHalfHeight), Params))
+	{
+		return true;
+	}
+	UPrimitiveComponent* Obstacle = Face.GetComponent();
+	if (Obstacle->IsSimulatingPhysics())
+	{
+		return false;
+	}
+	// A sweep from above may touch the top itself, which has no direction.
+	const FVector Inward = (-Face.ImpactNormal).GetSafeNormal2D(0.01, (To - From).GetSafeNormal2D());
+	const FVector Inside = Face.ImpactPoint + Inward * 2.0;
+	const double Span = Obstacle->Bounds.SphereRadius * 2.0;
+	const FVector Under(0.0, 0.0, 5.0);
+	FHitResult Top;
+	FHitResult Back;
+	if (!Obstacle->LineTraceComponent(Top, Inside + FVector(0.0, 0.0, Span), Inside - Under, Params)
+		|| !Obstacle->LineTraceComponent(Back, Top.ImpactPoint - Under + Inward * Span, Top.ImpactPoint - Under, Params))
+	{
+		return true;
+	}
+
+	const float Radius = Character.GetCapsuleComponent()->GetScaledCapsuleRadius();
+	const float HalfHeight = Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	// A plain jump clears a low top and drops the body behind it anyway.
+	const FVector InFront(Top.ImpactPoint - Inward * 4.0);
+	if (FVector::DotProduct(Back.ImpactPoint - Top.ImpactPoint, Inward) >= ARParkour::MantleMinTopDepthRadii * Radius
+		|| World.LineTraceTestByChannel(InFront, InFront - FVector(0.0, 0.0, Character.GetCharacterMovement()->GetMaxJumpHeight()), ECC_Visibility, Params))
+	{
+		return true;
+	}
+	const FVector Clear = Inward * (Radius + 2.0);
+	const FVector Lift(0.0, 0.0, HalfHeight + 2.0);
+	FHitResult Behind;
+	const FVector FarEdge(Back.ImpactPoint.X, Back.ImpactPoint.Y, Top.ImpactPoint.Z);
+	// The body ends against what is behind. Further than this past the far edge, its round bottom slips off the top.
+	return !World.SweepSingleByChannel(Behind, Top.ImpactPoint - Clear + Lift, FarEdge + Clear + Lift, FQuat::Identity, ECC_Visibility,
+			   FCollisionShape::MakeCapsule(Radius, HalfHeight), Params)
+		|| FVector::DotProduct(Behind.Location - FarEdge, Inward) <= Radius * 0.6;
+}
+
 bool ARParkourProbe::FloorUnder(const ACharacter& Character, float HalfHeight, const FVector& Center, FHitResult& OutSupport)
 {
 	const FVector Up(0.f, 0.f, HalfHeight);

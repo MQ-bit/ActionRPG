@@ -1289,6 +1289,7 @@ void AARPlayerCharacter::OnJumpInput()
 		StartParkourBuffer();
 		return;
 	}
+	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->LeaveWedge();
 	Jump();
 }
 
@@ -1319,6 +1320,12 @@ bool AARPlayerCharacter::TryParkour()
 
 bool AARPlayerCharacter::TryTraversal()
 {
+	const FTraversalCheckInputs Check = GetTraversalCheckInputs();
+	const FVector From = GetActorLocation() + Check.TraceOriginOffset;
+	if (!ARParkourProbe::TraversalEndFits(*this, From, From + Check.TraceForwardDirection * Check.TraceForwardDistance + Check.TraceEndOffset, Check.TraceRadius, Check.TraceHalfHeight))
+	{
+		return false;
+	}
 	const FTraversalResult Result = TryTraversalAction();
 	return !Result.bTraversalCheckFailed && !Result.bMontageSelectionFailed;
 }

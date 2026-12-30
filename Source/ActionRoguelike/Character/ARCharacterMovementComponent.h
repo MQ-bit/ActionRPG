@@ -53,6 +53,12 @@ public:
 	void SetSlidePhase(EARSlidePhase Phase, float DecelerationCmPerSecondSquared = 0.f);
 	EARSlidePhase GetSlidePhase() const { return SlidePhase; }
 
+	/** Falling, but no lower for a while: caught between two walls, too narrow a gap for the capsule. */
+	bool IsWedged() const;
+
+	/** Lets a wedged body jump, and steer that jump: with the usual air control it would drop back into the gap. */
+	void LeaveWedge();
+
 	/** Gives a stance the gait settings of another one: a stance without settings of its own moves at the plugin's built-in speeds. */
 	void CopyMovementSettings(const FGameplayTag& FromStance, const FGameplayTag& ToStance);
 
@@ -83,9 +89,16 @@ protected:
 	virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
 	virtual void PhysWalking(float DeltaTime, int32 Iterations) override;
 	virtual void PhysNavWalking(float DeltaTime, int32 Iterations) override;
+	virtual void PhysFalling(float DeltaTime, int32 Iterations) override;
+	virtual FVector GetAirControl(float DeltaTime, float TickAirControl, const FVector& FallAcceleration) override;
 	virtual void UpdateRotationMode() override;
 
 private:
+	/** The height at which the falling body stopped sinking, and for how long it has stayed there. */
+	double WedgedHeight = 0.0;
+	float WedgedSeconds = 0.f;
+	bool bLeavesWedge = false;
+
 	/**
 	 * Sets WallApproachCap for this walking step. Running straight at a wall (a push the wall filter keeps), the body slows so that it
 	 * comes to rest at it: a hit at speed stops the capsule in a frame and the stop clip then steps in place. A wall the parkour can
