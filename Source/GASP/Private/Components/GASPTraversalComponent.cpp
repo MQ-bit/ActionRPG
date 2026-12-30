@@ -40,6 +40,20 @@ namespace
 	const FName NAME_BackFloor{TEXT("BackFloor")};
 	const FName NAME_DistanceFromLedge{TEXT("Distance_From_Ledge")};
 	const FName NAME_PoseHistory{TEXT("PoseHistory")};
+
+	/** The mesh's own axis that points up the most: a mesh modelled lying down and stood up in the level does not have its Z axis there. */
+	FVector GetAxisAlong(const FTransform& Transform, const FVector& Up)
+	{
+		FVector Best{Transform.GetUnitAxis(EAxis::Z)};
+		for (const EAxis::Type Axis : {EAxis::X, EAxis::Y})
+		{
+			if (const FVector Other{Transform.GetUnitAxis(Axis)}; FMath::Abs(Other | Up) > FMath::Abs(Best | Up))
+			{
+				Best = Other;
+			}
+		}
+		return Best * FMath::Sign(Best | Up);
+	}
 }
 
 // Sets default values for this component's properties
@@ -524,7 +538,7 @@ FComputeLedgeData UGASPTraversalComponent::ComputeLedgeData(FHitResult& HitResul
 	const FVector StartNormal{HitResult.ImpactNormal};
 	const float TraceLength = HitResult.GetComponent()->Bounds.SphereRadius * 2;
 
-	const FVector AbsoluteObjectUpVector = HitResult.GetComponent()->GetUpVector() * FMath::Sign(FVector::DotProduct(HitResult.GetComponent()->GetUpVector(), CharacterOwner->GetActorUpVector()));
+	const FVector AbsoluteObjectUpVector = GetAxisAlong(HitResult.GetComponent()->GetComponentTransform(), CharacterOwner->GetActorUpVector());
 
 	auto TraceCorner = TraceCorners(HitResult, FVector::CrossProduct(HitResult.ImpactNormal, AbsoluteObjectUpVector),
 		TraceLength);
