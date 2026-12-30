@@ -23,6 +23,8 @@ namespace
 	constexpr float RiseDoneCm = 1.f;
 	// A clip that ends with the ledge at most this far (cm) above the root ends standing on it.
 	constexpr float EndsOnLedgeCm = 20.f;
+	// Hand IK hides a climb body up to this much (cm) too high, and catching up early would only jerk it.
+	constexpr float EarlyClimbMinCm = 20.f;
 
 	const URootMotionModifier_Warp* BoneWarp(const FMotionWarpingWindowData& Window)
 	{
@@ -55,11 +57,21 @@ float FARTraversalClip::GetReachTime() const
 
 float FARTraversalClip::GetSettleTime(float LedgeHeight) const
 {
+	const int32 FirstFrame = FMath::CeilToInt32(WarpEnd / ARTraversalClip::SampleSeconds);
 	if (RiseEnd > 0.f)
 	{
-		return RiseEnd;
+		if (LedgeAboveRootAtWarpEnd - LedgeHeight < EarlyClimbMinCm)
+		{
+			return RiseEnd;
+		}
+		int32 Frame = FMath::RoundToInt32(RiseEnd / ARTraversalClip::SampleSeconds);
+		while (Frame > FirstFrame && LedgeAboveLowest.IsValidIndex(Frame - 1) && LedgeAboveLowest[Frame - 1] <= LedgeHeight)
+		{
+			--Frame;
+		}
+		return Frame * ARTraversalClip::SampleSeconds;
 	}
-	for (int32 Frame = FMath::CeilToInt32(WarpEnd / ARTraversalClip::SampleSeconds); Frame < LedgeAboveRoot.Num(); ++Frame)
+	for (int32 Frame = FirstFrame; Frame < LedgeAboveRoot.Num(); ++Frame)
 	{
 		if (LedgeAboveRoot[Frame] <= LedgeHeight)
 		{
@@ -172,11 +184,11 @@ FARTraversalClip ARTraversalClip::Read(const ACharacter& Character, const UAnimM
 	}
 
 	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
-	enum { HandL, HandR, WarpPoint, Root, BoneCount };
-	const FName BoneNames[] = {TEXT("hand_l"), TEXT("hand_r"), BoneWarp(*LedgeWindow)->WarpPointAnimBoneName};
-	int32 BoneIndices[BoneCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, 0};
+	enum { HandL, HandR, WarpPoint, BallL, BallR, Root, BoneCount };
+	const FName BoneNames[] = {TEXT("hand_l"), TEXT("hand_r"), BoneWarp(*LedgeWindow)->WarpPointAnimBoneName, TEXT("ball_l"), TEXT("ball_r")};
+	int32 BoneIndices[BoneCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, 0};
 	TArray<FBoneIndexType> RequiredBones = {0};
-	for (int32 Bone = HandL; Bone <= WarpPoint; ++Bone)
+	for (int32 Bone = HandL; Bone <= BallR; ++Bone)
 	{
 		BoneIndices[Bone] = RefSkeleton.FindBoneIndex(BoneNames[Bone]);
 		if (BoneIndices[Bone] == INDEX_NONE)
@@ -225,7 +237,9 @@ FARTraversalClip ARTraversalClip::Read(const ACharacter& Character, const UAnimM
 		if (bInClip)
 		{
 			Sample(Frame * SampleSeconds, Now);
-			Clip.LedgeAboveRoot.Add(Now[WarpPoint].GetLocation().Z - Now[Root].GetLocation().Z);
+			const double LedgeZ = Now[WarpPoint].GetLocation().Z;
+			Clip.LedgeAboveRoot.Add(LedgeZ - Now[Root].GetLocation().Z);
+			Clip.LedgeAboveLowest.Add(LedgeZ - FMath::Min3(Now[Root].GetLocation().Z, Now[BallL].GetLocation().Z, Now[BallR].GetLocation().Z));
 			Clip.LedgeAhead.Add(LedgeAhead(Now));
 		}
 		for (int32 Side = HandL; Side <= HandR; ++Side)
