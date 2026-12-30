@@ -23,6 +23,7 @@
 #include "BehaviorTree/Tasks/BTTask_RotateToFaceBBEntry.h"
 #include "BehaviorTree/Tasks/BTTask_Wait.h"
 #include "GameFramework/Actor.h"
+#include "GAS/ARGameplayTags.h"
 
 namespace
 {
@@ -158,7 +159,7 @@ bool UARAIAssetLibrary::BuildEnemyBehaviorTree(UBehaviorTree* Tree, UBlackboardD
 	AddTask(Attack, Face);
 
 	UBTTask_ARActivateAbilityByTag* Swing = NewObject<UBTTask_ARActivateAbilityByTag>(Tree);
-	bOk &= SetProp(Swing, TEXT("AbilityTag"), TEXT("(TagName=\"Ability.Attack\")"));
+	bOk &= SetProp(Swing, TEXT("AbilityTag"), FString::Printf(TEXT("(TagName=\"%s\")"), *TAG_Ability_Attack.GetTag().ToString()));
 	AddTask(Attack, Swing);
 
 	UBTTask_Wait* Cooldown = NewObject<UBTTask_Wait>(Tree);
