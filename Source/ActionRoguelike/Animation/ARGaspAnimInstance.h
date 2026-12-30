@@ -16,7 +16,12 @@ class ACTIONROGUELIKE_API UARGaspAnimInstance : public UGASPAnimInstance
 	GENERATED_BODY()
 
 public:
-	/** The motion matching blend time: the plugin's GetMatchingBlendTime, except LandingBlendTime on the frame the character lands. */
+	UARGaspAnimInstance();
+
+	/**
+	 * The motion matching blend time: the plugin's GetMatchingBlendTime, except LandingBlendTime on the frame the character lands and
+	 * RunningJumpBlendTime while a running jump rises.
+	 */
 	UFUNCTION(BlueprintPure, Category = "BlendStack", meta = (BlueprintThreadSafe))
 	float GetMatchingBlendTimeWithLanding() const;
 
@@ -33,7 +38,33 @@ public:
 
 protected:
 	virtual void NativeInitializeAnimation() override;
+	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 	virtual void NativeThreadSafeUpdateAnimation(float DeltaSeconds) override;
+	virtual void RefreshMotionMatchingMovement(const FAnimUpdateContext& Context, const FAnimNodeReference& Node) override;
+	virtual FFloatInterval GetMatchingPlayRate() const override;
+
+	/**
+	 * What a running jump is picked from while it rises: one take-off clip each, from where its foot has left the ground, with the left
+	 * and with the right foot in front. The body leaves the ground on the press, so the plugin's pick played the rest of the stride in
+	 * the air (ADR-61). Null (a clone without the git-ignored clips): the plugin's pick.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "BlendStack")
+	TObjectPtr<UPoseSearchDatabase> LeftAheadJump;
+
+	UPROPERTY(EditDefaultsOnly, Category = "BlendStack")
+	TObjectPtr<UPoseSearchDatabase> RightAheadJump;
+
+	/** Forward speed (cm/s) from which a jump counts as a running one. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BlendStack", meta = (ClampMin = 0, Units = "cm/s"))
+	float RunningJumpSpeed = 350.f;
+
+	/** Blend into a running jump. In the plugin's 0.15 s the legs snapped to its spread. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BlendStack", meta = (ClampMin = 0, Units = "s"))
+	float RunningJumpBlendTime = 0.25f;
+
+	/** The foot in front is judged this far ahead (s) of the press: a leg in full swing goes on instead of turning back. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BlendStack", meta = (ClampMin = 0, Units = "s"))
+	float JumpLegLookahead = 0.033f;
 
 	/**
 	 * How far the legs may lag the aim. The upper body covers the lag, so a fast camera turn twisted the waist past 100 degrees at the
@@ -71,6 +102,16 @@ private:
 	/** The graph's own node, a member of this instance. */
 	FAnimNode_FootPlacement* FootPlacement = nullptr;
 	float AuthoredMaxPelvisOffset = 0.f;
+
+	/** How far (cm) the left foot is in front of the right one, the way the body faces, and how fast (cm/s) that grows. */
+	double LeftAheadCm = 0.0;
+	double LeftAheadSpeed = 0.0;
+
+	/** LeftAheadJump or RightAheadJump while a running jump rises, otherwise null. */
+	UPROPERTY(Transient)
+	TObjectPtr<UPoseSearchDatabase> RunningJump;
+
+	void RefreshRunningJump();
 
 	bool IsInPistolStance() const;
 

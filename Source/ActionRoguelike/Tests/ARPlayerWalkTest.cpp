@@ -22,6 +22,21 @@
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementJumpLegsTest, "ActionRoguelike.Movement.JumpLegs", AR_TEST_FLAGS)
+bool FARMovementJumpLegsTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("left foot far in front: stays in front"), ARMovement::JumpsWithLeftAhead(100.0));
+	TestFalse(TEXT("right foot far in front: stays in front"), ARMovement::JumpsWithLeftAhead(-90.0));
+	TestFalse(TEXT("feet level: the right foot has less far to go"), ARMovement::JumpsWithLeftAhead(0.0));
+	for (double Gap = -120.0; Gap <= 150.0; Gap += 15.0)
+	{
+		const double ToLeft = FMath::Abs(ARMovement::JumpLeftLeadCm - Gap);
+		const double ToRight = FMath::Abs(-ARMovement::JumpRightLeadCm - Gap);
+		TestEqual(FString::Printf(TEXT("gap %.0f cm: the nearer spread"), Gap), ARMovement::JumpsWithLeftAhead(Gap), ToLeft < ToRight);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementGroundSpeedTest, "ActionRoguelike.Movement.GroundSpeed", AR_TEST_FLAGS)
 bool FARMovementGroundSpeedTest::RunTest(const FString& Parameters)
 {
@@ -225,6 +240,9 @@ bool FARMovementWallSwingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("nothing needed: no turn"), SwingOutOfWall(FVector(0.f, 0.f, -43.f), Ankle, Normal, 0.f, 0.f).Equals(FQuat::Identity));
 	const FQuat Swing = SwingOutOfWall(FVector(0.f, 0.f, -43.f), Ankle, Normal, 0.f, 6.f);
 	TestTrue(TEXT("a straight leg: the ankle moves 6 cm out"), FMath::IsNearlyEqual(-Swing.RotateVector(Ankle).X, 6.0, 0.01));
+	const FVector Spread(65.f, 0.f, -55.f);
+	const FVector Pulled = SwingOutOfWall(Spread * 0.5f, Spread, Normal, 0.f, 25.f).RotateVector(Spread);
+	TestTrue(TEXT("a leg spread far into the wall: the ankle still moves 25 cm out"), FMath::IsNearlyEqual(Pulled.X, 40.0, 0.01));
 	const FVector Knee(8.f, 0.f, -42.f);
 	const FQuat KneeFirst = SwingOutOfWall(Knee, FVector(2.f, 0.f, -85.f), Normal, 5.f, 1.f);
 	TestTrue(TEXT("a knee deeper in than the ankle: the knee sets the turn and comes out at least 5 cm"),

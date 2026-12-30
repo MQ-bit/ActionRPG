@@ -34,6 +34,16 @@ namespace ARMovement
 	constexpr float WedgedMaxDropCm = 1.f;
 	constexpr float WedgedMinSeconds = 0.15f;
 
+	/** How far (cm) one foot leads the other at the widest of a running jump: the clip off the right foot has the left one in front, and the other way round. */
+	constexpr double JumpLeftLeadCm = 128.0;
+	constexpr double JumpRightLeadCm = 93.0;
+
+	/** Whether a running jump should spread the legs with the left foot in front: the way that moves the feet least from LeftAheadCm. */
+	inline bool JumpsWithLeftAhead(double LeftAheadCm)
+	{
+		return LeftAheadCm > (JumpLeftLeadCm - JumpRightLeadCm) / 2.0;
+	}
+
 	/** Below this ground speed (cm/s) the character counts as standing still for the crouch animations. */
 	constexpr float CrouchStillMaxSpeed = 10.f;
 
@@ -144,15 +154,21 @@ namespace ARMovement
 	 */
 	inline FQuat SwingOutOfWall(const FVector& RootToJoint, const FVector& RootToEnd, const FVector& WallNormal, float JointNeed, float EndNeed)
 	{
-		const FVector Axis = FVector::CrossProduct(RootToEnd, WallNormal.GetSafeNormal2D()).GetSafeNormal();
+		const FVector Normal = WallNormal.GetSafeNormal2D();
+		const FVector Axis = FVector::CrossProduct(RootToEnd, Normal).GetSafeNormal();
 		if (Axis.IsNearlyZero())
 		{
 			return FQuat::Identity;
 		}
-		auto Turn = [&Axis](const FVector& Arm, float Need)
+		auto Turn = [&Axis, &Normal](const FVector& Arm, float Need)
 		{
 			const double Radius = (Arm - Axis * FVector::DotProduct(Arm, Axis)).Size();
-			return Need > 0.f && Radius > 1.0 ? FMath::Asin(FMath::Clamp(Need / Radius, 0.0, 1.0)) : 0.0;
+			if (Need <= 0.f || Radius <= 1.0)
+			{
+				return 0.0;
+			}
+			const double Out = FVector::DotProduct(Arm, Normal);
+			return FMath::Asin(FMath::Clamp((Out + Need) / Radius, -1.0, 1.0)) - FMath::Asin(FMath::Clamp(Out / Radius, -1.0, 1.0));
 		};
 		return FQuat(Axis, FMath::Max(Turn(RootToJoint, JointNeed), Turn(RootToEnd, EndNeed)));
 	}

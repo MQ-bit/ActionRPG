@@ -149,7 +149,7 @@ public:
 
 protected:
 	UFUNCTION(BlueprintCallable, Category = "Runtime", meta = (BlueprintThreadSafe))
-	void RefreshMotionMatchingMovement(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
+	virtual void RefreshMotionMatchingMovement(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
 	UFUNCTION(BlueprintCallable, Category = "Runtime", meta = (BlueprintThreadSafe))
 	void RefreshMatchingPostSelection(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
 	UFUNCTION(BlueprintCallable, Category = "Runtime", meta = (BlueprintThreadSafe))
@@ -248,7 +248,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BlendStack", meta = (BlueprintThreadSafe))
 	float GetMatchingBlendTime() const;
 	UFUNCTION(BlueprintPure, Category = "BlendStack", meta = (BlueprintThreadSafe))
-	FFloatInterval GetMatchingPlayRate() const;
+	virtual FFloatInterval GetMatchingPlayRate() const;
 	UFUNCTION(BlueprintGetter, meta = (BlueprintThreadSafe))
 	FFootPlacementPlantSettings GetPlantSettings() const;
 	UFUNCTION(BlueprintGetter, meta = (BlueprintThreadSafe))
