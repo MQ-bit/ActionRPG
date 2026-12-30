@@ -38,7 +38,7 @@ bool FARTraversalClip::HasHandContact(int32 Side) const
 	return HandEnd[Side] - HandStart[Side] >= HandContactMinSeconds;
 }
 
-float FARTraversalClip::GetReachTime() const
+float FARTraversalClip::GetContactTime() const
 {
 	const bool bHasHold = HasHandContact(0) || HasHandContact(1);
 	float Earliest = 0.f;
@@ -52,7 +52,13 @@ float FARTraversalClip::GetReachTime() const
 			Earliest = Start;
 		}
 	}
-	return Earliest > 0.f ? Earliest : HandOverEdge;
+	return Earliest;
+}
+
+float FARTraversalClip::GetReachTime() const
+{
+	const float ContactTime = GetContactTime();
+	return ContactTime > 0.f ? ContactTime : HandOverEdge;
 }
 
 float FARTraversalClip::GetSettleTime(float LedgeHeight) const
