@@ -14,6 +14,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/ARGameplayTags.h"
+#include "HAL/IConsoleManager.h"
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier.h"
 #include "RootMotionModifier_SkewWarp.h"
@@ -21,6 +22,9 @@
 namespace
 {
 	DEFINE_LOG_CATEGORY_STATIC(LogTraversalReach, Log, All);
+
+	TAutoConsoleVariable<bool> CVarLowVault(TEXT("ar.Parkour.LowVault"), true,
+		TEXT("Lowers the body onto a wall lower than the vault clip's own as soon as the floor allows (0 = off, for A/B measurements)."));
 
 	using ARTraversalClip::FrontLedgeName;
 	// The plugin sets this target only for a move that lands behind the obstacle.
@@ -145,17 +149,18 @@ const FARTraversalClip& UARGaspTraversalComponent::GetClip(UAnimMontage* Montage
 void UARGaspTraversalComponent::WarpRiseOntoLedge(UAnimMontage* Montage, const FARTraversalClip& Clip)
 {
 	const FMotionWarpingTarget* FrontLedge = Warping->FindWarpTarget(FrontLedgeName);
-	if (!FrontLedge || Clip.RiseEnd <= Clip.WarpEnd)
+	if (!FrontLedge || (Clip.RiseEnd <= 0.f && !CVarLowVault.GetValueOnGameThread()))
 	{
 		return;
 	}
-	const double RootAtWarpEnd = FrontLedge->GetLocation().Z - Clip.LedgeAboveRootAtWarpEnd;
-	if (RootAtWarpEnd > FloorZ() - FloorBlockedMinCm)
+	const double LedgeHeight = FrontLedge->GetLocation().Z - FloorZ();
+	const float SettleTime = Clip.GetSettleTime(LedgeHeight);
+	if (SettleTime <= Clip.WarpEnd || LedgeHeight - Clip.LedgeAboveRootAtWarpEnd > -FloorBlockedMinCm)
 	{
 		return;
 	}
-	// The attach bone stays on the ledge point all through these clips, so the same target is right at the end of the rise too.
-	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(Warping, Montage, Clip.WarpEnd, Clip.RiseEnd, FrontLedgeName,
+	// The attach bone stays on the ledge point all through these clips, so the same target is right at the later time too.
+	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(Warping, Montage, Clip.WarpEnd, SettleTime, FrontLedgeName,
 		EWarpPointAnimProvider::Bone, FTransform::Identity, Clip.WarpBone, true, false, false);
 }
 

@@ -49,7 +49,7 @@ private:
 	/** The traversal component keeps the obstacle it found to itself: it is traced again, just inside the front edge. */
 	UPrimitiveComponent* FindObstacle() const;
 	void BeginIK(UAnimMontage* Montage, const FARTraversalClip& Clip, UPrimitiveComponent* Obstacle);
-	/** Lands a climb made for a higher ledge on this one when the floor stops its FrontLedge warp from lowering the body (ADR-23). */
+	/** Settles a clip made for a higher ledge on this one when the floor stops its FrontLedge warp from lowering the body (ADR-23, ADR-64). */
 	void WarpRiseOntoLedge(UAnimMontage* Montage, const FARTraversalClip& Clip);
 	/** Lifts the body before the hands reach a ledge much higher than the clip's, so they land on top of it instead of in its face (ADR-24). */
 	void WarpReachOntoLedge(UAnimMontage* Montage, const FARTraversalClip& Clip);

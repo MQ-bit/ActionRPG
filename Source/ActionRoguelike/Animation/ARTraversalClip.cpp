@@ -21,6 +21,8 @@ namespace
 	constexpr float HandContactMinSeconds = 0.05f;
 	// The root has finished rising once it is this close (cm) to its height at the end of the clip.
 	constexpr float RiseDoneCm = 1.f;
+	// A clip that ends with the ledge at most this far (cm) above the root ends standing on it.
+	constexpr float EndsOnLedgeCm = 20.f;
 
 	const URootMotionModifier_Warp* BoneWarp(const FMotionWarpingWindowData& Window)
 	{
@@ -49,6 +51,22 @@ float FARTraversalClip::GetReachTime() const
 		}
 	}
 	return Earliest;
+}
+
+float FARTraversalClip::GetSettleTime(float LedgeHeight) const
+{
+	if (RiseEnd > 0.f)
+	{
+		return RiseEnd;
+	}
+	for (int32 Frame = FMath::CeilToInt32(WarpEnd / ARTraversalClip::SampleSeconds); Frame < LedgeAboveRoot.Num(); ++Frame)
+	{
+		if (LedgeAboveRoot[Frame] <= LedgeHeight)
+		{
+			return Frame * ARTraversalClip::SampleSeconds;
+		}
+	}
+	return 0.f;
 }
 
 float FARTraversalClip::GetApproachSpeed(float Time) const
@@ -117,6 +135,10 @@ namespace
 	{
 		using ARTraversalClip::SampleSeconds;
 		const TArray<float>& LedgeAboveRoot = Clip.LedgeAboveRoot;
+		if (LedgeAboveRoot.Last() > EndsOnLedgeCm)
+		{
+			return;
+		}
 		for (int32 Frame = FMath::CeilToInt32(Clip.WarpEnd / SampleSeconds); Frame < LedgeAboveRoot.Num(); ++Frame)
 		{
 			if (LedgeAboveRoot[Frame] <= LedgeAboveRoot.Last() + RiseDoneCm)
