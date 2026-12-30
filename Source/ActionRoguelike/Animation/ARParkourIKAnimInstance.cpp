@@ -32,6 +32,7 @@ namespace
 	// HandPush is off: it is judged from last frame's final pose, so an IK that misses its target feeds back into the push (jitter, ADR-24).
 	TAutoConsoleVariable<int32> CVarHandPush(TEXT("ar.Parkour.HandPush"), 0, TEXT("1 keeps the hands out of the parkour obstacle (jitters, see the source), 0 leaves them to the animation."));
 	TAutoConsoleVariable<int32> CVarHandReach(TEXT("ar.Parkour.HandReach"), 1, TEXT("1 lets go of a hand whose goal is out of the arm's reach, 0 pulls it all through its window."));
+	TAutoConsoleVariable<int32> CVarFingerClear(TEXT("ar.Parkour.FingerClear"), 1, TEXT("1 turns a hand about its wrist until the fingers are out of the parkour obstacle, 0 only keeps the wrist out."));
 	TAutoConsoleVariable<int32> CVarFootWall(TEXT("ar.Parkour.FootWall"), 1, TEXT("1 puts the feet against the wall face while the hands hold the ledge, 0 leaves them dangling."));
 	TAutoConsoleVariable<int32> CVarFootLift(TEXT("ar.Parkour.FootLift"), 1, TEXT("1 lifts the feet onto the ledge top of a parkour move, 0 leaves them to the animation."));
 	TAutoConsoleVariable<int32> CVarFootLookAhead(TEXT("ar.Parkour.FootLookAhead"), 0, TEXT("Off by default: the one-frame lift bends the ankle past its range (ADR-26). 1 also lifts a foot whose animated step carries it into the ledge this frame, 0 leaves that to the lift's reach (a fast foot gets in for a frame)."));
@@ -161,6 +162,11 @@ namespace
 	// Hand bone axes of the mannequin: fingers along +X (left) / -X (right), palm towards -Y (left) / +Y (right).
 	const FVector PalmAxis[2] = {FVector(0.f, -1.f, 0.f), FVector(0.f, 1.f, 0.f)};
 	const FVector FingerAxis[2] = {FVector(1.f, 0.f, 0.f), FVector(-1.f, 0.f, 0.f)};
+	const FName FingerBone[2] = {TEXT("middle_03_l"), TEXT("middle_03_r")};
+	/** From the last joint of the middle finger to its tip. */
+	constexpr float FingertipCm = 2.5f;
+	/** Leaves a wrist that lies exactly on a face of the ledge outside it after the conversion back to local rotations. */
+	constexpr float FingerBoxInsetCm = 0.1f;
 
 	FCompactPoseBoneIndex FindBone(const FCompactPose& Local, FName Name)
 	{
@@ -235,6 +241,9 @@ namespace
 		FBox LedgeBox{ForceInit};
 		FVector Axis = FVector::ZeroVector;
 		FVector FootDelta[2] = {FVector::ZeroVector, FVector::ZeroVector};
+		/** Whether the hands turn off the ledge (set on the game thread), and each hand's turn about its wrist (world); see ClearFingers. */
+		bool bClearFingers = false;
+		FQuat HandTurn[2] = {FQuat::Identity, FQuat::Identity};
 		/** Locomotion wall (world point and horizontal normal out of it) and the clearance weight; set on the game thread. */
 		FVector WallPoint = FVector::ZeroVector;
 		FVector WallNormal = FVector::ZeroVector;
@@ -272,7 +281,8 @@ namespace
 			if (!LedgeBox.IsValid)
 			{
 				const bool bClear = WallAlpha > 0.f && !WallNormal.IsNearlyZero();
-				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f && PistolTwistAlpha <= 0.f && TurnStepAlpha <= 0.f && SoleAlpha[0] <= 0.f && SoleAlpha[1] <= 0.f)
+				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f && PistolTwistAlpha <= 0.f && TurnStepAlpha <= 0.f && SoleAlpha[0] <= 0.f && SoleAlpha[1] <= 0.f
+					&& HandTurn[0].IsIdentity(0.f) && HandTurn[1].IsIdentity(0.f))
 				{
 					bHasAirLeg = false;
 					TurnSteps.Reset();
@@ -290,6 +300,7 @@ namespace
 					ClearWall(Output.Pose);
 				}
 				TouchWall(Output.Pose);
+				ClearFingers(Output.Pose);
 				return true;
 			}
 			EvaluateAnimationNode_WithRoot(Output, InRootNode);
@@ -308,6 +319,7 @@ namespace
 				ClearChain(Output.Pose, Pose, HandBone[Side], nullptr);
 				ClearChain(Output.Pose, Pose, BallBone[Side], &FootDelta[Side]);
 			}
+			ClearFingers(Output.Pose);
 			return true;
 		}
 
@@ -410,6 +422,13 @@ namespace
 			}
 		}
 
+		/** Within the ledge's width: past its ends there is nothing to keep out of. */
+		bool IsWithinLedgeWidth(const FVector& Point) const
+		{
+			const FVector Across = FVector::CrossProduct(Axis, FVector::UpVector);
+			return FMath::Abs((Point - LedgeBox.GetCenter()).Dot(Across)) <= FMath::Abs(LedgeBox.GetExtent().Dot(Across));
+		}
+
 		void ClearChain(FCompactPose& Local, FCSPose<FCompactPose>& Pose, FName TipName, FVector* OutFootDelta) const
 		{
 			const FBoneContainer& Bones = Local.GetBoneContainer();
@@ -448,8 +467,7 @@ namespace
 			const FVector Bend = B.GetLocation();
 			const FVector Effector = C.GetLocation();
 			const FVector Toe = World(Tip).GetLocation();
-			const FVector Across = FVector::CrossProduct(Axis, FVector::UpVector);
-			if (FMath::Abs((Root - LedgeBox.GetCenter()).Dot(Across)) > FMath::Abs(LedgeBox.GetExtent().Dot(Across)))
+			if (!IsWithinLedgeWidth(Root))
 			{
 				return;
 			}
@@ -484,6 +502,35 @@ namespace
 			if (OutFootDelta)
 			{
 				*OutFootDelta = Component.InverseTransformVector(Target - Effector);
+			}
+		}
+
+		/** The fingers reach past a wrist that is clear: turns each hand about its wrist until the fingertips are out of the ledge too. */
+		void ClearFingers(FCompactPose& Local)
+		{
+			const FTransform& Component = GetComponentTransform();
+			FCSPose<FCompactPose> Pose;
+			Pose.InitPose(Local);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FCompactPoseBoneIndex Hand = FindBone(Local, HandBone[Side]);
+				const FCompactPoseBoneIndex Finger = FindBone(Local, FingerBone[Side]);
+				if (!Hand.IsValid() || !Finger.IsValid())
+				{
+					HandTurn[Side] = FQuat::Identity;
+					continue;
+				}
+				const FTransform HandAt = Pose.GetComponentSpaceTransform(Hand) * Component;
+				const FVector Wrist = HandAt.GetLocation();
+				FQuat Needed = FQuat::Identity;
+				if (bClearFingers && LedgeBox.IsValid && IsWithinLedgeWidth(Wrist))
+				{
+					const FVector Tip = (Pose.GetComponentSpaceTransform(Finger) * Component).TransformPosition(FingerAxis[Side] * FingertipCm);
+					Needed = FQuat::FindBetweenVectors(Tip - Wrist, ARParkour::ClearLedge(LedgeBox.ExpandBy(-FingerBoxInsetCm), Axis, Wrist, Tip) - Wrist);
+				}
+				HandTurn[Side] = ARParkour::EaseHandTurn(HandTurn[Side], Needed, GetDeltaSeconds());
+				const FQuat Forearm = (Pose.GetComponentSpaceTransform(Local.GetParentBoneIndex(Hand)) * Component).GetRotation();
+				Local[Hand].SetRotation(Forearm.Inverse() * HandTurn[Side] * HandAt.GetRotation());
 			}
 		}
 
@@ -784,6 +831,7 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	const bool bActive = IK && IK->IsActive() && Main;
 	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
 	Proxy.LedgeBox.Init();
+	Proxy.bClearFingers = CVarFingerClear.GetValueOnGameThread() != 0;
 	if (bActive && IK->UsesLedgeClearance() && IK->GetLedge())
 	{
 		const FVector Inward = IK->GetInward();

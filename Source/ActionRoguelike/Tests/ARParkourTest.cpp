@@ -372,6 +372,32 @@ bool FARParkourLedgeClearanceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourHandTurnTest, "ActionRoguelike.Parkour.HandIK.FingersOffLedge", AR_TEST_FLAGS)
+bool FARParkourHandTurnTest::RunTest(const FString&)
+{
+	constexpr float Frame = 1.f / 60.f;
+	auto Degrees = [](const FQuat& Turn) { return FMath::RadiansToDegrees(Turn.AngularDistance(FQuat::Identity)); };
+	const FQuat Small(FVector::RightVector, FMath::DegreesToRadians(10.f));
+	TestTrue(TEXT("a small turn is done in one frame"), ARParkour::EaseHandTurn(FQuat::Identity, Small, Frame).Equals(Small, 1.e-3));
+
+	const FQuat Large(FVector::RightVector, FMath::DegreesToRadians(80.f));
+	FQuat Turn = ARParkour::EaseHandTurn(FQuat::Identity, Large, Frame);
+	TestEqual(TEXT("a large one takes 15 degrees per frame"), Degrees(Turn), 15.0, 0.1);
+	for (int32 Step = 0; Step < 10; ++Step)
+	{
+		Turn = ARParkour::EaseHandTurn(Turn, Large, Frame);
+	}
+	TestEqual(TEXT("and stops at 45 degrees"), Degrees(Turn), 45.0, 0.1);
+	Turn = ARParkour::EaseHandTurn(Turn, FQuat::Identity, Frame);
+	TestEqual(TEXT("letting go takes half that speed"), Degrees(Turn), 37.5, 0.1);
+	for (int32 Step = 0; Step < 10; ++Step)
+	{
+		Turn = ARParkour::EaseHandTurn(Turn, FQuat::Identity, Frame);
+	}
+	TestTrue(TEXT("until nothing is left"), Turn.IsIdentity(0.f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourFootLiftTest, "ActionRoguelike.Parkour.FootIK.Lift", AR_TEST_FLAGS)
 bool FARParkourFootLiftTest::RunTest(const FString& Parameters)
 {

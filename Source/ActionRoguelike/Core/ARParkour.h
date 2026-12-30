@@ -302,6 +302,20 @@ namespace ARParkour
 		return Best;
 	}
 
+	/**
+	 * This frame's turn of a hand about its wrist that keeps the fingers out of a ledge, from last frame's and the one that would clear them.
+	 * Needed jumps when the wrist passes a corner, so the turn follows it at a limited speed (slower when it lets go) and never bends the wrist far.
+	 */
+	inline FQuat EaseHandTurn(const FQuat& Last, const FQuat& Needed, float DeltaSeconds)
+	{
+		constexpr float MaxTurn = UE_PI / 4.f;
+		constexpr float InSpeed = UE_PI * 5.f;
+		constexpr float OutSpeed = InSpeed * 0.5f;
+		const FQuat Wanted = FMath::QInterpConstantTo(FQuat::Identity, Needed, 1.f, MaxTurn);
+		const bool bGrows = Wanted.AngularDistance(FQuat::Identity) > Last.AngularDistance(FQuat::Identity);
+		return FMath::QInterpConstantTo(Last, Wanted, DeltaSeconds, bGrows ? InSpeed : OutSpeed);
+	}
+
 	/** Leave 1% of the mannequin thigh radius outside the face after converting back to local rotations (ADR-30). */
 	inline FVector ClearThigh(const FBox& Box, const FVector& Axis, const FVector& Hip, const FVector& Knee)
 	{
