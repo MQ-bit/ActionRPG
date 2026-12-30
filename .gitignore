@@ -154,3 +154,6 @@ Content/__ExternalObjects__/Survival_Character/
 /Content/Maps/L_GunMotion.umap
 /Content/Maps/L_PlayerLook.umap
 /Content/Maps/L_ZombieMotion.umap
+
+# Python cache of Tools/
+__pycache__/
