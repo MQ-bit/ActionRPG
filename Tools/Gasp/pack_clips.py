@@ -104,8 +104,12 @@ def pose_at(sequence, time):
 
 
 def read_frames(name):
-    """Every frame of a retargeted clip as {bone: local transform}."""
-    sequence = unreal.load_asset(retargeted(name))
+    return read_clip(retargeted(name))
+
+
+def read_clip(path):
+    """Every frame of a clip as {bone: local transform}."""
+    sequence = unreal.load_asset(path)
     frames = []
     for frame in range(round(sequence.get_play_length() * FPS) + 1):
         pose = pose_at(sequence, frame / FPS)
