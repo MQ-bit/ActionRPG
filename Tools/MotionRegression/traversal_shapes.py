@@ -40,6 +40,10 @@ CASES = {
     "wall 200, wall 80 behind": (gap(200, 20, 80, 450), "front", 0),
     "box 100, wall 80 behind": (gap(100, 300, 80), "between", 0),
     "box 200, wall 80 behind": (gap(200, 300, 80, 600), "between", 0),
+    "box 300": ([wall(300, 2400)], "top", 300),
+    "box 150 on 150": ([wall(150, 2400), wall(150, 2400, bottom=150)], "top", 300),
+    "box 100 on 200": ([wall(200, 2400), wall(100, 2400, bottom=200)], "top", 300),
+    "box 300 of two, 40 in": ([wall(300, 40), wall(300, 2400, x=40)], "top", 300),
     "loose crate 100": ([(0, 0, 0, 100, 100, 100)], "calm", 0),
 }
 LOOSE = {"loose crate 100": 20.0}  # kg
