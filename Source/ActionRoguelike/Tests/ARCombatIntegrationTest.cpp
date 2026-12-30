@@ -63,16 +63,21 @@ namespace
 			return Test.TestNotNull(TEXT("enemy spawned with an ASC and attribute set"), Set);
 		}
 
-		/** Only the Blueprint enemy has a mesh, an anim instance and a death montage. */
-		AAREnemyCharacter* SpawnBlueprintEnemyOnFloor(FAutomationTestBase& Test, const FVector& Location)
+		/** Its top is at Z = 0. */
+		void SpawnFloor()
 		{
-			// Floor top at Z = 0. A spawned static mesh actor is Static: it refuses a mesh set after registration.
+			// A spawned static mesh actor is Static: it refuses a mesh set after registration.
 			UStaticMeshComponent* Floor = Spawn<AStaticMeshActor>()->GetStaticMeshComponent();
 			Floor->SetMobility(EComponentMobility::Movable);
 			Floor->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 			Floor->GetOwner()->SetActorScale3D(FVector(20.f, 20.f, 1.f));
 			Floor->GetOwner()->SetActorLocation(FVector(0.f, 0.f, -50.f));
+		}
 
+		/** Only the Blueprint enemy has a mesh, an anim instance and a death montage. */
+		AAREnemyCharacter* SpawnBlueprintEnemyOnFloor(FAutomationTestBase& Test, const FVector& Location)
+		{
+			SpawnFloor();
 			UClass* EnemyClass = LoadClass<AAREnemyCharacter>(nullptr, TEXT("/Game/Blueprints/Enemy/BP_Enemy.BP_Enemy_C"));
 			if (!Test.TestNotNull(TEXT("BP_Enemy loaded"), EnemyClass)) { return nullptr; }
 			FActorSpawnParameters Params;
@@ -172,11 +177,48 @@ bool FARCorpseFallsTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("the body is a ragdoll"), Mesh->IsSimulatingPhysics());
 	TestFalse(TEXT("traces and sweeps ignore the corpse"), Mesh->IsQueryCollisionEnabled());
-	for (const FName Bone : { FName("pelvis"), FName("head") })
+	for (const FName Bone : {FName("pelvis"), FName("head")})
 	{
 		const float Height = Mesh->GetBoneLocation(Bone).Z;
 		TestTrue(FString::Printf(TEXT("%s lies on the floor (%.1f cm)"), *Bone.ToString(), Height), Height > 0.f && Height < 40.f);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARPlayerDeathInAirTest, "ActionRoguelike.Combat.PlayerKilledInTheAirFallsToTheFloor", AR_TEST_FLAGS)
+bool FARPlayerDeathInAirTest::RunTest(const FString& Parameters)
+{
+	FARCombatFixture F;
+	if (!F.Init(*this)) { return false; }
+	F.SpawnFloor();
+
+	AARPlayerCharacter* Player = F.Spawn<AARPlayerCharacter>();
+	USkeletalMesh* Manny = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+	if (!TestNotNull(TEXT("player"), Player) || !TestNotNull(TEXT("mesh"), Manny)) { return false; }
+	USkeletalMeshComponent* Mesh = Player->GetMesh();
+	Mesh->SetSkeletalMeshAsset(Manny);
+	Player->SetActorLocation(FVector(0.f, 0.f, 300.f));
+	Player->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	Player->GetCharacterMovement()->Velocity = FVector(300.f, 0.f, 0.f);
+
+	F.ASC = Player->FindComponentByClass<UARAbilitySystemComponent>();
+	F.ApplyDamage(-1000.f);
+	TestTrue(TEXT("without a death montage physics takes over at once"), Mesh->IsSimulatingPhysics());
+
+	constexpr float Dt = 1.f / 60.f;
+	for (float Time = 0.f; Time < 3.f; Time += Dt)
+	{
+		F.WorldWrapper.TickTestWorld(Dt);
+	}
+	for (const FName Bone : {FName("pelvis"), FName("head")})
+	{
+		const float Height = Mesh->GetBoneLocation(Bone).Z;
+		TestTrue(FString::Printf(TEXT("%s lies on the floor (%.1f cm)"), *Bone.ToString(), Height), Height > 0.f && Height < 40.f);
+	}
+	TestTrue(TEXT("the capsule, and with it the camera, stays with the body"),
+		FVector::Dist(Player->GetActorLocation(), Mesh->GetBoneLocation(TEXT("pelvis"))) < 5.0);
+	const float Travel = Mesh->GetBoneLocation(TEXT("pelvis")).X;
+	TestTrue(FString::Printf(TEXT("the body keeps the speed it had (%.1f cm on)"), Travel), Travel > 60.f);
 	return true;
 }
 

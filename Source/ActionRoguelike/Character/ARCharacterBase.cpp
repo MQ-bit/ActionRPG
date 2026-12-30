@@ -97,6 +97,7 @@ void AARCharacterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(StunTimer);
 	GetWorldTimerManager().ClearTimer(GetUpTimer);
 	GetWorldTimerManager().ClearTimer(StandUpTimer);
+	GetWorldTimerManager().ClearTimer(RagdollTimer);
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -169,6 +170,8 @@ void AARCharacterBase::Die()
 	}
 
 	AbilitySystemComponent->AddLooseGameplayTag(TAG_State_Dead.GetTag());
+	// Before the cancel: ending a path move can zero it.
+	const FVector Velocity = GetVelocity();
 	AbilitySystemComponent->CancelAllAbilities();
 
 	GetCharacterMovement()->DisableMovement();
@@ -190,10 +193,29 @@ void AARCharacterBase::Die()
 	if (DeathMontage && !IsKnockedOut())
 	{
 		PlayAnimMontage(DeathMontage);
+		// The death clips only start the fall and end on the feet: physics has to finish it, or the body blends back to idle.
+		GetWorldTimerManager().SetTimer(RagdollTimer, this, &AARCharacterBase::StartRagdoll, DeathRagdollDelay, false);
+	}
+	else
+	{
+		StartRagdoll();
+		GetMesh()->SetAllPhysicsLinearVelocity(Velocity);
 	}
 
 	OnDeath();
 	OnDied.Broadcast(this);
+}
+
+void AARCharacterBase::StartRagdoll()
+{
+	if (!GetMesh()->GetPhysicsAsset())
+	{
+		return;
+	}
+	GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
+	// No queries: a corpse must not stop the camera, thrown props or parkour traces.
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+	GetMesh()->SetSimulatePhysics(true);
 }
 
 void AARCharacterBase::Stagger(const FVector& LaunchVelocity, float StunSeconds)

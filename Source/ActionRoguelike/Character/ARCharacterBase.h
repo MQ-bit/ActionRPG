@@ -86,6 +86,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Death")
 	TObjectPtr<UAnimMontage> DeathMontage;
 
+	/** Seconds of DeathMontage before physics takes over. Later, the clip bends the spine past the joint limits and the body springs up. */
+	UPROPERTY(EditDefaultsOnly, Category = "Death", meta = (ClampMin = "0.01"))
+	float DeathRagdollDelay = 0.2f;
+
 	/** Played while staggered (see Stagger) and stopped when it ends. Optional: the stun works without it. */
 	UPROPERTY(EditDefaultsOnly, Category = "Hit Reaction")
 	TObjectPtr<UAnimMontage> StunMontage;
@@ -112,6 +116,8 @@ private:
 	void StartEnergyRegen();
 	void StopEnergyRegen();
 	void Die();
+	/** Physics takes the body over. A mesh without a physics asset stays as it is. */
+	void StartRagdoll();
 	void BeginStun(float Seconds, UAnimMontage* Montage);
 	void EndStun();
 	void GetUp();
@@ -126,6 +132,7 @@ private:
 	FTimerHandle StunTimer;
 	FTimerHandle GetUpTimer;
 	FTimerHandle StandUpTimer;
+	FTimerHandle RagdollTimer;
 	/** The stun stopped a running behavior tree, so its end restarts it. */
 	bool bStunStoppedBrain = false;
 	FActiveGameplayEffectHandle EnergyRegenHandle;

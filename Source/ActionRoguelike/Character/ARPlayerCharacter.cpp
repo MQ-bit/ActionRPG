@@ -361,6 +361,11 @@ void AARPlayerCharacter::OffsetCameraForCrouch(float CapsuleDeltaZ)
 void AARPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (IsDead() && GetMesh()->IsSimulatingPhysics())
+	{
+		// The camera hangs on the capsule, which the falling body has left.
+		SetActorLocation(GetMesh()->GetBoneLocation(TEXT("pelvis")));
+	}
 	UpdateSlideStance();
 	UpdateFacing();
 	UpdatePistolStance();
