@@ -42,6 +42,26 @@ bool FARMovementJumpLegsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementCrouchSolesTest, "ActionRoguelike.Movement.CrouchSoles", AR_TEST_FLAGS)
+bool FARMovementCrouchSolesTest::RunTest(const FString& Parameters)
+{
+	using ARMovement::CrouchSoleHeight;
+	for (const double Planted : {-5.7, -3.0, 0.0, 2.7})
+	{
+		TestEqual(FString::Printf(TEXT("planted at %.1f cm: on the floor"), Planted), CrouchSoleHeight(Planted), 0.0);
+	}
+	for (const double Swung : {-20.0, 8.0, 15.0})
+	{
+		TestEqual(FString::Printf(TEXT("swung or a step down at %.0f cm: left alone"), Swung), CrouchSoleHeight(Swung), Swung);
+	}
+	for (double Height = -20.0; Height < 15.0; Height += 0.1)
+	{
+		const double Rise = CrouchSoleHeight(Height + 0.1) - CrouchSoleHeight(Height);
+		TestTrue(FString::Printf(TEXT("%.1f cm: no jump and no turning back"), Height), Rise > -1e-6 && Rise < 0.21);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementGroundSpeedTest, "ActionRoguelike.Movement.GroundSpeed", AR_TEST_FLAGS)
 bool FARMovementGroundSpeedTest::RunTest(const FString& Parameters)
 {

@@ -106,6 +106,13 @@ namespace
 	constexpr float AirLegFullFloorGapCm = 250.f;
 	constexpr float AirLegReleaseSeconds = 0.1f;
 	const FName AirLegBone[2][4] = {{TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), TEXT("ball_l")}, {TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), TEXT("ball_r")}};
+	TAutoConsoleVariable<bool> CVarCrouchedFeet(TEXT("ar.Movement.CrouchedFeet"), true,
+		TEXT("Puts the soles on the floor while crouched (0 = off, for A/B measurements)."));
+	constexpr float CrouchedFeetBlendSeconds = 0.2f;
+	// Points of the left sole in the space of the ankle and the ball bone, on the ground in the reference pose; the right foot's are negated.
+	const FVector HeelSole(-8.4, -4.7, -0.2);
+	const FVector BallSole(0.0, 0.75, 0.0);
+	const FVector ToeSole(7.0, 0.5, 0.25);
 	TAutoConsoleVariable<bool> CVarTwistLimit(TEXT("ar.Movement.TwistLimit"), true,
 		TEXT("Limits the chest's twist off the hips while a throw aims, holds or throws, and while a pistol is aimed (0 = off, for A/B measurements)."));
 	// A person twists the chest about 40-45 degrees off the hips; the Launch clips' own twist (up to ~43) stays almost untouched.
@@ -251,6 +258,9 @@ namespace
 		/** Weight of the steps while the body turns on the spot (set on the game thread); see StepFeet. */
 		float TurnStepAlpha = 0.f;
 		FARTurnSteps TurnSteps;
+		/** Per foot: weight of its sole on the floor while crouched, and the floor under it (world); set on the game thread. */
+		float SoleAlpha[2] = {0.f, 0.f};
+		FPlane SoleFloor[2] = {FPlane(FVector::UpVector, 0.0), FPlane(FVector::UpVector, 0.0)};
 
 		virtual bool Evaluate_WithRoot(FPoseContext& Output, FAnimNode_Base* InRootNode) override
 		{
@@ -262,7 +272,7 @@ namespace
 			if (!LedgeBox.IsValid)
 			{
 				const bool bClear = WallAlpha > 0.f && !WallNormal.IsNearlyZero();
-				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f && PistolTwistAlpha <= 0.f && TurnStepAlpha <= 0.f)
+				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f && PistolTwistAlpha <= 0.f && TurnStepAlpha <= 0.f && SoleAlpha[0] <= 0.f && SoleAlpha[1] <= 0.f)
 				{
 					bHasAirLeg = false;
 					TurnSteps.Reset();
@@ -272,6 +282,7 @@ namespace
 				SmoothAirLegs(Output.Pose);
 				LimitWaistTwists(Output.Pose);
 				StepFeet(Output.Pose);
+				PutSolesOnFloor(Output.Pose);
 				// The lean into the wall first, so the clearance can still take the head back out of it.
 				LeanIntoWall(Output.Pose);
 				if (bClear)
@@ -284,6 +295,7 @@ namespace
 			EvaluateAnimationNode_WithRoot(Output, InRootNode);
 			bHasAirLeg = false;
 			TurnSteps.Reset();
+			PutSolesOnFloor(Output.Pose);
 			// A move started holding a prop or a pistol: the twist limit eases out instead of snapping off.
 			LimitWaistTwists(Output.Pose);
 			// A parkour move started with the hands on the wall: they ease out into it instead of snapping.
@@ -343,6 +355,35 @@ namespace
 			TurnSteps.Update(Animated, GetDeltaSeconds());
 			const FTransform Feet[2] = {TurnSteps.Foot[0].GetRelativeTransform(Component), TurnSteps.Foot[1].GetRelativeTransform(Component)};
 			PlaceFeet(Local, Pose, Leg, Feet, TurnStepAlpha);
+		}
+
+		/** Moves each foot up or down until its lowest point is where ARMovement::CrouchSoleHeight has it; the knee keeps its plane. */
+		void PutSolesOnFloor(FCompactPose& Local) const
+		{
+			FCompactPoseBoneIndex Leg[2][3];
+			if ((SoleAlpha[0] <= 0.f && SoleAlpha[1] <= 0.f) || !FindLegs(Local, Leg))
+			{
+				return;
+			}
+			FCSPose<FCompactPose> Pose;
+			Pose.InitPose(Local);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FCompactPoseBoneIndex Ball = FindBone(Local, BallBone[Side]);
+				if (SoleAlpha[Side] <= 0.f || !Ball.IsValid())
+				{
+					continue;
+				}
+				const FPlane Floor = SoleFloor[Side].TransformBy(GetComponentTransform().ToInverseMatrixWithScale());
+				const double Mirror = Side == 0 ? 1.0 : -1.0;
+				const FTransform Foot = Pose.GetComponentSpaceTransform(Leg[Side][2]);
+				const FTransform BallAt = Pose.GetComponentSpaceTransform(Ball);
+				const double Height = FMath::Min3(Floor.PlaneDot(Foot.TransformPosition(HeelSole * Mirror)),
+					Floor.PlaneDot(BallAt.TransformPosition(BallSole * Mirror)), Floor.PlaneDot(BallAt.TransformPosition(ToeSole * Mirror)));
+				const FVector Move = Floor.GetNormal() * (SoleAlpha[Side] * (ARMovement::CrouchSoleHeight(Height) - Height));
+				const FVector Knee = Pose.GetComponentSpaceTransform(Leg[Side][1]).GetLocation();
+				SolveLimb(Local, Pose, Leg[Side][0], Leg[Side][1], Leg[Side][2], Foot.GetLocation() + Move, Knee, Foot.GetRotation());
+			}
 		}
 
 		static bool FindLegs(const FCompactPose& Local, FCompactPoseBoneIndex (&Leg)[2][3])
@@ -766,6 +807,7 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 	UpdateWallClearance(bActive, DeltaSeconds);
 	UpdateAirLegs(bActive, DeltaSeconds);
+	UpdateCrouchedFeet(bActive, DeltaSeconds);
 	UpdateWaistTwist(bActive, DeltaSeconds);
 }
 
@@ -827,6 +869,34 @@ void UARParkourIKAnimInstance::UpdateAirLegs(bool bParkourActive, float DeltaSec
 		AirLegAlpha = FMath::FInterpConstantTo(AirLegAlpha, 0.f, DeltaSeconds, 1.f / AirLegReleaseSeconds);
 	}
 	GetProxyOnGameThread<FParkourIKProxy>().AirLegAlpha = AirLegAlpha;
+}
+
+void UARParkourIKAnimInstance::UpdateCrouchedFeet(bool bParkourActive, float DeltaSeconds)
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwningActor());
+	const UARCharacterMovementComponent* Movement = Character ? Cast<UARCharacterMovementComponent>(Character->GetCharacterMovement()) : nullptr;
+	const bool bCrouched = CVarCrouchedFeet.GetValueOnGameThread() && !bParkourActive && Movement && Movement->UsesGaspLocomotion() && Movement->IsMovingOnGround()
+		&& Character->bIsCrouched && Movement->GetSlidePhase() == EARSlidePhase::None && GetWorld();
+	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		bool bFloor = false;
+		if (bCrouched)
+		{
+			// One floor each: on the foot of a slope or a step the feet do not share it.
+			const FVector Ball = GetOwningComponent()->GetSocketLocation(BallBone[Side]);
+			const FVector Base = Movement->GetActorFeetLocation();
+			FHitResult Hit;
+			const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARCrouchedFeet), false, Character);
+			bFloor = GetWorld()->LineTraceSingleByChannel(Hit, FVector(Ball.X, Ball.Y, Base.Z + Movement->MaxStepHeight), FVector(Ball.X, Ball.Y, Base.Z - Movement->MaxStepHeight), ECC_Visibility, Params)
+				&& !Hit.bStartPenetrating && Movement->IsWalkable(Hit);
+			if (bFloor)
+			{
+				Proxy.SoleFloor[Side] = FPlane(Hit.ImpactPoint, Hit.ImpactNormal);
+			}
+		}
+		Proxy.SoleAlpha[Side] = FMath::FInterpConstantTo(Proxy.SoleAlpha[Side], bFloor ? 1.f : 0.f, DeltaSeconds, 1.f / CrouchedFeetBlendSeconds);
+	}
 }
 
 void UARParkourIKAnimInstance::UpdateWallClearance(bool bParkourActive, float DeltaSeconds)
