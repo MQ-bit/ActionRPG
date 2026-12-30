@@ -9,6 +9,19 @@
 
 class UAnimMontage;
 class UAnimSequenceBase;
+class UPoseSearchDatabase;
+
+/** What the body does as it grabs a ledge. */
+UENUM()
+enum class EARGrabFrom : uint8
+{
+	Stand,
+	Move,
+	/** Runs at a ledge above a standing jump and takes two steps up its wall. */
+	WallRun,
+	Rise,
+	Fall
+};
 
 /**
  * Jumps to a ledge too high to climb in one move, or climbs down to one from on top (DropIn), and hangs from it by the hands, moving along it, from hold to hold, until Go or LetGo leaves the ledge. Active the whole
@@ -79,6 +92,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> GrabAnim;
 
+	/**
+	 * Clips to grab with instead of GrabAnim: motion matching picks the one, and the moment in it, closest to the body's pose. Each clip has to end
+	 * in the hang and hold the ledge as long as GrabAnim does. Without a WallRun database nobody runs up a wall.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TMap<EARGrabFrom, TObjectPtr<UPoseSearchDatabase>> GrabDatabases;
+
 	/** Loops while hanging. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> HangAnim;
@@ -141,9 +161,24 @@ private:
 		Climbing
 	};
 
+	struct FGrabStart
+	{
+		UAnimSequenceBase* Clip = nullptr;
+		float Time = 0.f;
+	};
+
 	virtual void OnMoveDone() override;
 
+	/** The ledge to grab from here: one in reach, or else one to run up to. */
+	bool FindLedge(const ACharacter& Character, FARHangLedge& Out, bool& bOutWallRun) const;
 	void Grab();
+	void WallRun();
+	/** What to grab with; Fixed without a database or a pose to compare. At: only this moment (s) of the clips. */
+	FGrabStart PickGrab(EARGrabFrom From, const FGrabStart& Fixed, TOptional<float> At = {}) const;
+	/** Time (s) in a grab clip at which the hands hold. */
+	float GetContactTime(const UAnimSequenceBase* Clip) const;
+	/** Stops the body and plays the grab. */
+	UAnimMontage* PlayGrab(const FGrabStart& Start, float Rate);
 	void Drop();
 	void Hang();
 	/** Moves Ledge one step to Side, or around the corner there, and picks StepClip; false when there is no way on. */
@@ -153,8 +188,8 @@ private:
 	/** Keeps the legs out of the wall while Montage lifts the body. */
 	void BeginClimbIK(UAnimMontage* Montage);
 	bool Climb();
-	/** The climb after a grab goes on at the clip's own speed. */
-	void PullUp();
+	/** After Seconds the clip that plays now goes on at Rate. */
+	void PlayOnAt(float Rate, float Seconds);
 	bool FindLeap(ARLedgeHang::EWay Way, FARHangLedge& Out) const;
 	bool Leap(ARLedgeHang::EWay Way);
 	/** In a leap to the wall behind: the view at its start and how far (degrees) it turns, right positive. */
@@ -188,6 +223,7 @@ private:
 	bool bJustGrabbed = false;
 	/** On only while DropIn starts the ability. */
 	bool bDroppingIn = false;
+	bool bWallRunning = false;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> IgnoredWalls;
 
 	UPROPERTY(Transient)

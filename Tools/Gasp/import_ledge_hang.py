@@ -317,4 +317,5 @@ def run():
     log("DONE")
 
 
-run_in_editor("LH", run)
+if __name__ == "__main__":
+    run_in_editor("LH", run)

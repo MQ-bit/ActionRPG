@@ -7,6 +7,7 @@
 #include "BoneControllers/AnimNode_StrideWarping.h"
 #include "Core/ARMovement.h"
 #include "GAS/ARGameplayTags.h"
+#include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 #include "Types/TagTypes.h"
 
 float UARGaspAnimInstance::GetMatchingBlendTimeWithLanding() const
@@ -68,6 +69,15 @@ void UARGaspAnimInstance::NativeInitializeAnimation()
 		{
 			FootPlacement = NodeProperty->ContainerPtrToValuePtr<FAnimNode_FootPlacement>(this);
 			AuthoredMaxPelvisOffset = FootPlacement->PelvisSettings.MaxOffset;
+		}
+		else if (NodeProperty->Struct->IsChildOf(FAnimNode_PoseSearchHistoryCollector_Base::StaticStruct()))
+		{
+			// A ledge is grabbed with the clip whose arms fit too (UARGA_LedgeHang::PickGrab); the plugin only searches by the legs.
+			TArray<FBoneReference>& Bones = NodeProperty->ContainerPtrToValuePtr<FAnimNode_PoseSearchHistoryCollector_Base>(this)->CollectedBones;
+			for (const TCHAR* Bone : {TEXT("hand_l"), TEXT("hand_r"), TEXT("head")})
+			{
+				Bones.AddUnique(FBoneReference(Bone));
+			}
 		}
 	}
 }

@@ -463,6 +463,47 @@ bool ARParkourProbe::FindHangLedge(const ACharacter& Character, float ReachCm, F
 		&& Ctx.PathClear(Ctx.Origin, Out.HangCenter);
 }
 
+bool ARParkourProbe::FindWallRunLedge(const ACharacter& Character, FARHangLedge& Out)
+{
+	UWorld* World = Character.GetWorld();
+	if (!World || !Character.GetCharacterMovement()->IsMovingOnGround() || Character.GetVelocity().Size2D() < ARLedgeHang::MinWallRunSpeed)
+	{
+		return false;
+	}
+	FProbeContext Ctx(Character, *World);
+	const double FloorZ = Ctx.FeetZ;
+	// Measured from higher up: from the floor the probe does not see a top this high.
+	Ctx.FeetZ += ARLedgeHang::MaxWallRunHeight - ARLedgeHang::MaxLedgeHeight;
+	if (!MeasureHangLedge(Ctx, ARLedgeHang::MaxWallRunDistance / ARLedgeHang::WallRunFacing, Out)
+		|| !ARLedgeHang::CanWallRun(Out.Edge.Z - FloorZ, FVector::DotProduct(Out.Edge - Ctx.Origin, Out.Inward), Character.GetVelocity(), Out.Inward))
+	{
+		return false;
+	}
+
+	const FVector Takeoff = Out.Edge - Out.Inward * ARLedgeHang::WallRunTakeoffDistance;
+	for (const double Height : ARLedgeHang::WallRunSteps)
+	{
+		const FVector From(Takeoff.X, Takeoff.Y, FloorZ + Height);
+		FHitResult Step;
+		if (!Ctx.Trace(Step, From, From + Out.Inward * (ARLedgeHang::WallRunTakeoffDistance + 10.0)) || FMath::Abs(Step.ImpactNormal.Z) > 0.1f
+			|| Step.Distance < ARLedgeHang::WallRunTakeoffDistance - 10.0)
+		{
+			return false;
+		}
+	}
+	const FVector TakeoffCenter(Takeoff.X, Takeoff.Y, Ctx.Origin.Z);
+	for (const double Fraction : {0.5, 1.0})
+	{
+		FHitResult Support;
+		if (!FloorUnder(Character, Ctx.HalfHeight, FMath::Lerp(Ctx.Origin, TakeoffCenter, Fraction), Support))
+		{
+			return false;
+		}
+	}
+	const FVector AtWall(Out.HangCenter.X, Out.HangCenter.Y, Ctx.Origin.Z);
+	return Ctx.PathClear(Ctx.Origin, AtWall) && Ctx.PathClear(AtWall, Out.HangCenter) && ClimbPathClear(Character, Out);
+}
+
 bool ARParkourProbe::FindHangLedgeBeside(const ACharacter& Character, const FARHangLedge& From, int32 Side, double Step, FARHangLedge& Out)
 {
 	UWorld* World = Character.GetWorld();
