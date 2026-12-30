@@ -9,7 +9,6 @@
 #include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "Character/ARPlayerCharacter.h"
-#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/ARLedgeHang.h"
 #include "Engine/World.h"
@@ -19,6 +18,7 @@
 #include "GAS/ARGameplayTags.h"
 #include "GAS/ARParkourProbe.h"
 #include "Types/TagTypes.h"
+#include "Tests/ARTestBox.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -35,14 +35,7 @@ namespace
 
 		AActor* AddBox(const FVector& Center, const FVector& Extent)
 		{
-			AActor* Box = WorldWrapper.GetTestWorld()->SpawnActor<AActor>(Center, FRotator::ZeroRotator);
-			UBoxComponent* Component = NewObject<UBoxComponent>(Box);
-			Component->SetBoxExtent(Extent);
-			Component->SetCollisionProfileName(TEXT("BlockAll"));
-			Box->SetRootComponent(Component);
-			Component->RegisterComponent();
-			Box->SetActorLocation(Center);
-			return Box;
+			return ARTest::AddBox(WorldWrapper.GetTestWorld(), Center, Extent);
 		}
 
 		/** A wall from BottomZ to TopZ whose near face is at WallX. */

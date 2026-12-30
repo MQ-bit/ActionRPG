@@ -7,7 +7,6 @@
 
 #include "AbilitySystemComponent.h"
 #include "Character/AREnemyCharacter.h"
-#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -16,6 +15,7 @@
 #include "GAS/ARGA_BasicAttack.h"
 #include "GAS/ARGA_Parkour.h"
 #include "GAS/ARGameplayTags.h"
+#include "Tests/ARTestBox.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
