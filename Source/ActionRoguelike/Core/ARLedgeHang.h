@@ -96,6 +96,17 @@ namespace ARLedgeHang
 	/** How much higher or lower the hold to the side or behind may be. */
 	constexpr double MaxLeapRise = 15.0;
 
+	/** In a leap to the wall behind, the body jumps this much (cm) out of the picture. */
+	constexpr double LeapBackViewLift = 40.0;
+	/** From the wall a body hangs on to the pivot of its view (cm). */
+	constexpr double WallToView = 73.0;
+
+	/** How far (cm) the view may rise in that leap. A camera over a wall, whose top is WallTop above the pivot, would drop behind it when the view sinks again. */
+	inline double LeapBackViewRise(double WallTop, double Gap, double PitchDegrees)
+	{
+		return FMath::Clamp(WallTop + FMath::Tan(FMath::DegreesToRadians(PitchDegrees)) * (Gap - WallToView), 0.0, LeapBackViewLift);
+	}
+
 	/** A jump catches a ledge LedgeHeight above its feet by itself, once it is high enough for the clip or rises no more, unless the body moves or is pushed away from the wall. */
 	inline bool CatchesInJump(double LedgeHeight, const FVector& Velocity, const FVector& Push, const FVector& Inward)
 	{

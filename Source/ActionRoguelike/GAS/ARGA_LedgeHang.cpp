@@ -57,6 +57,9 @@ namespace
 	/** When the view turns in the leap to the wall behind (s): it looks along both walls halfway through the air, or one of them would be in the camera's way. */
 	constexpr float LeapViewTurns = 0.2f;
 	constexpr float LeapViewTurned = 1.1f;
+	/** When the view has risen in that leap and when it starts back down (s): the body jumps out of a capsule that stays at the height of the two ledges. */
+	constexpr float LeapViewUp = 0.35f;
+	constexpr float LeapViewSinks = 0.65f;
 	/** From this many steps before the end of the ledge on, a leap goes there first. */
 	constexpr int32 MaxStepsToLeap = 2;
 	/** Farther than this (cm) from where a step should end, something held the body up. */
@@ -595,6 +598,8 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 		return false;
 	}
 	Phase = EPhase::Leaping;
+	LeapViewTop = FMath::Min(Ledge.Edge.Z, Next.Edge.Z);
+	LeapViewGap = FMath::Abs(FVector::DotProduct(Next.Edge - Ledge.Edge, Ledge.Inward));
 	// The body also passes what is between the two.
 	const double Aside = FVector::DotProduct(Next.Edge - Ledge.Edge, ARLedgeHang::Rightward(Ledge.Inward));
 	IgnoreWalls(Aside * 0.5);
@@ -625,9 +630,25 @@ float UARGA_LedgeHang::GetViewYaw() const
 	{
 		return GetCharacter()->GetActorRotation().Yaw + ViewYawOffset;
 	}
+	return LeapViewFrom + LeapViewTurn * FMath::SmoothStep(LeapViewTurns, LeapViewTurned, GetLeapTime());
+}
+
+float UARGA_LedgeHang::GetViewRise() const
+{
+	if (Phase != EPhase::Leaping || !bLeapsBack)
+	{
+		return 0.f;
+	}
+	const float Time = GetLeapTime();
+	const double Rise = ARLedgeHang::LeapBackViewRise(LeapViewTop - GetCharacter()->GetActorLocation().Z, LeapViewGap, FRotator::NormalizeAxis(GetCharacter()->GetControlRotation().Pitch));
+	return Rise * (FMath::SmoothStep(0.f, LeapViewUp, Time) - FMath::SmoothStep(LeapViewSinks, LeapViewTurned, Time));
+}
+
+float UARGA_LedgeHang::GetLeapTime() const
+{
 	const UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
 	const UAnimMontage* Clip = GetCurrentMontage();
-	return LeapViewFrom + LeapViewTurn * (Anim && Clip ? FMath::SmoothStep(LeapViewTurns, LeapViewTurned, Anim->Montage_GetPosition(Clip)) : 1.f);
+	return Anim && Clip ? Anim->Montage_GetPosition(Clip) : LeapViewTurned;
 }
 
 bool UARGA_LedgeHang::Climb()
