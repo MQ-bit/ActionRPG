@@ -303,6 +303,9 @@ def tick(dt):
     mesh = pawn.get_editor_property("mesh")
     pc = u.GameplayStatics.get_player_controller(w, 0)
     s["pt"] += dt
+    if not CASES:
+        could_not_run(s, "no case matches MREG_ONLY")
+        return
     if s["i"] >= len(CASES):
         log("SUMMARY pass %d fail %d of %d" % (s["pass"], s["fail"], len(CASES)))
         s["phase"] = "done"
