@@ -46,7 +46,12 @@ CASES = {
     "box 300 of two, 40 in": ([wall(300, 40), wall(300, 2400, x=40)], "top", 300),
     "box 300 of 100 wide": ([(0, -350 + 100 * i, 0, 2400, 100, 300) for i in range(8)], "top", 300),
     "loose crate 100": ([(0, 0, 0, 100, 100, 100)], "calm", 0),
+    "wall 100, mesh pitched 90": ([wall(100)], "behind", 0),
+    "wall 100, mesh rolled 90": ([wall(100)], "behind", 0),
+    "box 100, mesh pitched 90": ([wall(100, 2400)], "top", 100),
 }
+# The same shapes built from a mesh that lies on its side: (roll, pitch) and the box's axis each of the mesh's own axes ends up along.
+TURNED = {name: ((0, 90), (2, 1, 0)) if "pitched" in name else ((90, 0), (0, 2, 1)) for name in CASES if "mesh" in name}
 LOOSE = {"loose crate 100": 20.0}  # kg
 # Walls whose seam is right in front of the body: how deep these joints may go into the wall as a whole (cm). In one piece: under 3.
 SEAMS, SEAM_JOINTS, SEAM_LIMIT = ("box 300 of 100 wide",), ("calf_l", "calf_r", "hand_l", "hand_r"), 5.0
@@ -66,15 +71,17 @@ def finish(message):
 
 
 def place():
-    def box(x, y, z, size_x, size_y, size_z):
+    def box(x, y, z, *size, turn=(0, 0), axes=(0, 1, 2)):
         actor = u.EditorLevelLibrary.spawn_actor_from_class(u.StaticMeshActor, u.Vector(x, y, z))
         actor.static_mesh_component.set_static_mesh(u.load_asset("/Engine/BasicShapes/Cube"))
-        actor.set_actor_scale3d(u.Vector(size_x / 100, size_y / 100, size_z / 100))
+        actor.set_actor_rotation(u.Rotator(*turn, 0), False)
+        actor.set_actor_scale3d(u.Vector(*(size[axis] / 100 for axis in axes)))
         return actor.static_mesh_component
     box(0, LANE_Y + LANE_GAP * len(CASES) / 2, -50, 6000, LANE_GAP * (len(CASES) + 2), 100)
     for name, (boxes, _, _) in CASES.items():
         for x, y, bottom, size_x, size_y, size_z in boxes:
-            mesh = box(FACE + x + size_x / 2, LANES[name] + y, bottom + size_z / 2, size_x, size_y, size_z)
+            turn, axes = TURNED.get(name, ((0, 0), (0, 1, 2)))
+            mesh = box(FACE + x + size_x / 2, LANES[name] + y, bottom + size_z / 2, size_x, size_y, size_z, turn=turn, axes=axes)
             if name in LOOSE:
                 mesh.set_mobility(u.ComponentMobility.MOVABLE)
                 mesh.set_collision_profile_name("PhysicsActor")
