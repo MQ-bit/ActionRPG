@@ -20,7 +20,7 @@ public:
 
 	/**
 	 * The motion matching blend time: the plugin's GetMatchingBlendTime, except LandingBlendTime on the frame the character lands and
-	 * RunningJumpBlendTime while a running jump rises.
+	 * MovingJumpBlendTime while a jump in motion rises.
 	 */
 	UFUNCTION(BlueprintPure, Category = "BlendStack", meta = (BlueprintThreadSafe))
 	float GetMatchingBlendTimeWithLanding() const;
@@ -44,9 +44,9 @@ protected:
 	virtual FFloatInterval GetMatchingPlayRate() const override;
 
 	/**
-	 * What a running jump is picked from while it rises: one take-off clip each, from where its foot has left the ground, with the left
+	 * What a jump in motion is picked from while it rises: one take-off clip each, from where its foot has left the ground, with the left
 	 * and with the right foot in front. The body leaves the ground on the press, so the plugin's pick played the rest of the stride in
-	 * the air (ADR-61). Null (a clone without the git-ignored clips): the plugin's pick.
+	 * the air (ADR-61, ADR-70). Null (a clone without the git-ignored clips): the plugin's pick.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "BlendStack")
 	TObjectPtr<UPoseSearchDatabase> LeftAheadJump;
@@ -54,13 +54,23 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "BlendStack")
 	TObjectPtr<UPoseSearchDatabase> RightAheadJump;
 
+	UPROPERTY(EditDefaultsOnly, Category = "BlendStack")
+	TObjectPtr<UPoseSearchDatabase> LeftAheadWalkJump;
+
+	UPROPERTY(EditDefaultsOnly, Category = "BlendStack")
+	TObjectPtr<UPoseSearchDatabase> RightAheadWalkJump;
+
 	/** Forward speed (cm/s) from which a jump counts as a running one. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BlendStack", meta = (ClampMin = 0, Units = "cm/s"))
 	float RunningJumpSpeed = 350.f;
 
-	/** Blend into a running jump. In the plugin's 0.15 s the legs snapped to its spread. */
+	/** The same for a walking jump. A slower one is a jump from a stand, which the plugin picks well. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BlendStack", meta = (ClampMin = 0, Units = "cm/s"))
+	float WalkingJumpSpeed = 50.f;
+
+	/** Blend into a jump in motion. In the plugin's 0.15 s the legs snapped to its spread. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BlendStack", meta = (ClampMin = 0, Units = "s"))
-	float RunningJumpBlendTime = 0.25f;
+	float MovingJumpBlendTime = 0.25f;
 
 	/** The foot in front is judged this far ahead (s) of the press: a leg in full swing goes on instead of turning back. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "BlendStack", meta = (ClampMin = 0, Units = "s"))
@@ -107,11 +117,11 @@ private:
 	double LeftAheadCm = 0.0;
 	double LeftAheadSpeed = 0.0;
 
-	/** LeftAheadJump or RightAheadJump while a running jump rises, otherwise null. */
+	/** One of the four databases above while a jump in motion rises, otherwise null. */
 	UPROPERTY(Transient)
-	TObjectPtr<UPoseSearchDatabase> RunningJump;
+	TObjectPtr<UPoseSearchDatabase> MovingJump;
 
-	void RefreshRunningJump();
+	void RefreshMovingJump();
 
 	bool IsInPistolStance() const;
 

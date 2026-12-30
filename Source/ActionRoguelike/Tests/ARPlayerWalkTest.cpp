@@ -25,14 +25,19 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementJumpLegsTest, "ActionRoguelike.Movement.JumpLegs", AR_TEST_FLAGS)
 bool FARMovementJumpLegsTest::RunTest(const FString& Parameters)
 {
-	TestTrue(TEXT("left foot far in front: stays in front"), ARMovement::JumpsWithLeftAhead(100.0));
-	TestFalse(TEXT("right foot far in front: stays in front"), ARMovement::JumpsWithLeftAhead(-90.0));
-	TestFalse(TEXT("feet level: the right foot has less far to go"), ARMovement::JumpsWithLeftAhead(0.0));
-	for (double Gap = -120.0; Gap <= 150.0; Gap += 15.0)
+	using namespace ARMovement;
+	TestFalse(TEXT("feet level in a run: the right foot has less far to go"), JumpsWithLeftAhead(0.0, RunJumpLead));
+	TestTrue(TEXT("feet level in a walk: the left foot has"), JumpsWithLeftAhead(0.0, WalkJumpLead));
+	for (const FJumpLead& Lead : {RunJumpLead, WalkJumpLead})
 	{
-		const double ToLeft = FMath::Abs(ARMovement::JumpLeftLeadCm - Gap);
-		const double ToRight = FMath::Abs(-ARMovement::JumpRightLeadCm - Gap);
-		TestEqual(FString::Printf(TEXT("gap %.0f cm: the nearer spread"), Gap), ARMovement::JumpsWithLeftAhead(Gap), ToLeft < ToRight);
+		TestTrue(TEXT("left foot far in front: stays in front"), JumpsWithLeftAhead(80.0, Lead));
+		TestFalse(TEXT("right foot far in front: stays in front"), JumpsWithLeftAhead(-80.0, Lead));
+		for (double Gap = -120.0; Gap <= 150.0; Gap += 15.0)
+		{
+			const double ToLeft = FMath::Abs(Lead.LeftCm - Gap);
+			const double ToRight = FMath::Abs(-Lead.RightCm - Gap);
+			TestEqual(FString::Printf(TEXT("gap %.0f cm: the nearer spread"), Gap), JumpsWithLeftAhead(Gap, Lead), ToLeft < ToRight);
+		}
 	}
 	return true;
 }
