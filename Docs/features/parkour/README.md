@@ -1,6 +1,6 @@
 # 파쿠르 (Parkour)
 
-기준일 2026-12-29. 점프 키(Space)로 넘거나 올라선다. 대상이 없으면 일반 점프를 한다. [기술 결정](decisions.md)
+기준일 2026-12-30. 점프 키(Space)로 넘거나 올라선다. 대상이 없으면 일반 점프를 한다. [기술 결정](decisions.md)
 
 | 폰 | 구현 | 한계 | 모션 회귀 (2026-12-14) |
 |---|---|---|---|
@@ -49,17 +49,17 @@
 - 매달린 동안 `State.Hanging`과 `State.Parkouring`을 함께 붙인다. 공격, 총, 던지기, 락온은 파쿠르와 같은 규칙으로 막힌다. 맞거나 죽으면 어빌리티가 취소되어 떨어진다.
 - 클립 스무 개는 공개 레포에 없다. 클립이 없으면 애니메이션 없이 캡슐만 같은 길로 움직인다.
 
-## 원래 폰
 ### 좁은 난간, 틈, 평균대 (`ARGA_NarrowPath`)
 레벨에 놓은 `AARNarrowPath`의 선을 따라 걷는다. 끝에서 45 cm 안으로 걸어 들어가면 시작하고, 반대쪽 끝에서 저절로 나온다(ADR-50).
 - 난간: 벽에 등을 대고 걷는다. 선은 벽에서 23 cm 앞이다. 90도 모서리를 안팎으로 돈다(모서리 사이 120 cm 이상). 반대쪽 키로 돌아선다.
 - 틈: 50~55 cm 폭을 옆으로 비집고 간다. 선은 등 쪽 벽에서 23 cm 앞이다. 반대쪽 키로 뒷걸음질한다.
 - 평균대: 가운데 선을 걷는다. 반대쪽 키로 돌아선다.
 - 벽이 선의 오른쪽인지(`bWallOnRight`)는 선의 시작에서 끝을 볼 때 기준이다. 양 끝의 바닥은 평균대 110 cm, 나머지 40 cm 이상 이어져야 한다.
-- 걷는 동안 `State.NarrowPath`와 `State.Parkouring`을 붙인다. 앉기와 점프는 아무 일도 하지 않는다. 맞거나 죽으면 떨어지고, 틈에서는 가까운 끝 바깥으로 나온다.
+- 걷는 동안 `State.NarrowPath`와 `State.Parkouring`을 붙인다. 앉기와 점프는 아무 일도 하지 않는다. 맞거나 죽으면 떨어진다. 틈에서 맞으면 가까운 끝 바깥으로 나오고, 죽으면 옮기지 않는다.
 - 난간에서는 카메라가 바깥에서 비스듬히 본다. 누르던 키는 모서리를 돌아도 그대로 앞으로 간다.
 - 클립은 서른여섯 개(좌우 반전 포함)이고 공개 레포에 없다. `Tools/Gasp/import_narrow_path.py`로 다시 만든다.
 
+## 원래 폰
 ### 판정 규칙 (`Core/ARParkour.h`)
 - 탐지 거리는 380 cm에 0.3초 이동 거리를 더한다(걷기 425, 조깅 515, 스프린트 575 cm).
 - 닿기 약 0.3초 전부터 입력을 받는다. 0.6초 안에 시작 거리까지 갈 수 있으면 기다린다(`ReachesClipInTime`). 너무 멀면 바로 점프한다.
@@ -155,7 +155,7 @@
 | `Character/ARParkourIKComponent` | 두 폰의 손·발·몸 IK 보정에 필요한 목표와 가중치 관리 |
 | `Animation/ARParkourIKAnimInstance` | 후처리 애님 블루프린트에서 Control Rig로 값 전달 |
 
-공개 레포에는 GASP 콘텐츠(`Content/GASP_Base`, ADR-60), `AM_Parkour_*`(Inertialization), `ABP_ParkourIK`, `CR_Parkour_HandIK`, `L_Parkour`, `A_LedgeHang_*`, `PSD_LedgeGrab_*`, `A_NarrowPath_*`, `*_Vault130*`이 없다. 매달리기 클립은 `Tools/Gasp/import_ledge_hang.py`로 다시 만든다. 잡기 DB는 그다음에 `Tools/Gasp/build_grab_databases.py`로 만든다. 팩에서 가져온 원본과 리타깃 결과는 `Parkour/LedgeHang/Ultimate`에 남고, 완성본은 실행할 때마다 다시 굽는다.
+공개 레포에는 GASP 콘텐츠(`Content/GASP_Base`, ADR-60), `AM_Parkour_*`(Inertialization), `A_LedgeHang_*`, `PSD_LedgeGrab_*`, `A_NarrowPath_*`, `*_Vault130*`이 없다. 매달리기 클립은 `Tools/Gasp/import_ledge_hang.py`로 다시 만든다. 잡기 DB는 그다음에 `Tools/Gasp/build_grab_databases.py`로 만든다. 팩에서 가져온 원본과 리타깃 결과는 `Parkour/LedgeHang/Ultimate`에 남고, 완성본은 실행할 때마다 다시 굽는다.
 
 ## 검증
 - 2026-12-14 자동 테스트 전체 108/108. `ActionRoguelike.Parkour.*`는 순수 규칙과 테스트 월드의 어빌리티를 검사한다. 애님 인스턴스가 필요한 끝 처리는 회귀에서 잰다.
