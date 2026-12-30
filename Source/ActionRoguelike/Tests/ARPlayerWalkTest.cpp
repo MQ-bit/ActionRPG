@@ -46,13 +46,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementCrouchSolesTest, "ActionRoguelike.Mo
 bool FARMovementCrouchSolesTest::RunTest(const FString& Parameters)
 {
 	using ARMovement::CrouchSoleHeight;
-	for (const double Planted : {-5.7, -3.0, 0.0, 2.7})
+	for (const double Planted : {-15.0, -5.7, -3.0, 0.0, 2.7})
 	{
 		TestEqual(FString::Printf(TEXT("planted at %.1f cm: on the floor"), Planted), CrouchSoleHeight(Planted), 0.0);
 	}
-	for (const double Swung : {-20.0, 8.0, 15.0})
+	for (const double Swung : {8.0, 15.0})
 	{
-		TestEqual(FString::Printf(TEXT("swung or a step down at %.0f cm: left alone"), Swung), CrouchSoleHeight(Swung), Swung);
+		TestEqual(FString::Printf(TEXT("swung at %.0f cm: left alone"), Swung), CrouchSoleHeight(Swung), Swung);
 	}
 	for (double Height = -20.0; Height < 15.0; Height += 0.1)
 	{

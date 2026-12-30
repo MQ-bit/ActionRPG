@@ -110,6 +110,10 @@ namespace
 	TAutoConsoleVariable<bool> CVarCrouchedFeet(TEXT("ar.Movement.CrouchedFeet"), true,
 		TEXT("Puts the soles on the floor while crouched (0 = off, for A/B measurements)."));
 	constexpr float CrouchedFeetBlendSeconds = 0.2f;
+	// A crouched foot goes up onto a step by this much at most: lifted further, the bent leg folds the wrong way.
+	constexpr float CrouchedFootStepCm = 25.f;
+	// The floor under a foot follows an edge at this speed (cm/s).
+	constexpr float CrouchedFloorSpeed = 150.f;
 	// Points of the left sole in the space of the ankle and the ball bone, on the ground in the reference pose; the right foot's are negated.
 	const FVector HeelSole(-8.4, -4.7, -0.2);
 	const FVector BallSole(0.0, 0.75, 0.0);
@@ -921,6 +925,41 @@ void UARParkourIKAnimInstance::UpdateAirLegs(bool bParkourActive, float DeltaSec
 	GetProxyOnGameThread<FParkourIKProxy>().AirLegAlpha = AirLegAlpha;
 }
 
+namespace
+{
+	double HeightAt(const FPlane& Floor, const FVector& Point)
+	{
+		return FMath::RayPlaneIntersection(Point, FVector::UpVector, Floor).Z;
+	}
+
+	/** One floor per foot: on the foot of a slope or a step the feet do not share it. On an edge the foot stands on the higher side. */
+	bool FindSoleFloor(const USkeletalMeshComponent& Mesh, const UCharacterMovementComponent& Movement, int32 Side, FPlane& OutFloor)
+	{
+		const double Mirror = Side == 0 ? 1.0 : -1.0;
+		const FTransform BallAt = Mesh.GetSocketTransform(BallBone[Side]);
+		const FVector Ball = BallAt.GetLocation();
+		const FVector Heel = Mesh.GetSocketTransform(FootBone[Side]).TransformPosition(HeelSole * Mirror);
+		const FVector Toe = BallAt.TransformPosition(ToeSole * Mirror);
+		const double BaseZ = Movement.GetActorFeetLocation().Z;
+		// On the edge of a high step the body is up while the foot may still be down.
+		const double Highest = FMath::Min(BaseZ, FMath::Min3(Heel.Z, BallAt.TransformPosition(BallSole * Mirror).Z, Toe.Z)) + CrouchedFootStepCm;
+		const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARCrouchedFeet), false, Movement.GetOwner());
+		bool bFound = false;
+		for (const FVector& Point : {Heel, Ball, Toe})
+		{
+			FHitResult Hit;
+			if (Movement.GetWorld()->LineTraceSingleByChannel(Hit, FVector(Point.X, Point.Y, Highest), FVector(Point.X, Point.Y, BaseZ - Movement.MaxStepHeight), ECC_Visibility, Params)
+				&& !Hit.bStartPenetrating && Movement.IsWalkable(Hit))
+			{
+				const FPlane Floor(Hit.ImpactPoint, Hit.ImpactNormal);
+				OutFloor = !bFound || HeightAt(Floor, Ball) > HeightAt(OutFloor, Ball) ? Floor : OutFloor;
+				bFound = true;
+			}
+		}
+		return bFound;
+	}
+}
+
 void UARParkourIKAnimInstance::UpdateCrouchedFeet(bool bParkourActive, float DeltaSeconds)
 {
 	const ACharacter* Character = Cast<ACharacter>(GetOwningActor());
@@ -933,16 +972,15 @@ void UARParkourIKAnimInstance::UpdateCrouchedFeet(bool bParkourActive, float Del
 		bool bFloor = false;
 		if (bCrouched)
 		{
-			// One floor each: on the foot of a slope or a step the feet do not share it.
-			const FVector Ball = GetOwningComponent()->GetSocketLocation(BallBone[Side]);
-			const FVector Base = Movement->GetActorFeetLocation();
-			FHitResult Hit;
-			const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARCrouchedFeet), false, Character);
-			bFloor = GetWorld()->LineTraceSingleByChannel(Hit, FVector(Ball.X, Ball.Y, Base.Z + Movement->MaxStepHeight), FVector(Ball.X, Ball.Y, Base.Z - Movement->MaxStepHeight), ECC_Visibility, Params)
-				&& !Hit.bStartPenetrating && Movement->IsWalkable(Hit);
+			FPlane Floor;
+			bFloor = FindSoleFloor(*GetOwningComponent(), *Movement, Side, Floor);
 			if (bFloor)
 			{
-				Proxy.SoleFloor[Side] = FPlane(Hit.ImpactPoint, Hit.ImpactNormal);
+				// Last frame's plane, not its height: a slope is followed at once, only an edge is eased.
+				const FVector Ball = GetOwningComponent()->GetSocketLocation(BallBone[Side]);
+				const double Height = HeightAt(Floor, Ball);
+				const double Eased = Proxy.SoleAlpha[Side] > 0.f ? FMath::FInterpConstantTo(HeightAt(Proxy.SoleFloor[Side], Ball), Height, DeltaSeconds, CrouchedFloorSpeed) : Height;
+				Proxy.SoleFloor[Side] = FPlane(FVector(Ball.X, Ball.Y, Eased), Floor.GetNormal());
 			}
 		}
 		Proxy.SoleAlpha[Side] = FMath::FInterpConstantTo(Proxy.SoleAlpha[Side], bFloor ? 1.f : 0.f, DeltaSeconds, 1.f / CrouchedFeetBlendSeconds);
