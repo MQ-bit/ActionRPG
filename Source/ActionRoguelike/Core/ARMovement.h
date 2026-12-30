@@ -52,6 +52,18 @@ namespace ARMovement
 	/** Below this ground speed (cm/s) the character counts as standing still for the crouch animations. */
 	constexpr float CrouchStillMaxSpeed = 10.f;
 
+	/**
+	 * Height over the floor (cm) for a crouched sole that the clip has at Height. The clips were retargeted to longer thighs: one planted
+	 * foot hangs over the floor and the other is in it. A foot swung forward, or down a step, is further off than that and keeps its height.
+	 */
+	inline double CrouchSoleHeight(double Height)
+	{
+		const double Planted = Height > 0.0 ? 3.0 : -7.0;
+		const double Swung = Height > 0.0 ? 8.0 : -14.0;
+		const double Share = FMath::Max((Height - Planted) / (Swung - Planted), 0.0);
+		return Share < 1.0 ? Share * Swung : Height;
+	}
+
 	/** The sit-down and stand-up clips are made in place: a moving character only blends between the poses. */
 	inline bool ShouldPlayCrouchTransition(float GroundSpeed, bool bBusy)
 	{

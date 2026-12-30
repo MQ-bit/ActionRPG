@@ -130,6 +130,9 @@ private:
 	 */
 	void UpdateAirLegs(bool bParkourActive, float DeltaSeconds);
 
+	/** While crouched on the ground (outside parkour moves and slides), the proxy puts the soles on the floor; see ARMovement::CrouchSoleHeight. */
+	void UpdateCrouchedFeet(bool bParkourActive, float DeltaSeconds);
+
 	/** 0..1 weights of the waist twist limits, eased in and out; see UpdateWaistTwist. */
 	float TwistAlpha = 0.f;
 	float PistolTwistAlpha = 0.f;
