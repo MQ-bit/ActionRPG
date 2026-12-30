@@ -166,6 +166,48 @@ bool FARThrowPullTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowAgainTest, "ActionRoguelike.Throw.PropThatCameToRestMovesAgain", AR_TEST_FLAGS)
+bool FARThrowAgainTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	SpawnFloor(World);
+	AARPlayerCharacter* Player = SpawnThrowTestActor<AARPlayerCharacter>(World, FVector(0.f, 0.f, 96.f));
+	AARThrowable* Prop = SpawnThrowTestActor<AARThrowable>(World, FVector(300.f, 0.f, 15.f));
+
+	const FVector Up(300.f, 0.f, 150.f);
+	for (const TCHAR* Round : {TEXT("first"), TEXT("second")})
+	{
+		TestTrue(FString::Printf(TEXT("%s drop: grabbed"), Round), Prop->Grab(Player));
+		Prop->SetActorLocation(Up);
+		Prop->Drop();
+		for (int32 Tick = 0; Tick < 4; ++Tick)
+		{
+			WorldWrapper.TickTestWorld(0.05f);
+		}
+		TestTrue(FString::Printf(TEXT("%s drop: falling after 0.2 s (at %.1f cm)"), Round, Prop->GetActorLocation().Z), Prop->GetActorLocation().Z < Up.Z - 10.0);
+		for (int32 Tick = 0; Tick < 80 && !Prop->IsResting(); ++Tick)
+		{
+			WorldWrapper.TickTestWorld(0.05f);
+		}
+		TestTrue(FString::Printf(TEXT("%s drop: back on the floor (center at %.1f cm)"), Round, Prop->GetActorLocation().Z),
+			Prop->IsResting() && Prop->GetActorLocation().Z < 20.0);
+	}
+
+	TestTrue(TEXT("throw: grabbed"), Prop->Grab(Player));
+	Prop->SetActorLocation(Up);
+	Prop->Launch(FVector(1000.f, 0.f, 0.f));
+	WorldWrapper.TickTestWorld(0.05f);
+	WorldWrapper.TickTestWorld(0.05f);
+	TestTrue(FString::Printf(TEXT("throw: it flies (%.1f cm in 0.1 s)"), Prop->GetActorLocation().X - Up.X), Prop->GetActorLocation().X - Up.X > 40.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARThrowViewCentreTest, "ActionRoguelike.Throw.PullPrefersViewCentreAndHighlightsIt", AR_TEST_FLAGS)
 bool FARThrowViewCentreTest::RunTest(const FString& Parameters)
 {
