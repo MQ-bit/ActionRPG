@@ -16,6 +16,7 @@
 #include "Core/ARMovement.h"
 #include "Core/ARParkour.h"
 #include "Core/ARTurnSteps.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GAS/ARGameplayTags.h"
 #include "GameFramework/Character.h"
@@ -711,6 +712,19 @@ namespace
 FAnimInstanceProxy* UARParkourIKAnimInstance::CreateAnimInstanceProxy()
 {
 	return new FParkourIKProxy(this);
+}
+
+const FName UARParkourIKAnimInstance::MeshPostProcessTag(TEXT("MeshPostProcess"));
+
+void UARParkourIKAnimInstance::NativeInitializeAnimation()
+{
+	Super::NativeInitializeAnimation();
+
+	// This blueprint overrides the mesh's own post process, which moves the twist and corrective bones.
+	const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	const USkeletalMesh* Asset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr;
+	const TSubclassOf<UAnimInstance> Own = Asset ? Asset->GetPostProcessAnimBlueprint() : nullptr;
+	LinkAnimGraphByTag(MeshPostProcessTag, Own && Own->IsChildOf(StaticClass()) ? nullptr : Own);
 }
 
 void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)

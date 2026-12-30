@@ -29,7 +29,11 @@ public:
 	float BallHeightCm = 0.5f;
 
 public:
+	/** Tag of the linked graph after the hand IK rig, which runs the mesh's own post-process blueprint. */
+	static const FName MeshPostProcessTag;
+
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
+	virtual void NativeInitializeAnimation() override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
 	/** World-space hand targets (location only; the rig keeps the animated hand rotation). */
