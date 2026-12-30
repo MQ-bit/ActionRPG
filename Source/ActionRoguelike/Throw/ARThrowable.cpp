@@ -247,6 +247,8 @@ void AARThrowable::Settle()
 {
 	Movement->StopMovementImmediately();
 	Movement->Deactivate();
+	// A projectile that stops by itself lets go of the component it moves.
+	Movement->SetUpdatedComponent(Collision);
 	Movement->bShouldBounce = false;
 	Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Collision->SetSphereRadius(FlightRadius, false);
