@@ -316,6 +316,29 @@ namespace ARParkour
 		return FMath::QInterpConstantTo(Last, Wanted, DeltaSeconds, bGrows ? InSpeed : OutSpeed);
 	}
 
+	/**
+	 * The part of a hand's turn about its wrist that bends the wrist at most 90 degrees off the forearm; a hand already bent further is not bent more.
+	 * Forearm points from the elbow to the wrist and Fingers from the wrist to the fingers.
+	 */
+	inline FQuat LimitWristBend(const FVector& Forearm, const FVector& Fingers, const FQuat& Turn)
+	{
+		const double Least = FMath::Min(0.0, Forearm.Dot(Fingers));
+		const auto IsAllowed = [&](double Share)
+		{
+			return Forearm.Dot(FQuat::Slerp(FQuat::Identity, Turn, Share).RotateVector(Fingers)) >= Least - UE_KINDA_SMALL_NUMBER;
+		};
+		if (IsAllowed(1.0))
+		{
+			return Turn;
+		}
+		double Allowed = 0.0;
+		for (double Step = 0.5; Step > 0.01; Step *= 0.5)
+		{
+			Allowed += IsAllowed(Allowed + Step) ? Step : 0.0;
+		}
+		return FQuat::Slerp(FQuat::Identity, Turn, Allowed);
+	}
+
 	/** Leave 1% of the mannequin thigh radius outside the face after converting back to local rotations (ADR-30). */
 	inline FVector ClearThigh(const FBox& Box, const FVector& Axis, const FVector& Hip, const FVector& Knee)
 	{

@@ -15,6 +15,8 @@ struct FARTraversalClip
 	float HandStart[2] = {0.f, 0.f};
 	float HandEnd[2] = {0.f, 0.f};
 	FVector HandOffset[2] = {FVector::ZeroVector, FVector::ZeroVector};
+	/** When the first hand passes over the front edge, before WarpEnd; 0: never. */
+	float HandOverEdge = 0.f;
 	/** The FrontLedge warp window, its warp point bone, and how high above and how far ahead of the root the ledge is at its end (cm). */
 	float WarpStart = 0.f;
 	float WarpEnd = 0.f;
@@ -29,7 +31,7 @@ struct FARTraversalClip
 	/** The same height above the lowest of the root and the feet, which hang below the root while climbing. */
 	TArray<float> LedgeAboveLowest;
 
-	/** First sustained contact, or a brief approach contact for body warping only. Zero disables the warp. */
+	/** First sustained contact, or for body warping only a brief approach contact or a hand that passes over the edge to a hold further in. Zero disables the warp. */
 	float GetReachTime() const;
 
 	/**

@@ -522,15 +522,17 @@ namespace
 				}
 				const FTransform HandAt = Pose.GetComponentSpaceTransform(Hand) * Component;
 				const FVector Wrist = HandAt.GetLocation();
+				const FTransform FingerAt = Pose.GetComponentSpaceTransform(Finger) * Component;
 				FQuat Needed = FQuat::Identity;
 				if (bClearFingers && LedgeBox.IsValid && IsWithinLedgeWidth(Wrist))
 				{
-					const FVector Tip = (Pose.GetComponentSpaceTransform(Finger) * Component).TransformPosition(FingerAxis[Side] * FingertipCm);
+					const FVector Tip = FingerAt.TransformPosition(FingerAxis[Side] * FingertipCm);
 					Needed = FQuat::FindBetweenVectors(Tip - Wrist, ARParkour::ClearLedge(LedgeBox.ExpandBy(-FingerBoxInsetCm), Axis, Wrist, Tip) - Wrist);
 				}
 				HandTurn[Side] = ARParkour::EaseHandTurn(HandTurn[Side], Needed, GetDeltaSeconds());
-				const FQuat Forearm = (Pose.GetComponentSpaceTransform(Local.GetParentBoneIndex(Hand)) * Component).GetRotation();
-				Local[Hand].SetRotation(Forearm.Inverse() * HandTurn[Side] * HandAt.GetRotation());
+				const FTransform Forearm = Pose.GetComponentSpaceTransform(Local.GetParentBoneIndex(Hand)) * Component;
+				const FQuat Turn = ARParkour::LimitWristBend(Wrist - Forearm.GetLocation(), FingerAt.GetLocation() - Wrist, HandTurn[Side]);
+				Local[Hand].SetRotation(Forearm.GetRotation().Inverse() * Turn * HandAt.GetRotation());
 			}
 		}
 

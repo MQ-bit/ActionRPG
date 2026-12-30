@@ -177,8 +177,12 @@ bool FARParkourReachTimeTest::RunTest(const FString& Parameters)
 	FARTraversalClip Clip;
 	Clip.WarpEnd = 0.58f;
 	TestEqual(TEXT("no contact"), Clip.GetReachTime(), 0.f);
+	Clip.HandOverEdge = 8 * ARTraversalClip::SampleSeconds;
+	TestEqual(TEXT("no contact at the edge: when the hand passes over it"), Clip.GetReachTime(), Clip.HandOverEdge);
 	// Manny Rfoot: one left wrist sample, two consecutive right wrist samples.
 	Clip.HandStart[0] = Clip.HandEnd[0] = 16 * ARTraversalClip::SampleSeconds;
+	TestEqual(TEXT("one sample leaves it at that"), Clip.GetReachTime(), Clip.HandOverEdge);
+	Clip.HandOverEdge = 0.f;
 	TestEqual(TEXT("one sample cannot trigger a warp"), Clip.GetReachTime(), 0.f);
 	Clip.HandStart[1] = 15 * ARTraversalClip::SampleSeconds;
 	Clip.HandEnd[1] = Clip.HandStart[0];
@@ -395,6 +399,20 @@ bool FARParkourHandTurnTest::RunTest(const FString&)
 		Turn = ARParkour::EaseHandTurn(Turn, FQuat::Identity, Frame);
 	}
 	TestTrue(TEXT("until nothing is left"), Turn.IsIdentity(0.f));
+
+	// The forearm comes down onto the ledge; turning the fingers up bends the wrist back.
+	auto FingersAt = [](double Bend) { return FVector(FMath::Sin(FMath::DegreesToRadians(Bend)), 0.0, -FMath::Cos(FMath::DegreesToRadians(Bend))) * 18.0; };
+	auto BendAfter = [&](double Bend, double Up)
+	{
+		const FVector Forearm(0.0, 0.0, -25.0);
+		const FVector Fingers = FingersAt(Bend);
+		const FQuat Limited = ARParkour::LimitWristBend(Forearm, Fingers, FQuat(FVector::RightVector, -FMath::DegreesToRadians(Up)));
+		return FMath::RadiansToDegrees(FMath::Acos(Forearm.GetSafeNormal().Dot(Limited.RotateVector(Fingers).GetSafeNormal())));
+	};
+	TestEqual(TEXT("a turn that keeps the wrist under 90 degrees is whole"), BendAfter(60.0, 20.0), 80.0, 0.1);
+	TestEqual(TEXT("one past 90 stops there"), BendAfter(70.0, 40.0), 90.0, 1.0);
+	TestEqual(TEXT("a wrist already past it is not bent more"), BendAfter(110.0, 20.0), 110.0, 1.0);
+	TestEqual(TEXT("but may straighten"), BendAfter(110.0, -20.0), 90.0, 0.1);
 	return true;
 }
 
