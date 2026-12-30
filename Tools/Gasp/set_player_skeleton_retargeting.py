@@ -20,7 +20,7 @@ The log line "GASP_RETARGET result ..." tells what happened.
 import unreal
 
 ASSET = "/Game/Survival_Character/Meshes/SKEL_Survival_Character"
-CLIP_SKELETON = "/GASP/GASP/Characters/UEFN_Mannequin/Meshes/SK_UEFN_Mannequin"
+CLIP_SKELETON = "/Game/GASP_Base/GASP/Characters/UEFN_Mannequin/Meshes/SK_UEFN_Mannequin"
 KEEP_SCALED = ("pelvis", "weapon_l", "weapon_r")
 KEEP_SCALED_PREFIXES = ("thigh_", "calf_", "foot_")
 

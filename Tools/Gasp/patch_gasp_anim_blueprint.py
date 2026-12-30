@@ -1,11 +1,11 @@
-"""Patches the GASP plugin's anim blueprint so the project's montages work on it (headless editor).
+"""Patches GASP's anim blueprint so the project's montages work on it (headless editor).
 
 ABP_GASP_Character lacks two things our montages need:
 - an Inertialization node after its montage slots: a montage that blends by inertialization logs "No Inertialization node found" and
   starts with a pop;
 - the UpperBody slot of the throw montage: without it the montage plays but moves nothing. The slot and its layered blend are copied
   from ABP_Unarmed, settings included.
-Plugins/GASP is not in the repository, so run this again after the plugin content is replaced. Parts already in place are left alone.
+Content/GASP_Base is not in the repository, so run this again after that content is replaced. Parts already in place are left alone.
 
 Run with the editor closed:
   UnrealEditor.exe <uproject> /Game/Maps/L_Test -RenderOffScreen -unattended -nosplash -ExecCmds="py <this file>" -ABSLOG=<log>
@@ -13,7 +13,7 @@ The log line "GASP_PATCH result ..." tells what happened.
 """
 import unreal
 
-ASSET = "/GASP/GASP/Blueprints/ABP_GASP_Character"
+ASSET = "/Game/GASP_Base/GASP/Blueprints/ABP_GASP_Character"
 REFERENCE = "/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed"
 state = {"ticks": 0, "handle": None}
 

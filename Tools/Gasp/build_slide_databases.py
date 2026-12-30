@@ -11,7 +11,7 @@
 import glob, math, os
 import unreal as u
 def log(m): u.log("[slidemm] " + m)
-MM = "/GASP/GASP/Characters/UEFN_Mannequin/Animations/MotionMatchingData/"
+MM = "/Game/GASP_Base/GASP/Characters/UEFN_Mannequin/Animations/MotionMatchingData/"
 CLIPS = "/Game/Animations/Slide/UEFN"
 OURS = "/Game/Blueprints/Character"
 P = "M_Neutral_Slide_FootOut_"
@@ -40,8 +40,8 @@ def copy_of(source, name):
     return (u.EditorAssetLibrary.duplicate_asset(source, path) if made else u.load_asset(path)), made
 try:
     lib, eal, at = u.ARAnimAssetLibrary, u.EditorAssetLibrary, u.AssetToolsHelpers.get_asset_tools()
-    skel = u.load_asset("/GASP/GASP/Characters/UEFN_Mannequin/Meshes/SK_UEFN_Mannequin")
-    like = u.load_asset("/GASP/GASP/Characters/UEFN_Mannequin/Animations/Crouch/M_Neutral_Crouch_Loop_F")
+    skel = u.load_asset("/Game/GASP_Base/GASP/Characters/UEFN_Mannequin/Meshes/SK_UEFN_Mannequin")
+    like = u.load_asset("/Game/GASP_Base/GASP/Characters/UEFN_Mannequin/Animations/Crouch/M_Neutral_Crouch_Loop_F")
     tasks = []
     for f in sorted(glob.glob(os.path.join(os.environ.get("SLIDE_MM_FBX_DIR", ""), "*.fbx"))):
         if eal.does_asset_exist(CLIPS + "/" + os.path.splitext(os.path.basename(f))[0]):
@@ -73,7 +73,7 @@ try:
             " ".join("%d" % round(u.AnimationLibrary.get_bone_pose_for_time(seq, "pelvis", k * 0.5, False).translation.z) for k in range(0, 4))))
     log("imported now: %d clips" % len(tasks))
 
-    mirror = u.load_asset("/GASP/GASP/Characters/UEFN_Mannequin/Rigs/MDT_UEFN_Mannequin")
+    mirror = u.load_asset("/Game/GASP_Base/GASP/Characters/UEFN_Mannequin/Rigs/MDT_UEFN_Mannequin")
     schema, made = copy_of(MM + "Schemas/PSS_Default", "PSS_Slide")
     if not lib.set_pose_search_schema_mirror_table(schema, mirror):
         raise RuntimeError("could not set the mirror table on PSS_Slide: nothing saved")
@@ -102,7 +102,7 @@ try:
             log("chooser row %s for stance %s: set %s" % (name, stances, lib.set_chooser_asset_row(table, [GROUND, stances, "", ""], dbs[name])))
         log("CHT_PoseSearchDatabases_Player: copy made %s, saved %s" % (made, eal.save_loaded_asset(table, False)))
 
-    parent = u.load_asset("/GASP/GASP/Blueprints/ABP_GASP_Character")
+    parent = u.load_asset("/Game/GASP_Base/GASP/Blueprints/ABP_GASP_Character")
     abp = u.load_asset(OURS + "/ABP_GASP_Player")
     made = abp is None
     if made:
