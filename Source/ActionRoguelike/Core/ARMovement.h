@@ -34,6 +34,16 @@ namespace ARMovement
 	constexpr float WedgedMaxDropCm = 1.f;
 	constexpr float WedgedMinSeconds = 0.15f;
 
+	/** How far (cm) one foot leads the other at the widest of a running jump: the clip off the right foot has the left one in front, and the other way round. */
+	constexpr double JumpLeftLeadCm = 128.0;
+	constexpr double JumpRightLeadCm = 93.0;
+
+	/** Whether a running jump should spread the legs with the left foot in front: the way that moves the feet least from LeftAheadCm. */
+	inline bool JumpsWithLeftAhead(double LeftAheadCm)
+	{
+		return LeftAheadCm > (JumpLeftLeadCm - JumpRightLeadCm) / 2.0;
+	}
+
 	/** Below this ground speed (cm/s) the character counts as standing still for the crouch animations. */
 	constexpr float CrouchStillMaxSpeed = 10.f;
 

@@ -22,6 +22,21 @@
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementJumpLegsTest, "ActionRoguelike.Movement.JumpLegs", AR_TEST_FLAGS)
+bool FARMovementJumpLegsTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("left foot far in front: stays in front"), ARMovement::JumpsWithLeftAhead(100.0));
+	TestFalse(TEXT("right foot far in front: stays in front"), ARMovement::JumpsWithLeftAhead(-90.0));
+	TestFalse(TEXT("feet level: the right foot has less far to go"), ARMovement::JumpsWithLeftAhead(0.0));
+	for (double Gap = -120.0; Gap <= 150.0; Gap += 15.0)
+	{
+		const double ToLeft = FMath::Abs(ARMovement::JumpLeftLeadCm - Gap);
+		const double ToRight = FMath::Abs(-ARMovement::JumpRightLeadCm - Gap);
+		TestEqual(FString::Printf(TEXT("gap %.0f cm: the nearer spread"), Gap), ARMovement::JumpsWithLeftAhead(Gap), ToLeft < ToRight);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementGroundSpeedTest, "ActionRoguelike.Movement.GroundSpeed", AR_TEST_FLAGS)
 bool FARMovementGroundSpeedTest::RunTest(const FString& Parameters)
 {

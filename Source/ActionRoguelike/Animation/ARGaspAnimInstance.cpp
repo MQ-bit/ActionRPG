@@ -5,13 +5,30 @@
 #include "Animation/AnimClassInterface.h"
 #include "BoneControllers/AnimNode_FootPlacement.h"
 #include "BoneControllers/AnimNode_StrideWarping.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Core/ARMovement.h"
 #include "GAS/ARGameplayTags.h"
+#include "Misc/PackageName.h"
 #include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
+#include "PoseSearch/MotionMatchingAnimNodeLibrary.h"
+#include "PoseSearch/PoseSearchDatabase.h"
 #include "Types/TagTypes.h"
+
+UARGaspAnimInstance::UARGaspAnimInstance()
+{
+	const auto Load = [](const TCHAR* Package) { return FPackageName::DoesPackageExist(Package) ? LoadObject<UPoseSearchDatabase>(nullptr, Package) : nullptr; };
+	static UPoseSearchDatabase* const LeftAhead = Load(TEXT("/Game/Parkour/Jump/PSD_RunJump_LeftAhead"));
+	static UPoseSearchDatabase* const RightAhead = Load(TEXT("/Game/Parkour/Jump/PSD_RunJump_RightAhead"));
+	LeftAheadJump = LeftAhead;
+	RightAheadJump = RightAhead;
+}
 
 float UARGaspAnimInstance::GetMatchingBlendTimeWithLanding() const
 {
+	if (RunningJump)
+	{
+		return RunningJumpBlendTime;
+	}
 	// The plugin forces a new search on this frame (mode changed), so it is the one that picks the land clip.
 	const bool bJustLanded = MovementMode == MovementModeTags::Grounded && PreviousMovementMode == MovementModeTags::InAir;
 	return bJustLanded ? LandingBlendTime : GetMatchingBlendTime();
@@ -82,9 +99,52 @@ void UARGaspAnimInstance::NativeInitializeAnimation()
 	}
 }
 
+void UARGaspAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
+{
+	Super::NativeUpdateAnimation(DeltaSeconds);
+	// Read here: the pose may not be read on the worker thread that picks the clip.
+	const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	const FVector Feet = Mesh->GetSocketLocation(TEXT("foot_l")) - Mesh->GetSocketLocation(TEXT("foot_r"));
+	const double Now = FVector::DotProduct(Feet, Mesh->GetOwner() ? Mesh->GetOwner()->GetActorForwardVector() : FVector::ZeroVector);
+	LeftAheadSpeed = DeltaSeconds > 0.f ? (Now - LeftAheadCm) / DeltaSeconds : 0.0;
+	LeftAheadCm = Now;
+}
+
+void UARGaspAnimInstance::RefreshRunningJump()
+{
+	if (MovementMode != MovementModeTags::InAir || IsSlotActive(AnimNames.AnimationSlotName) || CharacterInfo.Velocity.Z <= 0.0)
+	{
+		RunningJump = nullptr;
+	}
+	else if (PreviousMovementMode == MovementModeTags::Grounded
+		&& FVector::DotProduct(CharacterInfo.Velocity, CharacterInfo.ActorTransform.GetUnitAxis(EAxis::X)) >= RunningJumpSpeed)
+	{
+		RunningJump = ARMovement::JumpsWithLeftAhead(LeftAheadCm + LeftAheadSpeed * JumpLegLookahead) ? LeftAheadJump : RightAheadJump;
+	}
+}
+
+FFloatInterval UARGaspAnimInstance::GetMatchingPlayRate() const
+{
+	// Sped up to the sprint, the clip landed while the body was still in the air.
+	return RunningJump ? FFloatInterval(1.f, 1.f) : Super::GetMatchingPlayRate();
+}
+
+void UARGaspAnimInstance::RefreshMotionMatchingMovement(const FAnimUpdateContext& Context, const FAnimNodeReference& Node)
+{
+	EAnimNodeReferenceConversionResult Result{};
+	const FMotionMatchingAnimNodeReference Reference = UMotionMatchingAnimNodeLibrary::ConvertToMotionMatchingNode(Node, Result);
+	if (RunningJump && Result == EAnimNodeReferenceConversionResult::Succeeded)
+	{
+		UMotionMatchingAnimNodeLibrary::SetDatabaseToSearch(Reference, RunningJump, GetMatchingInterruptMode());
+		return;
+	}
+	Super::RefreshMotionMatchingMovement(Context, Node);
+}
+
 void UARGaspAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeThreadSafeUpdateAnimation(DeltaSeconds);
+	RefreshRunningJump();
 	// The plugin never writes this field, so the struct default is its value outside the aim.
 	CharacterInfo.MaxTurnInPlaceAngle = RotationMode == RotationTags::Aim ? AimTurnInPlaceAngle : FCharacterInfo().MaxTurnInPlaceAngle;
 
