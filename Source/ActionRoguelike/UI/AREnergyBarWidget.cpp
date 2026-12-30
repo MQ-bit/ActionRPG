@@ -9,7 +9,7 @@
 #include "Components/ProgressBar.h"
 #include "GAS/ARAttributeSet.h"
 #include "TimerManager.h"
-#include "UI/ARHealthBarWidget.h"
+#include "UI/ARBarPercent.h"
 
 namespace
 {
@@ -110,7 +110,7 @@ void UAREnergyBarWidget::BuildTree()
 
 void UAREnergyBarWidget::HandleEnergyChanged(float OldValue, float NewValue, float MaxEnergy)
 {
-	Bar->SetPercent(UARHealthBarWidget::ComputeHealthPercent(NewValue, MaxEnergy));
+	Bar->SetPercent(ARBar::Percent(NewValue, MaxEnergy));
 }
 
 void UAREnergyBarWidget::Unbind()
