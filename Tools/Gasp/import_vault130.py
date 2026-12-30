@@ -24,7 +24,7 @@ START_UNTIL = 0.30
 WARP_WINDOWS = {"FrontLedge": (0.0, 0.50), "BackFloor": (0.70, 1.07)}
 LEAVE_FROM = 1.17
 HEIGHTS = (125.0, 145.0)
-# From here (cm) up to those heights anything slower than a run takes the standing hurdle: GASP's walking one drags its left leg 25 cm through a wall of 103 cm and up.
+# From here (cm) up to those heights anything slower than a run takes the standing hurdle: GASP's walking one for the right foot drags its left leg through a wall of 103 cm and up.
 SLOW_FROM = 100.0
 # The run clip starts at this speed (cm/s) like GASP's run hurdles; below it the standing hurdle plays.
 RUN_SPEED = 250.0
