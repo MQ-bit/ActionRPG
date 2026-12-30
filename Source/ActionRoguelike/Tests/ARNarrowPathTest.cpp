@@ -6,7 +6,6 @@
 #include "Tests/AutomationCommon.h"
 
 #include "Character/ARPlayerCharacter.h"
-#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SplineComponent.h"
 #include "Core/ARNarrowPathActor.h"
@@ -15,6 +14,7 @@
 #include "GAS/ARAbilitySystemComponent.h"
 #include "GAS/ARGA_NarrowPath.h"
 #include "GAS/ARGameplayTags.h"
+#include "Tests/ARTestBox.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -39,13 +39,7 @@ namespace
 
 		void AddBox(const FBox& Bounds)
 		{
-			AActor* Box = WorldWrapper.GetTestWorld()->SpawnActor<AActor>(Bounds.GetCenter(), FRotator::ZeroRotator);
-			UBoxComponent* Component = NewObject<UBoxComponent>(Box);
-			Component->SetBoxExtent(Bounds.GetExtent());
-			Component->SetCollisionProfileName(TEXT("BlockAll"));
-			Box->SetRootComponent(Component);
-			Component->RegisterComponent();
-			Box->SetActorLocation(Bounds.GetCenter());
+			ARTest::AddBox(WorldWrapper.GetTestWorld(), Bounds.GetCenter(), Bounds.GetExtent());
 		}
 
 		AARNarrowPath* AddPath(EARNarrowPathKind Kind, const TArray<FVector>& Points)

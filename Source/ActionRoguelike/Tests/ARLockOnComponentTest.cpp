@@ -9,7 +9,6 @@
 #include "Character/AREnemyCharacter.h"
 #include "Character/ARLockOnComponent.h"
 #include "Character/ARPlayerCharacter.h"
-#include "Components/BoxComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "AIController.h"
@@ -17,6 +16,7 @@
 #include "GAS/ARAbilitySystemComponent.h"
 #include "GAS/ARGameplayTags.h"
 #include "GAS/ARGE_Damage.h"
+#include "Tests/ARTestBox.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -36,13 +36,7 @@ namespace
 
 		void AddBox(const FVector& Center, const FVector& Extent)
 		{
-			AActor* Box = WorldWrapper.GetTestWorld()->SpawnActor<AActor>(Center, FRotator::ZeroRotator);
-			UBoxComponent* Component = NewObject<UBoxComponent>(Box);
-			Component->SetBoxExtent(Extent);
-			Component->SetCollisionProfileName(TEXT("BlockAll"));
-			Box->SetRootComponent(Component);
-			Component->RegisterComponent();
-			Box->SetActorLocation(Center);
+			ARTest::AddBox(WorldWrapper.GetTestWorld(), Center, Extent);
 		}
 
 		AAREnemyCharacter* AddEnemy(const FVector& Location)

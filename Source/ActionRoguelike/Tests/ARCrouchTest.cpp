@@ -7,12 +7,12 @@
 
 #include "AbilitySystemComponent.h"
 #include "Character/ARPlayerCharacter.h"
-#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/ARGameplayTags.h"
 #include "GAS/ARGA_Parkour.h"
+#include "Tests/ARTestBox.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -84,13 +84,7 @@ bool FARCrouchParkourTest::RunTest(const FString& Parameters)
 	UWorld* World = WorldWrapper.GetTestWorld();
 	auto AddBox = [World](const FVector& Center, const FVector& Extent)
 	{
-		AActor* Box = World->SpawnActor<AActor>(Center, FRotator::ZeroRotator);
-		UBoxComponent* Component = NewObject<UBoxComponent>(Box);
-		Component->SetBoxExtent(Extent);
-		Component->SetCollisionProfileName(TEXT("BlockAll"));
-		Box->SetRootComponent(Component);
-		Component->RegisterComponent();
-		Box->SetActorLocation(Center);
+		ARTest::AddBox(World, Center, Extent);
 	};
 	// Floor top at z 0, and a 90 cm wall 55 cm thick whose near face is 100 cm in front of the player.
 	AddBox(FVector(0.f, 0.f, -50.f), FVector(5000.f, 5000.f, 50.f));

@@ -20,9 +20,6 @@ class ACTIONROGUELIKE_API UARHealthBarWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** Fill of the bar, 0..1. A missing or zero MaxHealth reads as empty. */
-	static float ComputeHealthPercent(float Health, float MaxHealth);
-
 	/** Shows the character's current Health and follows its changes. Rebinding replaces the previous character. */
 	void BindToCharacter(AARCharacterBase* Character);
 

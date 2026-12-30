@@ -46,9 +46,6 @@ public:
 	/** Radius (cm) of the collision sphere the flight sweeps; the preview sweeps the same. */
 	float GetCollisionRadius() const;
 
-	/** Hearing radius (cm) of the break. */
-	float GetNoiseRadius() const { return NoiseRadius; }
-
 	/**
 	 * Makes this the prop NewProp describes: its mesh unscaled and centred on the root, a flight sphere about as big as the mesh, standing
 	 * on the floor under it, breaking into its pieces. Placed props get it through the Prop property.

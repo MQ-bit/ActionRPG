@@ -25,9 +25,7 @@ public:
 	/** The player reached the goal: shows the result, stops the player's input and reopens the level. Only the first call counts. */
 	void StageCleared(APawn* Player);
 
-	int32 GetSpottedCount() const { return SpottedCount; }
 	bool IsCleared() const { return bCleared; }
-	float GetClearSeconds() const { return ClearSeconds; }
 
 protected:
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;

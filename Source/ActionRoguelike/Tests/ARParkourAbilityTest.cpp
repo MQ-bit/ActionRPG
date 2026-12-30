@@ -7,7 +7,6 @@
 
 #include "AbilitySystemComponent.h"
 #include "Character/AREnemyCharacter.h"
-#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -16,6 +15,7 @@
 #include "GAS/ARGA_BasicAttack.h"
 #include "GAS/ARGA_Parkour.h"
 #include "GAS/ARGameplayTags.h"
+#include "Tests/ARTestBox.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 
@@ -33,13 +33,7 @@ namespace
 
 		void AddBox(const FVector& Center, const FVector& Extent)
 		{
-			AActor* Box = WorldWrapper.GetTestWorld()->SpawnActor<AActor>(Center, FRotator::ZeroRotator);
-			UBoxComponent* Component = NewObject<UBoxComponent>(Box);
-			Component->SetBoxExtent(Extent);
-			Component->SetCollisionProfileName(TEXT("BlockAll"));
-			Box->SetRootComponent(Component);
-			Component->RegisterComponent();
-			Box->SetActorLocation(Center);
+			ARTest::AddBox(WorldWrapper.GetTestWorld(), Center, Extent);
 		}
 
 		/** FloorEndX: the floor stops there (x, cm). LowCeilingZ: a slab above the obstacle whose top is at this height (0 = none). */
@@ -82,6 +76,13 @@ namespace
 			return ASC->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Parkour.GetTag()));
 		}
 
+		/** The granted instance. A clip table goes here: an instance of a native class does not copy one set on the class defaults. */
+		UARGA_Parkour* Ability() const
+		{
+			const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromClass(UARGA_Parkour::StaticClass());
+			return Spec ? Cast<UARGA_Parkour>(Spec->GetPrimaryInstance()) : nullptr;
+		}
+
 		bool Parkouring() const { return ASC->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()); }
 
 		/** True when the capsule overlaps something blocking (the obstacle or the floor). */
@@ -107,24 +108,6 @@ namespace
 	};
 }
 
-namespace
-{
-	/** Sets the ability's clip table for the duration of a test (the granted instance copies the class defaults). */
-	struct FARClipTableGuard
-	{
-		TArray<FARParkourClip> Saved;
-
-		explicit FARClipTableGuard(const TArray<FARParkourClip>& NewClips)
-		{
-			UARGA_Parkour* Defaults = GetMutableDefault<UARGA_Parkour>();
-			Saved = Defaults->Clips;
-			Defaults->Clips = NewClips;
-		}
-
-		~FARClipTableGuard() { GetMutableDefault<UARGA_Parkour>()->Clips = Saved; }
-	};
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourAbilityClipFallbackTest, "ActionRoguelike.Parkour.Ability.ClipsWithoutMontageSupportFallBack", AR_TEST_FLAGS)
 bool FARParkourAbilityClipFallbackTest::RunTest(const FString& Parameters)
 {
@@ -135,10 +118,12 @@ bool FARParkourAbilityClipFallbackTest::RunTest(const FString& Parameters)
 	Clip.MinHeight = 50.f;
 	Clip.MaxHeight = 120.f;
 	Clip.Variant = EARParkourVariant::Stand;
-	const FARClipTableGuard Guard({Clip});
 
 	FARParkourFixture F;
 	if (!F.Init(*this, 90.f, 55.f)) { return false; }
+	UARGA_Parkour* Parkour = F.Ability();
+	if (!TestNotNull(TEXT("parkour ability instance"), Parkour)) { return false; }
+	Parkour->Clips = {Clip};
 	TestTrue(TEXT("vault starts with a clip table but no way to play it"), F.TryParkour());
 	const int32 Overlaps = F.TickUntilDone();
 	TestEqual(TEXT("the capsule never overlaps geometry on the way"), Overlaps, 0);
@@ -181,13 +166,8 @@ bool FARParkourAbilityBufferGapTest::RunTest(const FString& Parameters)
 		UCharacterMovementComponent* Movement = F.Actor->GetCharacterMovement();
 		Movement->Velocity = FVector(400.f, 0.f, 0.f);
 		Movement->UpdateComponentVelocity();
-		UARGA_Parkour* Parkour = nullptr;
-		for (const FGameplayAbilitySpec& Spec : F.ASC->GetActivatableAbilities())
-		{
-			Parkour = Parkour ? Parkour : Cast<UARGA_Parkour>(Spec.GetPrimaryInstance());
-		}
+		UARGA_Parkour* Parkour = F.Ability();
 		if (!TestNotNull(TEXT("parkour ability instance"), Parkour)) { return false; }
-		// Set on the instance: it does not pick up a clip table changed on the class defaults after it was created.
 		Parkour->Clips = {Clip};
 		TestEqual(Case.Name, Parkour->ShouldBufferJump(0.6f), Case.bWaits);
 	}

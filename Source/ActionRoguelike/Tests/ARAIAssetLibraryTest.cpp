@@ -20,6 +20,7 @@
 #include "BehaviorTree/Decorators/BTDecorator_Loop.h"
 #include "BehaviorTree/Tasks/BTTask_MoveTo.h"
 #include "GameFramework/Actor.h"
+#include "GAS/ARGameplayTags.h"
 #include "UObject/Package.h"
 
 #define AR_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
@@ -95,6 +96,12 @@ bool FARAITreeTest::RunTest(const FString& Parameters)
 		const TArray<FBTCompositeChild>& Steps = Attack.ChildComposite->Children;
 		TestEqual(TEXT("attack branch has face, ability, wait"), Steps.Num(), 3);
 		TestTrue(TEXT("second step activates the ability"), Steps.Num() > 1 && Steps[1].ChildTask && Steps[1].ChildTask->IsA<UBTTask_ARActivateAbilityByTag>());
+		const FStructProperty* TagProperty = FindFProperty<FStructProperty>(UBTTask_ARActivateAbilityByTag::StaticClass(), TEXT("AbilityTag"));
+		if (Steps.Num() > 1 && Steps[1].ChildTask && TestNotNull(TEXT("the task has an ability tag"), TagProperty))
+		{
+			const FGameplayTag* Tag = TagProperty->ContainerPtrToValuePtr<FGameplayTag>(Steps[1].ChildTask.Get());
+			TestTrue(TEXT("second step activates the attack"), *Tag == TAG_Ability_Attack.GetTag());
+		}
 	}
 
 	const FBTCompositeChild& Chase = Root->Children[1];
