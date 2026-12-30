@@ -52,7 +52,7 @@ float FARTraversalClip::GetReachTime() const
 			Earliest = Start;
 		}
 	}
-	return Earliest;
+	return Earliest > 0.f ? Earliest : HandOverEdge;
 }
 
 float FARTraversalClip::GetSettleTime(float LedgeHeight) const
@@ -246,7 +246,12 @@ FARTraversalClip ARTraversalClip::Read(const ACharacter& Character, const UAnimM
 		{
 			// The extracted root stays still, so the wrist needs the warp point from the same frame (ADR-22).
 			const FVector Offset = bInClip ? Now[Side].GetTranslation() - Now[WarpPoint].GetTranslation() : FVector(BIG_NUMBER);
-			const bool bOnLedge = FMath::Abs(Offset.Z) <= HandContactHeightCm && FMath::Abs(FVector::DotProduct(Offset, Forward)) <= HandContactDepthCm;
+			const double Past = FVector::DotProduct(Offset, Forward);
+			const bool bOnLedge = FMath::Abs(Offset.Z) <= HandContactHeightCm && FMath::Abs(Past) <= HandContactDepthCm;
+			if (bInClip && Clip.HandOverEdge <= 0.f && Past >= 0.0 && Frame * SampleSeconds < Clip.WarpEnd)
+			{
+				Clip.HandOverEdge = Frame * SampleSeconds;
+			}
 			if (bOnLedge)
 			{
 				++RunFrames[Side];
