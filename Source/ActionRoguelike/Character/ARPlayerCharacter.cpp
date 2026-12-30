@@ -203,6 +203,7 @@ void AARPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, u
 	if (GetCharacterMovement()->MovementMode == MOVE_Falling)
 	{
 		FallStartZ = GetActorLocation().Z;
+		LeftFloorTime = PrevMovementMode == MOVE_Walking ? GetWorld()->GetTimeSeconds() : TNumericLimits<double>::Lowest();
 		if (!bEndedSlide && IsSliding())
 		{
 			GetMesh()->GetAnimInstance()->Montage_Stop(CrouchAnimCutBlendSeconds, SlideMontage);
@@ -1428,7 +1429,14 @@ void AARPlayerCharacter::OnJumped_Implementation()
 {
 	Super::OnJumped_Implementation();
 	bInJump = true;
-	JumpFloorZ = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	// Off an edge the body has already dropped a little.
+	JumpFloorZ = FallStartZ - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+}
+
+bool AARPlayerCharacter::CanJumpWhileFalling() const
+{
+	// A launch leaves the floor too, but upwards.
+	return GetVelocity().Z <= 0.0 && GetWorld()->TimeSince(LeftFloorTime) <= ARMovement::JumpPastEdgeSeconds;
 }
 
 void AARPlayerCharacter::CatchInJump()
@@ -1536,8 +1544,8 @@ void AARPlayerCharacter::ParkourBufferTick()
 		// Read before ClearParkourBuffer resets bJumpPressedDuringParkour.
 		// GASP's run-up is short, and what stands at its end may still turn out too narrow to climb: that press jumps however long it waited.
 		const double PressAge = UsesGaspLocomotion() ? 0.0 : Now - ParkourJumpPressTime;
-		const bool bLostPressJumps = ARParkour::JumpsAfterLostBuffer(bJumpPressedDuringParkour, PressAge,
-			GetCharacterMovement()->IsMovingOnGround() && !bIsCrouched && !IsSliding());
+		// The run-up may end just past an edge: that press still jumps there.
+		const bool bLostPressJumps = ARParkour::JumpsAfterLostBuffer(bJumpPressedDuringParkour, PressAge, CanJump() && !IsSliding());
 		ClearParkourBuffer();
 		if (bJumpWanted || bLostPressJumps)
 		{

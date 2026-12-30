@@ -146,6 +146,8 @@ protected:
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void OnJumped_Implementation() override;
+	/** For a moment after the body ran off an edge. */
+	virtual bool CanJumpWhileFalling() const override;
 	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 
@@ -226,6 +228,8 @@ protected:
 
 	/** Height where the current fall started (cm), for the landing noise. shortcut: a jump counts from take-off, not from its apex; track the highest point if jumps should be louder. */
 	float FallStartZ = 0.f;
+	/** When the body last left the floor from a walk or run (s). */
+	double LeftFloorTime = TNumericLimits<double>::Lowest();
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	void Move(const FInputActionValue& Value);

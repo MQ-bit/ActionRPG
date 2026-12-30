@@ -518,11 +518,11 @@ namespace ARParkour
 
 	/**
 	 * Whether a buffered press that stopped waiting (the floor, the wall or the clip changed) is still a plain jump. Not for a press made
-	 * during a move (ADR-14), nor off the ground, crouched or sliding.
+	 * during a move (ADR-14), nor for a body that cannot jump: off the ground, crouched or sliding.
 	 */
-	inline bool JumpsAfterLostBuffer(bool bPressedDuringParkour, double PressAgeSeconds, bool bStandingOnGround)
+	inline bool JumpsAfterLostBuffer(bool bPressedDuringParkour, double PressAgeSeconds, bool bCanJump)
 	{
-		return !bPressedDuringParkour && PressAgeSeconds <= LostPressJumpSeconds && bStandingOnGround;
+		return !bPressedDuringParkour && PressAgeSeconds <= LostPressJumpSeconds && bCanJump;
 	}
 
 	/**

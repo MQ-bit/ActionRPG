@@ -791,4 +791,70 @@ bool FARPlayerSprintTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARPlayerJumpOffEdgeTest, "ActionRoguelike.Player.JumpOffEdge", AR_TEST_FLAGS)
+bool FARPlayerJumpOffEdgeTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game) || !WorldWrapper.BeginPlayInTestWorld())
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	UWorld* World = WorldWrapper.GetTestWorld();
+	AStaticMeshActor* Roof = World->SpawnActor<AStaticMeshActor>(FVector(0.f, 0.f, -50.f), FRotator::ZeroRotator, Params);
+	AARPlayerCharacter* Player = World->SpawnActor<AARPlayerCharacter>(FVector(0.f, 0.f, 96.f), FRotator::ZeroRotator, Params);
+	if (!TestNotNull(TEXT("roof"), Roof) || !TestNotNull(TEXT("player"), Player))
+	{
+		return false;
+	}
+	Roof->SetMobility(EComponentMobility::Movable);
+	Roof->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	UCharacterMovementComponent* Movement = Player->GetCharacterMovement();
+	Movement->bRunPhysicsWithNoController = true;
+
+	constexpr float Dt = 1.f / 60.f;
+	const auto StandOnRoof = [&]
+	{
+		Player->SetActorLocation(FVector(0.0, 0.0, Player->GetSimpleCollisionHalfHeight() + 2.0));
+		Movement->StopMovementImmediately();
+		// Without a controller the body starts with no movement mode.
+		Movement->SetMovementMode(MOVE_Walking);
+		for (int32 Frame = 0; Frame < 30; ++Frame)
+		{
+			WorldWrapper.TickTestWorld(Dt);
+		}
+		return Movement->IsMovingOnGround();
+	};
+	const auto JumpRises = [&](float FallSeconds)
+	{
+		Player->SetActorLocation(FVector(300.0, 0.0, Player->GetActorLocation().Z));
+		for (int32 Frame = 0; Frame < 30 && !Movement->IsFalling(); ++Frame)
+		{
+			WorldWrapper.TickTestWorld(Dt);
+		}
+		for (float Fell = 0.f; Fell < FallSeconds; Fell += Dt)
+		{
+			WorldWrapper.TickTestWorld(Dt);
+		}
+		TestTrue(TEXT("falls beside the roof"), Movement->Velocity.Z < 0.0);
+		Player->ARJump();
+		WorldWrapper.TickTestWorld(Dt);
+		WorldWrapper.TickTestWorld(Dt);
+		return Movement->Velocity.Z > 0.0;
+	};
+
+	TestTrue(TEXT("stands on the roof"), StandOnRoof());
+	TestTrue(TEXT("a press just past the edge still jumps"), JumpRises(0.05f));
+	Player->ARJump();
+	const double Rising = Movement->Velocity.Z;
+	WorldWrapper.TickTestWorld(Dt);
+	TestTrue(TEXT("but only once"), Movement->Velocity.Z < Rising);
+	TestTrue(TEXT("stands on the roof again"), StandOnRoof());
+	TestFalse(TEXT("a press long past the edge does not"), JumpRises(0.2f));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

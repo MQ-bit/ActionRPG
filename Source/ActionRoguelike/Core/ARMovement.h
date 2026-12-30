@@ -34,6 +34,9 @@ namespace ARMovement
 	constexpr float WedgedMaxDropCm = 1.f;
 	constexpr float WedgedMinSeconds = 0.15f;
 
+	/** A press this soon after the body ran off an edge still jumps: it was meant for the edge. */
+	constexpr float JumpPastEdgeSeconds = 0.1f;
+
 	/** How far (cm) one foot leads the other at the widest of a jump: the clip off the right foot has the left one in front, and the other way round. */
 	struct FJumpLead
 	{
