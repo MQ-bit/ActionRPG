@@ -30,6 +30,7 @@ namespace
 	// Switches for comparing the extra IK against the plain animation (jitter and penetration checks).
 	// HandPush is off: it is judged from last frame's final pose, so an IK that misses its target feeds back into the push (jitter, ADR-24).
 	TAutoConsoleVariable<int32> CVarHandPush(TEXT("ar.Parkour.HandPush"), 0, TEXT("1 keeps the hands out of the parkour obstacle (jitters, see the source), 0 leaves them to the animation."));
+	TAutoConsoleVariable<int32> CVarHandReach(TEXT("ar.Parkour.HandReach"), 1, TEXT("1 lets go of a hand whose goal is out of the arm's reach, 0 pulls it all through its window."));
 	TAutoConsoleVariable<int32> CVarFootWall(TEXT("ar.Parkour.FootWall"), 1, TEXT("1 puts the feet against the wall face while the hands hold the ledge, 0 leaves them dangling."));
 	TAutoConsoleVariable<int32> CVarFootLift(TEXT("ar.Parkour.FootLift"), 1, TEXT("1 lifts the feet onto the ledge top of a parkour move, 0 leaves them to the animation."));
 	TAutoConsoleVariable<int32> CVarFootLookAhead(TEXT("ar.Parkour.FootLookAhead"), 0, TEXT("Off by default: the one-frame lift bends the ankle past its range (ADR-26). 1 also lifts a foot whose animated step carries it into the ledge this frame, 0 leaves that to the lift's reach (a fast foot gets in for a frame)."));
@@ -42,6 +43,9 @@ namespace
 	/** The hand is kept this far outside the obstacle: its thickness plus a margin, because the push shows one frame late. */
 	constexpr float HandClearanceCm = 10.f;
 	constexpr float HandPushSpeed = 80.f;
+	/** Fastest full grip and release by reach (s). Letting go is slower: an air catch swings the body out of reach for about 0.1 s before the hand settles. */
+	constexpr float HandGripSeconds = 0.1f;
+	constexpr float HandReleaseSeconds = 0.25f;
 	// Full weight from a tiny push on: a partial weight moves the hand less than the push, which skews the estimate of where the animation has it and feeds back (jitter).
 	constexpr float FullPushWeightCm = 0.25f;
 	// Fast: the lift has to keep up with a foot crossing the edge in a few frames at 60 fps (a slow interpolation shows as a penetration).
@@ -738,6 +742,8 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		HandTargetL = FTransform(Target);
 		IK->GetHand(1, Main, Target, WeightR);
 		HandTargetR = FTransform(Target);
+		LimitHandReach(0, DeltaSeconds);
+		LimitHandReach(1, DeltaSeconds);
 	}
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
@@ -948,6 +954,33 @@ void UARParkourIKAnimInstance::UpdateWallTouch(const ACharacter* Character, floa
 	}
 	const float Weight = FMath::SmoothStep(0.f, 1.f, 0.5f * (LeadAlpha + TrailAlpha));
 	Proxy.LeanAngle = FMath::DegreesToRadians(TouchLeanDegrees + ImpactLeanDegrees * Bump) * Weight;
+}
+
+void UARParkourIKAnimInstance::LimitHandReach(int32 Side, float DeltaSeconds)
+{
+	float& Weight = Side == 0 ? WeightL : WeightR;
+	const USkeletalMeshComponent* Mesh = GetOwningComponent();
+	const USkeletalMesh* Asset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr;
+	if (!Asset || Weight <= 0.f || CVarHandReach.GetValueOnGameThread() == 0)
+	{
+		HandReach[Side] = -1.f;
+		return;
+	}
+	// The rest pose, not the current one: the rig may have stretched the arm last frame.
+	const FReferenceSkeleton& Bones = Asset->GetRefSkeleton();
+	float ArmLength = 0.f;
+	for (const FName Bone : {LowerArmBone[Side], HandBone[Side]})
+	{
+		const int32 Index = Bones.FindBoneIndex(Bone);
+		ArmLength += Index != INDEX_NONE ? static_cast<float>(Bones.GetRefBonePose()[Index].GetTranslation().Size()) : 0.f;
+	}
+	// Component space, so the mesh's scale drops out. The IK turns the upper arm but does not move the shoulder: last frame's place does not feed back.
+	const FVector Goal = Mesh->GetComponentTransform().InverseTransformPosition((Side == 0 ? HandTargetL : HandTargetR).GetLocation());
+	const FVector Shoulder = Mesh->GetSocketTransform(UpperArmBone[Side], RTS_Component).GetLocation();
+	const float Wanted = ARParkour::HandReachWeight(static_cast<float>(FVector::Dist(Shoulder, Goal)), ArmLength);
+	const float BlendSeconds = Wanted > HandReach[Side] ? HandGripSeconds : HandReleaseSeconds;
+	HandReach[Side] = HandReach[Side] < 0.f ? Wanted : FMath::FInterpConstantTo(HandReach[Side], Wanted, DeltaSeconds, 1.f / BlendSeconds);
+	Weight *= HandReach[Side];
 }
 
 void UARParkourIKAnimInstance::UpdateHandPush(int32 Side, const UARParkourIKComponent* IK, float DeltaSeconds)

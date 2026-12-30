@@ -204,6 +204,16 @@ namespace ARParkour
 		return FMath::Clamp(1.f - (Time - End) / Ramp, 0.f, 1.f);
 	}
 
+	/** Goal distances in arm lengths between which the hand IK lets go: a hand that keeps its ledge through a climb is up to 1.24 away, one that never gets there 1.3 and more (ADR-63). */
+	constexpr float HandReachFull = 1.2f;
+	constexpr float HandReachNone = 1.35f;
+
+	/** Share of the hand IK weight left for a goal this far from the shoulder: 1 up to HandReachFull arm lengths, 0 from HandReachNone on. */
+	inline float HandReachWeight(float ShoulderToGoal, float ArmLength)
+	{
+		return ArmLength > KINDA_SMALL_NUMBER ? 1.f - FMath::SmoothStep(HandReachFull, HandReachNone, ShoulderToGoal / ArmLength) : 1.f;
+	}
+
 	/** Where a hand goes on the ledge: on the front top edge, InwardCm onto the top, LateralCm to the side (Side -1 left, +1 right of the move direction). */
 	inline FVector HandCandidate(const FVector& FrontEdgePoint, const FVector& Inward, int32 Side, float LateralCm, float InwardCm)
 	{
