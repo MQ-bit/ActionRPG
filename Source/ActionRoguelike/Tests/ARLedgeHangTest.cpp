@@ -7,6 +7,7 @@
 
 #include "Character/AREnemyCharacter.h"
 #include "Character/ARCharacterMovementComponent.h"
+#include "Character/ARParkourIKComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -270,6 +271,47 @@ bool FARLedgeHangPiecesTest::RunTest(const FString& Parameters)
 			CastChecked<UPrimitiveComponent>(Box->GetRootComponent())->SetSimulatePhysics(true);
 		}
 		TestEqual(Case.Name, F.Finds(), Case.bFound);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourLedgeBoxTest, "ActionRoguelike.Parkour.LedgeBoxAcrossSeams", AR_TEST_FLAGS)
+bool FARParkourLedgeBoxTest::RunTest(const FString& Parameters)
+{
+	// The ledge spans y -100 to 0 with its top at 300; the piece beside it starts at y 0.
+	struct FCase { const TCHAR* Name; float TopZ; float StepBack; float Gap; double MaxY; };
+	const FCase Cases[] = {
+		{TEXT("the same wall goes on"), 300.f, 0.f, 0.f, 100.0},
+		{TEXT("a hair higher is still the same wall"), 301.f, 0.f, 0.f, 100.0},
+		{TEXT("a higher piece"), 340.f, 0.f, 0.f, 0.0},
+		{TEXT("a lower piece"), 280.f, 0.f, 0.f, 0.0},
+		{TEXT("a piece set back"), 300.f, 15.f, 0.f, 0.0},
+		{TEXT("a piece standing out"), 300.f, -15.f, 0.f, 0.0},
+		{TEXT("out of reach"), 300.f, 0.f, 400.f, 0.0},
+	};
+	for (const bool bTurned : {false, true})
+	{
+		for (const FCase& Case : Cases)
+		{
+			FARLedgeHangFixture F;
+			if (!F.Init(*this)) { return false; }
+			// Turned: the same scene mirrored about x = y, so the wall is ahead along +Y.
+			auto Place = [bTurned](const FVector& V) { return bTurned ? FVector(V.Y, V.X, V.Z) : V; };
+			AActor* Ledge = F.AddBox(Place(FVector(F.WallX + 150.f, -50.f, 150.f)), Place(FVector(150.f, 50.f, 150.f)));
+			F.AddBox(Place(FVector(F.WallX + 150.f + Case.StepBack, 50.f + Case.Gap, Case.TopZ * 0.5f)), Place(FVector(150.f, 50.f, Case.TopZ * 0.5f)));
+			UARParkourIKComponent* IK = NewObject<UARParkourIKComponent>(F.Actor);
+			IK->RegisterComponent();
+			TestFalse(TEXT("no ledge, no box"), IK->GetLedgeBox().IsValid != 0);
+			IK->SetLedge(CastChecked<UPrimitiveComponent>(Ledge->GetRootComponent()), Place(FVector::ForwardVector));
+			const FVector Min = Place(IK->GetLedgeBox().Min);
+			const FVector Max = Place(IK->GetLedgeBox().Max);
+			TestTrue(FString::Printf(TEXT("%s: y %.0f to %.0f"), Case.Name, Min.Y, Max.Y), FMath::IsNearlyEqual(Max.Y, Case.MaxY, 0.5) && FMath::IsNearlyEqual(Min.Y, -100.0, 0.5));
+			TestTrue(TEXT("top and front stay the ledge's own"), FMath::IsNearlyEqual(Max.Z, 300.0, 0.5) && FMath::IsNearlyEqual(Min.X, F.WallX, 0.5));
+			Ledge->SetActorLocation(Ledge->GetActorLocation() + FVector(0.f, 0.f, 30.f));
+			TestTrue(TEXT("the box moves with the ledge"), FMath::IsNearlyEqual(IK->GetLedgeBox().Max.Z, 330.0, 0.5));
+			IK->End();
+			TestFalse(TEXT("gone after the move"), IK->GetLedgeBox().IsValid != 0);
+		}
 	}
 	return true;
 }

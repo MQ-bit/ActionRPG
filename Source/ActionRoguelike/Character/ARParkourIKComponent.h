@@ -33,8 +33,11 @@ public:
 	void End();
 
 	/** The top the mantle ends on: the feet are kept above its surface (see UARParkourIKAnimInstance). */
-	void SetLedge(const UPrimitiveComponent* Top, const FVector& InInward = FVector::ZeroVector) { Ledge = Top; Inward = InInward.GetSafeNormal2D(); }
+	void SetLedge(const UPrimitiveComponent* Top, const FVector& InInward = FVector::ZeroVector);
 	const UPrimitiveComponent* GetLedge() const { return Ledge.Get(); }
+
+	/** World bounds of the ledge, widened along the wall by the pieces beside it that carry on its top and front face; invalid without a ledge. */
+	FBox GetLedgeBox() const;
 
 	/** The horizontal direction into the obstacle (its front face looks the other way); zero when unknown. */
 	const FVector& GetInward() const { return Inward; }
@@ -61,6 +64,9 @@ private:
 	bool bPullFeetToWall = true;
 	float MaxPushSpeed = 0.f;
 	TWeakObjectPtr<const UPrimitiveComponent> Ledge;
+	/** What GetLedgeBox adds to the ledge's own bounds (cm). */
+	FVector WidenMin = FVector::ZeroVector;
+	FVector WidenMax = FVector::ZeroVector;
 	FVector Inward = FVector::ZeroVector;
 	TWeakObjectPtr<UAnimMontage> Montage;
 	float Ramp = 0.15f;
