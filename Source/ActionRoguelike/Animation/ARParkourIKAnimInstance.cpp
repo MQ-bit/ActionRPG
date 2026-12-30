@@ -381,6 +381,7 @@ namespace
 			{
 				return;
 			}
+			TRACE_CPUPROFILER_EVENT_SCOPE(ARPose_CrouchedFeet);
 			FCSPose<FCompactPose> Pose;
 			Pose.InitPose(Local);
 			for (int32 Side = 0; Side < 2; ++Side)
@@ -512,6 +513,7 @@ namespace
 		/** The fingers reach past a wrist that is clear: turns each hand about its wrist until the fingertips are out of the ledge too. */
 		void ClearFingers(FCompactPose& Local)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ARPose_ClearFingers);
 			const FTransform& Component = GetComponentTransform();
 			FCSPose<FCompactPose> Pose;
 			Pose.InitPose(Local);
@@ -966,6 +968,7 @@ void UARParkourIKAnimInstance::UpdateCrouchedFeet(bool bParkourActive, float Del
 	const UARCharacterMovementComponent* Movement = Character ? Cast<UARCharacterMovementComponent>(Character->GetCharacterMovement()) : nullptr;
 	const bool bCrouched = CVarCrouchedFeet.GetValueOnGameThread() && !bParkourActive && Movement && Movement->UsesGaspLocomotion() && Movement->IsMovingOnGround()
 		&& Character->bIsCrouched && Movement->GetSlidePhase() == EARSlidePhase::None && GetWorld();
+	TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(ARPose_CrouchedFeetFloor, bCrouched);
 	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
 	for (int32 Side = 0; Side < 2; ++Side)
 	{

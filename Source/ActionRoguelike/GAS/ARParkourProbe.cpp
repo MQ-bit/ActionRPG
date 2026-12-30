@@ -784,6 +784,7 @@ bool ARParkourProbe::TraversalEndFits(const ACharacter& Character, const FVector
 
 UPrimitiveComponent* ARParkourProbe::FindWindowLintel(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ARParkourProbe_FindWindowLintel);
 	const float Radius = Character.GetCapsuleComponent()->GetScaledCapsuleRadius();
 	const float HalfHeight = Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	FTraversalTop Sill;
