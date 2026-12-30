@@ -363,6 +363,18 @@ bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("the key points away from it"), Catches(250.0, Up + Inward * 500.0, Inward * -1000.0));
 	TestFalse(TEXT("a high ledge: not while the jump still rises"), Catches(310.0, Up, Inward));
 	TestTrue(TEXT("but at its top"), Catches(310.0, FVector::ZeroVector, Inward));
+
+	const auto Runs = [&Inward](double LedgeHeight, double Distance, double Speed, double Degrees = 0.0)
+	{
+		return ARLedgeHang::CanWallRun(LedgeHeight, Distance, Inward.RotateAngleAxis(Degrees, FVector::UpVector) * Speed, Inward);
+	};
+	TestTrue(TEXT("jogs and sprints at a high wall"), Runs(335.0, 256.0, 450.0) && Runs(335.0, 256.0, 650.0) && Runs(335.0, 256.0, 450.0, 20.0));
+	TestFalse(TEXT("walks, or runs past the wall"), Runs(335.0, 256.0, 300.0) || Runs(335.0, 256.0, 450.0, 40.0));
+	TestFalse(TEXT("too near or too far to run up"), Runs(335.0, ARLedgeHang::MinWallRunDistance - 1.0, 450.0) || Runs(335.0, ARLedgeHang::MaxWallRunDistance + 1.0, 450.0));
+	TestFalse(TEXT("too low or too high"), Runs(ARLedgeHang::MinWallRunHeight - 1.0, 256.0, 450.0) || Runs(ARLedgeHang::MaxWallRunHeight + 1.0, 256.0, 450.0));
+	TestEqual(TEXT("the whole run-up, also from farther away"), ARLedgeHang::WallRunStartTime(ARLedgeHang::MaxWallRunDistance), 0.0);
+	TestEqual(TEXT("nearer: starts later"), ARLedgeHang::WallRunStartTime(170.8), 0.2, 0.005);
+	TestTrue(TEXT("never after the take-off"), ARLedgeHang::WallRunStartTime(ARLedgeHang::MinWallRunDistance) < 0.4);
 	return true;
 }
 
@@ -403,6 +415,49 @@ bool FARLedgeHangProbeTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%.0f cm wall"), Height), F.Finds(), Height == 240.f);
 		Other->Destroy();
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangWallRunTest, "ActionRoguelike.LedgeHang.WallRun", AR_TEST_FLAGS)
+bool FARLedgeHangWallRunTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this)) { return false; }
+	const auto RunAt = [&F](double Distance, double Speed)
+	{
+		F.Actor->SetActorLocationAndRotation(FVector(FARLedgeHangFixture::WallX - Distance, 0.0, 98.0), FRotator::ZeroRotator, false, nullptr, ETeleportType::ResetPhysics);
+		F.Actor->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		F.Actor->GetCharacterMovement()->Velocity = FVector(Speed, 0.0, 0.0);
+	};
+	const auto Finds = [&F, &RunAt](double Distance, double Speed)
+	{
+		RunAt(Distance, Speed);
+		FARHangLedge Ledge;
+		return ARParkourProbe::FindWallRunLedge(*F.Actor, Ledge);
+	};
+
+	for (const float Height : {290.f, 300.f, 335.f, 365.f, 380.f})
+	{
+		AActor* Other = F.AddWall(Height);
+		TestEqual(FString::Printf(TEXT("%.0f cm wall"), Height), Finds(250.0, 500.0), Height >= 300.f && Height <= 365.f);
+		Other->Destroy();
+	}
+	AActor* Raised = F.AddWall(335.f, 100.f);
+	TestFalse(TEXT("no wall under the first step"), Finds(250.0, 500.0));
+	Raised->Destroy();
+
+	F.AddWall(335.f);
+	TestFalse(TEXT("stands"), Finds(250.0, 0.0));
+	TestFalse(TEXT("too far away"), Finds(320.0, 500.0));
+	AActor* Crate = F.AddBox(FVector(FARLedgeHangFixture::WallX - 130.f, 0.f, 30.f), FVector(20.f, 20.f, 30.f));
+	TestFalse(TEXT("something in the way"), Finds(250.0, 500.0));
+	Crate->Destroy();
+	F.Actor->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	FARHangLedge Ledge;
+	TestFalse(TEXT("in the air"), ARParkourProbe::FindWallRunLedge(*F.Actor, Ledge));
+
+	RunAt(250.0, 500.0);
+	TestFalse(TEXT("an ability without clips for it does not run up: the press stays a jump"), F.TryHang());
 	return true;
 }
 

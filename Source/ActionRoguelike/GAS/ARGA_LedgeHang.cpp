@@ -16,6 +16,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/ARGameplayTags.h"
 #include "MotionWarpingComponent.h"
+#include "PoseSearch/PoseSearchDatabase.h"
+#include "PoseSearch/PoseSearchLibrary.h"
+#include "PoseSearch/PoseSearchResult.h"
 #include "TimerManager.h"
 
 namespace
@@ -26,6 +29,14 @@ namespace
 	constexpr float DropTurnTime = 0.267f;
 	/** The pack's clip is a sped-up one: its feet move 34 cm in a frame. */
 	constexpr float DropRate = 0.85f;
+	const FName WallRunTakeoffTargetName(TEXT("LedgeHangTakeoff"));
+	/** When the feet leave the floor in the wall run clip, and when the first hand has the edge (s): from then on the clip has to move as it is, or that hand slides. */
+	constexpr float WallRunTakeoffTime = 0.4f;
+	constexpr float WallRunTouchTime = 0.833f;
+	/** A faster run plays the clip faster, up to this: beyond it the steps on the wall look rushed. */
+	constexpr float WallRunMaxRate = 1.2f;
+	/** The pose history node of the GASP anim blueprint. */
+	const FName PoseHistoryName(TEXT("PoseHistory"));
 	/** Short: the clips start in the hang pose, and a hand that holds the edge slides along it while the pose blends. */
 	constexpr float ShimmyBlendSeconds = 0.05f;
 	constexpr float ShimmyBlendOutTrigger = 0.02f;
@@ -104,8 +115,20 @@ bool UARGA_LedgeHang::CanActivateAbility(const FGameplayAbilitySpecHandle Handle
 {
 	const ACharacter* Character = ActorInfo ? Cast<ACharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
 	FARHangLedge Found;
+	bool bRun;
 	return Character && Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags)
-		&& (bDroppingIn || ARParkourProbe::FindHangLedge(*Character, Reach, Found));
+		&& (bDroppingIn || FindLedge(*Character, Found, bRun));
+}
+
+bool UARGA_LedgeHang::FindLedge(const ACharacter& Character, FARHangLedge& Out, bool& bOutWallRun) const
+{
+	bOutWallRun = false;
+	if (ARParkourProbe::FindHangLedge(Character, Reach, Out))
+	{
+		return true;
+	}
+	bOutWallRun = GrabDatabases.FindRef(EARGrabFrom::WallRun) && ARParkourProbe::FindWallRunLedge(Character, Out);
+	return bOutWallRun;
 }
 
 bool UARGA_LedgeHang::DropIn(const FVector& Push)
@@ -139,12 +162,17 @@ void UARGA_LedgeHang::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* /*TriggerEventData*/)
 {
 	const ACharacter* Character = GetCharacter();
-	if (!Character || (!bDroppingIn && !ARParkourProbe::FindHangLedge(*Character, Reach, Ledge)) || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	if (!Character || (!bDroppingIn && !FindLedge(*Character, Ledge, bWallRunning)) || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
-	bDroppingIn ? Drop() : Grab();
+	if (bDroppingIn)
+	{
+		Drop();
+		return;
+	}
+	bWallRunning ? WallRun() : Grab();
 }
 
 void UARGA_LedgeHang::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -165,6 +193,7 @@ void UARGA_LedgeHang::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 		{
 			Warping->RemoveWarpTarget(WarpTargetName);
 			Warping->RemoveWarpTarget(DropTurnTargetName);
+			Warping->RemoveWarpTarget(WallRunTakeoffTargetName);
 		}
 		if (UARParkourIKComponent* IK = Character->FindComponentByClass<UARParkourIKComponent>())
 		{
@@ -183,25 +212,93 @@ void UARGA_LedgeHang::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 
 void UARGA_LedgeHang::Grab()
 {
-	ACharacter* Character = GetCharacter();
-	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	const ACharacter* Character = GetCharacter();
+	const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	const bool bInAir = Movement->IsFalling();
-	const float StartTime = bInAir ? GrabStartInAir : Movement->Velocity.Size2D() > MovingSpeed ? GrabTakeoffTime : 0.f;
+	const bool bMoves = Movement->Velocity.Size2D() > MovingSpeed;
+	const EARGrabFrom From = bInAir ? (Movement->Velocity.Z > 0.0 ? EARGrabFrom::Rise : EARGrabFrom::Fall) : bMoves ? EARGrabFrom::Move : EARGrabFrom::Stand;
+	const FGrabStart Fixed{GrabAnim, bInAir ? GrabStartInAir : bMoves ? GrabTakeoffTime : 0.f};
+	const FGrabStart Start = PickGrab(From, Fixed);
 
-	Phase = EPhase::Grabbing;
-	bJustGrabbed = true;
-	MoveOnTime = GrabContactTime;
-	IgnoreWalls();
-	Movement->SetMovementMode(MOVE_Flying);
-	Movement->StopMovementImmediately();
-
-	if (UAnimMontage* Montage = PlayClip(GrabAnim, StartTime, BlendSeconds, BlendSeconds, bInAir ? GrabRateInAir : 1.f))
+	const FVector HangFeet = ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward);
+	const float ContactTime = GetContactTime(Start.Clip);
+	// A picked clip may start late: its hands would shoot up to the edge if they had less time than those of GrabAnim.
+	const float Rate = bInAir ? GrabRateInAir * FMath::Min(1.f, (ContactTime - Start.Time) / (GrabContactTime - GrabStartInAir)) : 1.f;
+	if (UAnimMontage* Montage = PlayGrab(Start, Rate))
 	{
+		if (bInAir)
+		{
+			PlayOnAt(GrabRateInAir, (ContactTime - Start.Time) / Rate);
+		}
 		// Not before the feet leave the floor: they would slide.
-		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, FMath::Max(StartTime, GrabTakeoffTime), GrabContactTime);
+		WarpFeetTo(WarpTargetName, HangFeet, Ledge.Inward, Montage, bInAir ? Start.Time : FMath::Max(Start.Time, GrabTakeoffTime), ContactTime);
 		return;
 	}
 	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);
+}
+
+void UARGA_LedgeHang::WallRun()
+{
+	const ACharacter* Character = GetCharacter();
+	const float Time = ARLedgeHang::WallRunStartTime(FVector::DotProduct(Ledge.Edge - Character->GetActorLocation(), Ledge.Inward));
+	const float Rate = FMath::Clamp(Character->GetVelocity().Size2D() / ARLedgeHang::WallRunClipSpeed, 1.0, WallRunMaxRate);
+	FVector Takeoff = Ledge.Edge - Ledge.Inward * ARLedgeHang::WallRunTakeoffDistance;
+	Takeoff.Z = Character->GetActorLocation().Z - Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+
+	if (UAnimMontage* Montage = PlayGrab(PickGrab(EARGrabFrom::WallRun, {}, Time), Rate))
+	{
+		WarpFeetTo(WallRunTakeoffTargetName, Takeoff, Ledge.Inward, Montage, Time, WallRunTakeoffTime);
+		const FVector AtTouch = ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward) - Ledge.Inward * ARLedgeHang::WallRunInAfterTouch
+			- FVector::UpVector * ARLedgeHang::WallRunRiseAfterTouch;
+		WarpFeetTo(WarpTargetName, AtTouch, Ledge.Inward, Montage, WallRunTakeoffTime, WallRunTouchTime);
+		return;
+	}
+	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);
+}
+
+UARGA_LedgeHang::FGrabStart UARGA_LedgeHang::PickGrab(EARGrabFrom From, const FGrabStart& Fixed, TOptional<float> At) const
+{
+	UPoseSearchDatabase* Database = GrabDatabases.FindRef(From);
+	UAnimInstance* Anim = CurrentActorInfo->GetAnimInstance();
+	if (!Database || !Anim)
+	{
+		return Fixed;
+	}
+	FPoseSearchBlueprintResult Best;
+	if (!At)
+	{
+		UPoseSearchLibrary::MotionMatch(Anim, {Database}, PoseHistoryName, FPoseSearchContinuingProperties(), FPoseSearchFutureProperties(), Best);
+	}
+	for (int32 Index = 0; At && Index < Database->GetNumAnimationAssets(); ++Index)
+	{
+		// As if the clip were playing: that search looks at one moment only.
+		FPoseSearchContinuingProperties Moment;
+		Moment.PlayingAsset = Database->GetDatabaseAnimationAsset(Index)->GetAnimationAsset();
+		Moment.PlayingAssetAccumulatedTime = *At;
+		Moment.PlayingAssetDatabase = Database;
+		FPoseSearchBlueprintResult Result;
+		UPoseSearchLibrary::MotionMatch(Anim, {}, PoseHistoryName, Moment, FPoseSearchFutureProperties(), Result);
+		Best = Result.SearchCost < Best.SearchCost ? Result : Best;
+	}
+	UAnimSequenceBase* Clip = Cast<UAnimSequenceBase>(Best.SelectedAnim);
+	return Clip ? FGrabStart{Clip, At ? *At : Best.SelectedTime} : Fixed;
+}
+
+float UARGA_LedgeHang::GetContactTime(const UAnimSequenceBase* Clip) const
+{
+	return Clip && GrabAnim ? Clip->GetPlayLength() - GrabAnim->GetPlayLength() + GrabContactTime : GrabContactTime;
+}
+
+UAnimMontage* UARGA_LedgeHang::PlayGrab(const FGrabStart& Start, float Rate)
+{
+	UCharacterMovementComponent* Movement = GetCharacter()->GetCharacterMovement();
+	Phase = EPhase::Grabbing;
+	bJustGrabbed = true;
+	MoveOnTime = GetContactTime(Start.Clip);
+	IgnoreWalls();
+	Movement->SetMovementMode(MOVE_Flying);
+	Movement->StopMovementImmediately();
+	return PlayClip(Start.Clip, Start.Time, BlendSeconds, BlendSeconds, Rate);
 }
 
 void UARGA_LedgeHang::Drop()
@@ -524,8 +621,7 @@ bool UARGA_LedgeHang::Climb()
 	{
 		if (bFlowsOn)
 		{
-			FTimerHandle Pull;
-			GetWorld()->GetTimerManager().SetTimer(Pull, this, &UARGA_LedgeHang::PullUp, (ClimbPullTime - ClimbFlowStart) / ClimbFlowRate);
+			PlayOnAt(1.f, (ClimbPullTime - ClimbFlowStart) / ClimbFlowRate);
 		}
 		const FVector Feet = Ledge.StandCenter - FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 		WarpFeetTo(WarpTargetName, Feet, Ledge.Inward, Montage, StartTime, Montage->GetPlayLength() - BlendSeconds);
@@ -536,13 +632,18 @@ bool UARGA_LedgeHang::Climb()
 	return true;
 }
 
-void UARGA_LedgeHang::PullUp()
+void UARGA_LedgeHang::PlayOnAt(float Rate, float Seconds)
 {
-	UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
-	if (Anim && Phase == EPhase::Climbing)
+	const auto SetRate = [this, Rate, Clip = MakeWeakObjectPtr(GetCurrentMontage())]
 	{
-		Anim->Montage_SetPlayRate(GetCurrentMontage(), 1.f);
-	}
+		UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+		if (Anim && Clip.IsValid() && Clip == GetCurrentMontage())
+		{
+			Anim->Montage_SetPlayRate(Clip.Get(), Rate);
+		}
+	};
+	FTimerHandle Timer;
+	GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, SetRate), Seconds, false);
 }
 
 void UARGA_LedgeHang::BeginClimbIK(UAnimMontage* Montage)
