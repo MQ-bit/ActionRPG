@@ -38,7 +38,6 @@ struct FARComboState
 	EAction OnBlendingOut(int32 PlaybackId, bool bInterrupted);
 	EAction OnEnded(int32 PlaybackId, bool bInterrupted);
 
-	int32 GetStepIndex() const { return StepIndex; }
 	int32 GetNextStepIndex() const { return StepIndex + 1; }
 
 private:

@@ -20,7 +20,7 @@ class UStaticMesh;
 /**
  * Pulls a nearby AARThrowable to the owner's hand, aims it and launches it. While aiming it draws the arc to the point under the camera
  * as a row of small spheres. It ticks only while it holds a prop or aims. The launch uses ARThrow::LaunchToward from GetReleaseLocation,
- * so the preview and the launched prop share one path. The launch itself runs in UARGA_Throw, which reads the target from GetPendingTarget.
+ * so the preview and the launched prop share one path. The launch itself runs in UARGA_Throw, which reads the target from GetReleaseTarget.
  */
 UCLASS(ClassGroup = (AR), meta = (BlueprintSpawnableComponent))
 class ACTIONROGUELIKE_API UARThrowComponent : public UActorComponent
@@ -78,7 +78,6 @@ public:
 		PendingTarget = Target;
 		bPendingFollowsReticle = bFollowsReticle;
 	}
-	const FVector& GetPendingTarget() const { return PendingTarget; }
 	/** Where the throw goes as the prop leaves: the reticle's point now for an aimed throw (the view may turn during the windup), else the pending target. */
 	FVector GetReleaseTarget() const { return bPendingFollowsReticle ? GetAimTarget() : PendingTarget; }
 

@@ -36,9 +36,6 @@ public:
 	/** Picks the next patrol point (see ARPatrol::NextIndex) and where to face there. False without patrol points. */
 	bool AdvancePatrol(FVector& OutPoint, FVector& OutLookAt);
 
-	/** Patrol points in world space; empty for an enemy that stands still. */
-	const TArray<FVector>& GetPatrolWorldPoints() const { return PatrolWorldPoints; }
-
 	/** Sets the patrol in world space (tests and level scripts; the editor uses PatrolPoints). */
 	void SetPatrolWorldPoints(const TArray<FVector>& Points);
 
