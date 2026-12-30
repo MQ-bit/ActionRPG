@@ -16,8 +16,11 @@ namespace
 	constexpr float KneeHeight = 40.f;
 	/** The top surface is looked for from this height above the feet; taller things are not climbable anyway. */
 	constexpr float TopProbeHeight = ARParkour::MantleMaxHeight + 100.f;
-	/** The same for a ledge that a jump lifts the hands to. */
-	constexpr float JumpTopProbeHeight = ARLedgeHang::MaxLedgeHeight + 100.f;
+	/** A wall is followed up to here: as high as a jump lifts the hands. */
+	constexpr float TallestWall = ARLedgeHang::MaxLedgeHeight + 100.f;
+	/** How finely a wall is followed up before its edge is narrowed down, and how far back a wall may step and still go on (cm). */
+	constexpr float WallScanStepCm = 25.f;
+	constexpr float WallStepBackCm = 10.f;
 	constexpr float ClearanceProbeLength = 400.f;
 	/** The top depth is measured this far beyond what the capsule needs at the usual spot, so a clip can move its landing inward (cm). */
 	constexpr float MantleDepthScanExtraCm = 40.f;
@@ -56,9 +59,9 @@ namespace
 			return World.LineTraceSingleByChannel(Hit, From, To, ECC_Visibility, Params);
 		}
 
-		bool TraceDown(FHitResult& Hit, const FVector& At, float FromHeight = TopProbeHeight) const
+		bool TraceDown(FHitResult& Hit, const FVector& At) const
 		{
-			return Trace(Hit, FVector(At.X, At.Y, FeetZ + FromHeight), FVector(At.X, At.Y, FeetZ - 10.f));
+			return Trace(Hit, FVector(At.X, At.Y, FeetZ + TopProbeHeight), FVector(At.X, At.Y, FeetZ - 10.f));
 		}
 
 		bool Fits(const FVector& Center) const
@@ -79,17 +82,52 @@ namespace
 		}
 	};
 
-	/** A near-vertical surface in front (floors and ramps are not obstacles), and its top, found from above a little inside it. */
-	bool FindWallAndTop(const FProbeContext& Probe, float ReachCm, FHitResult& OutWall, FHitResult& OutTop, float FromHeight = TopProbeHeight)
+	/**
+	 * A near-vertical surface in front (floors and ramps are not obstacles), and its top. The wall is followed up from the knee to where it
+	 * ends or steps back, and the top is looked at from just above that edge. So it may be built from any pieces, lean a little, or have
+	 * something above it, but not be a loose physics prop. OutWall is the wall just under the edge.
+	 */
+	bool FindWallAndTop(const FProbeContext& Probe, float ReachCm, FHitResult& OutWall, FHitResult& OutTop)
 	{
-		const FVector WallStart(Probe.Origin.X, Probe.Origin.Y, Probe.FeetZ + KneeHeight);
-		if (!Probe.Trace(OutWall, WallStart, WallStart + Probe.Forward * ReachCm) || FMath::Abs(OutWall.ImpactNormal.Z) > 0.5f)
+		const auto TraceWall = [&Probe, ReachCm](FHitResult& Hit, float Height)
+		{
+			const FVector From(Probe.Origin.X, Probe.Origin.Y, Probe.FeetZ + Height);
+			return Probe.Trace(Hit, From, From + Probe.Forward * ReachCm) && FMath::Abs(Hit.ImpactNormal.Z) <= 0.5f;
+		};
+		if (!TraceWall(OutWall, KneeHeight))
 		{
 			return false;
 		}
-		// Starting inside geometry means it is far too tall; a slab or ceiling above can be hit first, so the top must belong to the wall.
+		const auto GoesOnAt = [&TraceWall, &OutWall](float Height)
+		{
+			FHitResult Hit;
+			if (!TraceWall(Hit, Height) || Hit.Distance > OutWall.Distance + WallStepBackCm)
+			{
+				return false;
+			}
+			OutWall = Hit;
+			return true;
+		};
+		float Low = KneeHeight;
+		float High = KneeHeight + WallScanStepCm;
+		// The second look is past a gap between two pieces.
+		while (GoesOnAt(High) || GoesOnAt(High + WallScanStepCm * 0.5f))
+		{
+			Low = High;
+			High += WallScanStepCm;
+			if (High > TallestWall)
+			{
+				return false;
+			}
+		}
+		while (High - Low > 1.f)
+		{
+			const float Middle = (Low + High) * 0.5f;
+			(GoesOnAt(Middle) ? Low : High) = Middle;
+		}
 		const FVector Inside = OutWall.ImpactPoint + Probe.Forward * 5.f;
-		return Probe.TraceDown(OutTop, Inside, FromHeight) && !OutTop.bStartPenetrating && OutTop.GetComponent() == OutWall.GetComponent();
+		return Probe.Trace(OutTop, FVector(Inside.X, Inside.Y, Probe.FeetZ + High + 10.f), FVector(Inside.X, Inside.Y, Probe.FeetZ + Low - 10.f))
+			&& !OutTop.bStartPenetrating && !OutTop.GetComponent()->IsSimulatingPhysics();
 	}
 
 	/**
@@ -165,11 +203,15 @@ namespace
 		}
 	}
 
-	/** Where a mantle puts the capsule on the top; false when the top is too shallow, too narrow or has no support there. */
-	bool FindMantleTarget(const FProbeContext& Probe, const FHitResult& Wall, float TopZ, FVector& OutTarget, float& OutTopDepth, bool bSidesMayBeOtherPieces = false)
+	/** Where a mantle puts the capsule on the top; false when the top is too shallow, too narrow or has no support there. The top may be Wall's own only, or any pieces that meet at one height. */
+	bool FindMantleTarget(const FProbeContext& Probe, const FHitResult& Wall, float TopZ, FVector& OutTarget, float& OutTopDepth, bool bAnyPieces = false)
 	{
 		const FVector& Forward = Probe.Forward;
 		const float Radius = Probe.Radius;
+		const auto IsTop = [&Wall, bAnyPieces](const FHitResult& Hit)
+		{
+			return (bAnyPieces || Hit.GetComponent() == Wall.GetComponent()) && Hit.ImpactNormal.Z >= 0.7f;
+		};
 		// How deep the top is, walked in 2.5 cm steps from the front edge until it ends (another component, a wall, or a step of more than 6 cm). Only as far
 		// as the capsule needs: the centre goes Radius + 10 cm in, and the far edge should still be a radius away from it.
 		const float FullInset = Radius + 10.f;
@@ -178,8 +220,7 @@ namespace
 		for (float Step = 2.5f; Step <= FullInset + Radius + MantleDepthScanExtraCm; Step += 2.5f)
 		{
 			FHitResult Sample;
-			if (!Probe.TraceDown(Sample, Wall.ImpactPoint + Forward * Step) || Sample.GetComponent() != Wall.GetComponent()
-				|| Sample.ImpactNormal.Z < 0.7f || FMath::Abs(Sample.ImpactPoint.Z - LastZ) > 6.f)
+			if (!Probe.TraceDown(Sample, Wall.ImpactPoint + Forward * Step) || !IsTop(Sample) || FMath::Abs(Sample.ImpactPoint.Z - LastZ) > 6.f)
 			{
 				break;
 			}
@@ -197,7 +238,7 @@ namespace
 		// The capsule centre must stand on this obstacle: a narrow pillar or the far side of a slope has no support here.
 		const FVector Spot = Wall.ImpactPoint + Forward * Inset;
 		FHitResult Support;
-		if (!Probe.TraceDown(Support, Spot) || Support.GetComponent() != Wall.GetComponent() || Support.ImpactNormal.Z < 0.7f
+		if (!Probe.TraceDown(Support, Spot) || !IsTop(Support)
 			|| Support.ImpactPoint.Z - Probe.FeetZ > ARParkour::MantleMaxHeight + 50.f)
 		{
 			return false;
@@ -207,9 +248,8 @@ namespace
 		for (const float Sign : {-1.f, 1.f})
 		{
 			FHitResult Beside;
-			if (!Probe.TraceDown(Beside, Spot + Side * (Sign * Radius * ARParkour::MantleSideSupportRadii))
-				|| (!bSidesMayBeOtherPieces && Beside.GetComponent() != Wall.GetComponent())
-				|| Beside.ImpactNormal.Z < 0.7f || FMath::Abs(Beside.ImpactPoint.Z - Support.ImpactPoint.Z) > 6.f)
+			if (!Probe.TraceDown(Beside, Spot + Side * (Sign * Radius * ARParkour::MantleSideSupportRadii)) || !IsTop(Beside)
+				|| FMath::Abs(Beside.ImpactPoint.Z - Support.ImpactPoint.Z) > 6.f)
 			{
 				return false;
 			}
@@ -265,7 +305,9 @@ namespace
 			return false;
 		}
 
-		FVector HangCenter = Edge - Inward * (Ctx.Radius + 2.f);
+		// A wall that leans away comes closer towards the feet.
+		const double Lean = FMath::Max(HandFace.Distance - ToeFace.Distance, 0.f) / (ARLedgeHang::BraceBelowLedge - 10.0);
+		FVector HangCenter = Edge - Inward * (Ctx.Radius + 2.0 + Lean * ARLedgeHang::ToesBelowLedge);
 		HangCenter.Z = ARLedgeHang::HangFeet(Edge, Inward).Z + Ctx.HalfHeight;
 		if (!Ctx.PathClear(HangCenter, HangCenter - FVector(0.0, 0.0, ARLedgeHang::LegRoom)))
 		{
@@ -597,8 +639,7 @@ bool ARParkourProbe::FindWallAhead(const ACharacter& Character, float ReachCm, f
 	const FProbeContext Context(Character, *Character.GetWorld());
 	FHitResult Wall;
 	FHitResult Top;
-	// The higher look is only for a wall that reaches above the first one: a ceiling there would hide the top of a lower wall.
-	if (!FindWallAndTop(Context, ReachCm, Wall, Top) && !(Top.bStartPenetrating && FindWallAndTop(Context, ReachCm, Wall, Top, JumpTopProbeHeight)))
+	if (!FindWallAndTop(Context, ReachCm, Wall, Top))
 	{
 		return false;
 	}

@@ -231,6 +231,49 @@ bool FARParkourWedgedJumpTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangPiecesTest, "ActionRoguelike.LedgeHang.Pieces", AR_TEST_FLAGS)
+bool FARLedgeHangPiecesTest::RunTest(const FString& Parameters)
+{
+	// Boxes by their front (from the wall), bottom, depth and height.
+	struct FPiece { float Front; float Bottom; float Depth; float Height; };
+	struct FCase { const TCHAR* Name; TArray<FPiece> Pieces; bool bFound; float LeanDegrees = 0.f; bool bLoose = false; };
+	const FCase Cases[] = {
+		{TEXT("one piece"), {{0.f, 0.f, 300.f, 300.f}}, true},
+		{TEXT("stacked in the middle"), {{0.f, 0.f, 300.f, 150.f}, {0.f, 150.f, 300.f, 150.f}}, true},
+		{TEXT("a thin course on top"), {{0.f, 0.f, 300.f, 270.f}, {0.f, 270.f, 300.f, 30.f}}, true},
+		{TEXT("a top of two pieces"), {{0.f, 0.f, 40.f, 300.f}, {40.f, 0.f, 260.f, 300.f}}, true},
+		{TEXT("a narrow gap between two courses"), {{0.f, 0.f, 300.f, 155.f}, {0.f, 165.f, 300.f, 135.f}}, true},
+		{TEXT("the upper piece steps back"), {{0.f, 0.f, 300.f, 150.f}, {15.f, 150.f, 300.f, 150.f}}, false},
+		{TEXT("a roof over a low box is not one wall"), {{0.f, 0.f, 300.f, 100.f}, {0.f, 190.f, 300.f, 50.f}}, false},
+		{TEXT("leans away a little"), {{0.f, 0.f, 300.f, 300.f}}, true, 3.f},
+		{TEXT("leans so far that the feet would be in it"), {{0.f, 0.f, 300.f, 300.f}}, false, 5.f},
+		{TEXT("a loose prop"), {{0.f, 0.f, 300.f, 300.f}}, false, 0.f, true},
+	};
+	for (const FCase& Case : Cases)
+	{
+		FARLedgeHangFixture F;
+		if (!F.Init(*this)) { return false; }
+		AActor* Box = nullptr;
+		for (const FPiece& Piece : Case.Pieces)
+		{
+			Box = F.AddBox(FVector(F.WallX + Piece.Front + Piece.Depth * 0.5f, 0.f, Piece.Bottom + Piece.Height * 0.5f), FVector(Piece.Depth, 600.f, Piece.Height) * 0.5f);
+		}
+		if (Case.LeanDegrees > 0.f)
+		{
+			// About the foot of the front face.
+			const FQuat Lean(FVector::RightVector, FMath::DegreesToRadians(Case.LeanDegrees));
+			const FVector Foot(F.WallX, 0.f, 0.f);
+			Box->SetActorLocationAndRotation(Foot + Lean.RotateVector(Box->GetActorLocation() - Foot), Lean);
+		}
+		if (Case.bLoose)
+		{
+			CastChecked<UPrimitiveComponent>(Box->GetRootComponent())->SetSimulatePhysics(true);
+		}
+		TestEqual(Case.Name, F.Finds(), Case.bFound);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangRuleTest, "ActionRoguelike.LedgeHang.Rules", AR_TEST_FLAGS)
 bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 {
