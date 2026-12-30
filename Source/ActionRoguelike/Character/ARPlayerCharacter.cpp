@@ -432,9 +432,10 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 	const bool bHanging = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag());
 	const UARGA_NarrowPath* NarrowPath = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()) ? FindAbility<UARGA_NarrowPath>() : nullptr;
 	const FVector Back = bHanging ? -GetActorForwardVector() : NarrowPath ? NarrowPath->GetAwayFromWall() : FVector::ZeroVector;
-	CameraBoom->TargetOffset = FMath::VInterpTo(CameraBoom->TargetOffset, FollowTargetOffset + Back * HangCameraBackCm, DeltaSeconds, AimCameraInterpSpeed);
-
 	const UARGA_LedgeHang* LedgeHang = bHanging ? FindAbility<UARGA_LedgeHang>() : nullptr;
+	const FVector Up = LedgeHang ? FVector::UpVector * LedgeHang->GetViewRise() : FVector::ZeroVector;
+	CameraBoom->TargetOffset = FMath::VInterpTo(CameraBoom->TargetOffset, FollowTargetOffset + Back * HangCameraBackCm + Up, DeltaSeconds, AimCameraInterpSpeed);
+
 	const float FollowedYaw = NarrowPath ? NarrowPath->GetViewYaw() : LedgeHang ? LedgeHang->GetViewYaw() : GetActorRotation().Yaw;
 	if ((!bHanging && !NarrowPath) || !Controller)
 	{

@@ -80,6 +80,8 @@ public:
 	bool TurnsView() const { return IsOnLedge() || Phase == EPhase::Leaping; }
 	/** Where the view should look. In a leap to the wall behind it starts to turn before the body does, or the body would jump past the camera. */
 	float GetViewYaw() const;
+	/** How far (cm) the view should rise: in a leap to the wall behind the head would leave the picture. */
+	float GetViewRise() const;
 
 	/** A leap would reach the wall behind. */
 	bool HasWallBehind() const;
@@ -199,6 +201,11 @@ private:
 	bool bLeapsBack = false;
 	float LeapViewFrom = 0.f;
 	float LeapViewTurn = 0.f;
+	/** The lower of the two edges (world Z) and the way between the walls (cm). */
+	double LeapViewTop = 0.0;
+	double LeapViewGap = 0.0;
+	/** How far (s) that leap is; at its end without a clip. */
+	float GetLeapTime() const;
 	/** From the body's yaw to the one the view follows: a view that already looks at the wall behind stays when the body turns. */
 	float ViewYawOffset = 0.f;
 	/** Steps to the end of the ledge when a leap goes on from there. */

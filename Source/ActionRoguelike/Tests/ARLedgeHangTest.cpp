@@ -1221,6 +1221,19 @@ bool FARLedgeHangLeapKeysTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangLeapBackViewTest, "ActionRoguelike.LedgeHang.LeapBackView", AR_TEST_FLAGS)
+bool FARLedgeHangLeapBackViewTest::RunTest(const FString& Parameters)
+{
+	using namespace ARLedgeHang;
+	TestEqual(TEXT("level view: rises all the way"), LeapBackViewRise(102.0, LeapBack.Clip, -10.0), LeapBackViewLift);
+	TestEqual(TEXT("from below: no more than that"), LeapBackViewRise(102.0, LeapBack.Clip, 60.0), LeapBackViewLift);
+	TestEqual(TEXT("from above: only up to the top of the wall"), LeapBackViewRise(102.0, LeapBack.Clip, -20.0), 32.1, 0.1);
+	TestTrue(TEXT("less in front of a lower wall"), LeapBackViewRise(102.0 - MaxLeapRise, LeapBack.Clip, -20.0) < 32.0);
+	TestEqual(TEXT("more where the walls are close"), LeapBackViewRise(102.0, LeapBack.Nearest, -20.0), LeapBackViewLift);
+	TestEqual(TEXT("steep: the camera is over the wall anyway"), LeapBackViewRise(102.0, LeapBack.Clip, -35.0), 0.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangCatchCarryTest, "ActionRoguelike.LedgeHang.CatchCarry", AR_TEST_FLAGS)
 bool FARLedgeHangCatchCarryTest::RunTest(const FString& Parameters)
 {
