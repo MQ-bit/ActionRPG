@@ -31,7 +31,10 @@ struct FARTraversalClip
 	/** The same height above the lowest of the root and the feet, which hang below the root while climbing. */
 	TArray<float> LedgeAboveLowest;
 
-	/** First sustained contact, or for body warping only a brief approach contact or a hand that passes over the edge to a hold further in. Zero disables the warp. */
+	/** First sustained contact, or for body warping only a brief approach contact. Zero: the hands never stop at the edge. */
+	float GetContactTime() const;
+
+	/** The same, or when a hand passes over the edge to a hold further in. Zero disables the warp. */
 	float GetReachTime() const;
 
 	/**

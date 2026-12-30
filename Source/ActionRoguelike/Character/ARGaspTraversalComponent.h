@@ -80,6 +80,7 @@ private:
 	TWeakObjectPtr<UAnimMontage> PendingReachMontage;
 	float PendingReachEnd = 0.f;
 	FName PendingReachBone;
+	bool bPendingReachRiseOnly = false;
 	TWeakObjectPtr<UAnimMontage> EaseMontage;
 	float EaseEntrySpeed = 0.f;
 	float EaseClipSpeed = 0.f;

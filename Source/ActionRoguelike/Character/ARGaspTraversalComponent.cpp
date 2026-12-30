@@ -5,6 +5,7 @@
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/ARRiseWarp.h"
 #include "Character/ARParkourIKComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
@@ -202,6 +203,8 @@ void UARGaspTraversalComponent::WarpReachOntoLedge(UAnimMontage* Montage, const 
 	PendingReachMontage = Montage;
 	PendingReachEnd = ReachTime;
 	PendingReachBone = Clip.WarpBone;
+	// A hand that only passes over the edge needs the height there, and pulling the body forward as well whips the trailing leg (ADR-75).
+	bPendingReachRiseOnly = Clip.GetContactTime() <= 0.f;
 }
 
 void UARGaspTraversalComponent::AddPendingReachWarp(UMotionWarpingComponent* WarpingComponent)
@@ -229,8 +232,16 @@ void UARGaspTraversalComponent::AddPendingReachWarp(UMotionWarpingComponent* War
 	}
 	PendingReachMontage = nullptr;
 	// The attach bone stays on the ledge point all through these clips, so reaching the target at the hand's contact puts the body where the clip has it then.
-	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(WarpingComponent, Montage, Now, PendingReachEnd, FrontLedgeName,
-		EWarpPointAnimProvider::Bone, FTransform::Identity, PendingReachBone, true, false, false);
+	URootMotionModifier_SkewWarp* Warp = bPendingReachRiseOnly ? NewObject<UARRiseWarp>(WarpingComponent) : NewObject<URootMotionModifier_SkewWarp>(WarpingComponent);
+	Warp->Animation = Montage;
+	Warp->StartTime = Now;
+	Warp->EndTime = PendingReachEnd;
+	Warp->WarpTargetName = FrontLedgeName;
+	Warp->WarpPointAnimProvider = EWarpPointAnimProvider::Bone;
+	Warp->WarpPointAnimBoneName = PendingReachBone;
+	Warp->bIgnoreZAxis = false;
+	Warp->bWarpRotation = false;
+	WarpingComponent->AddModifier(Warp);
 	UE_LOG(LogTraversalReach, Verbose, TEXT("%s reach warp %.3f..%.3f"), *Montage->GetName(), Now, PendingReachEnd);
 }
 

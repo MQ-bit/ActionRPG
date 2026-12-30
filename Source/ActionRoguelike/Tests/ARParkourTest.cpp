@@ -193,6 +193,7 @@ bool FARParkourReachTimeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no contact"), Clip.GetReachTime(), 0.f);
 	Clip.HandOverEdge = 8 * ARTraversalClip::SampleSeconds;
 	TestEqual(TEXT("no contact at the edge: when the hand passes over it"), Clip.GetReachTime(), Clip.HandOverEdge);
+	TestEqual(TEXT("which is no contact"), Clip.GetContactTime(), 0.f);
 	// Manny Rfoot: one left wrist sample, two consecutive right wrist samples.
 	Clip.HandStart[0] = Clip.HandEnd[0] = 16 * ARTraversalClip::SampleSeconds;
 	TestEqual(TEXT("one sample leaves it at that"), Clip.GetReachTime(), Clip.HandOverEdge);
@@ -201,6 +202,7 @@ bool FARParkourReachTimeTest::RunTest(const FString& Parameters)
 	Clip.HandStart[1] = 15 * ARTraversalClip::SampleSeconds;
 	Clip.HandEnd[1] = Clip.HandStart[0];
 	TestEqual(TEXT("body reaches the ledge on the first right sample"), Clip.GetReachTime(), Clip.HandStart[1]);
+	TestEqual(TEXT("which is a contact"), Clip.GetContactTime(), Clip.HandStart[1]);
 	TestFalse(TEXT("brief touch does not pin either wrist"), Clip.HasHandContact(0) || Clip.HasHandContact(1));
 	Clip.WarpEnd = Clip.HandStart[1];
 	TestEqual(TEXT("no brief fallback at or after the warp end"), Clip.GetReachTime(), 0.f);
