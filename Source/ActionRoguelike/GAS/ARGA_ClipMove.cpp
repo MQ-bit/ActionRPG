@@ -21,7 +21,7 @@ ACharacter* UARGA_ClipMove::GetCharacter() const
 	return Cast<ACharacter>(GetAvatarActorFromActorInfo());
 }
 
-UAnimMontage* UARGA_ClipMove::PlayClip(UAnimSequenceBase* Clip, float StartTime, float BlendIn, float BlendOutTrigger, float Rate)
+UAnimMontage* UARGA_ClipMove::PlayClip(UAnimSequenceBase* Clip, float StartTime, float BlendIn, float BlendOutTrigger, float Rate, EMontageBlendMode BlendInMode)
 {
 	UAnimInstance* Anim = CurrentActorInfo->GetAnimInstance();
 	UAnimMontage* Montage = Clip && Anim
@@ -30,6 +30,7 @@ UAnimMontage* UARGA_ClipMove::PlayClip(UAnimSequenceBase* Clip, float StartTime,
 	{
 		return nullptr;
 	}
+	Montage->BlendModeIn = BlendInMode;
 	if (ClipTask)
 	{
 		// Ended first: it would take the next clip for an interruption.

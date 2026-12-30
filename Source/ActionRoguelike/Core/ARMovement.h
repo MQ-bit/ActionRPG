@@ -92,6 +92,12 @@ namespace ARMovement
 		return FMath::Sqrt(2.f * FMath::Max(Deceleration, 0.f) * FMath::Max(GapCm - WallStopMarginCm, 0.f));
 	}
 
+	/** Distance (cm) a body at Speed needs to stop, braking at Deceleration. */
+	inline double BrakeDistance(double Speed, double Deceleration)
+	{
+		return Speed * Speed / (2.0 * Deceleration);
+	}
+
 	/** How far (cm) the slide's feet reach ahead of the capsule's front (measured on the GASP slide clips: about 47 at full stretch). */
 	constexpr float SlideFootReachCm = 45.f;
 

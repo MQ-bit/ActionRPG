@@ -268,8 +268,10 @@ protected:
 	ARLedgeHang::EWay GetHangWay(const UARGA_LedgeHang& LedgeHang) const;
 	/** Stands up at once, without the stand-up clip, so that a probe right after sees the standing capsule. False under a low ceiling: the body stands up once there is room. */
 	bool StandUpNow();
-	/** At the edge of a high wall with the move key over it: climbs down and hangs from it. */
+	/** At the edge of a high wall with the move key over it: climbs down and hangs from it, or first brakes for it. */
 	bool TryDropToHang();
+	/** Set while the body brakes to climb down (UARGA_LedgeHang::DropIn). */
+	TOptional<double> DropStop;
 	/** Walking or jogging into the end of a narrow path with Push (world) along it starts the way across. */
 	bool TryNarrowPath(const FVector& Push);
 	TArray<TWeakObjectPtr<AARNarrowPath>> NarrowPathsInReach;

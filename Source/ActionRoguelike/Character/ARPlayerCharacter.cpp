@@ -366,6 +366,10 @@ void AARPlayerCharacter::Tick(float DeltaSeconds)
 		// The camera hangs on the capsule, which the falling body has left.
 		SetActorLocation(GetMesh()->GetBoneLocation(TEXT("pelvis")));
 	}
+	if (DropStop)
+	{
+		TryDropToHang();
+	}
 	UpdateSlideStance();
 	UpdateFacing();
 	UpdatePistolStance();
@@ -1351,9 +1355,17 @@ bool AARPlayerCharacter::StandUpNow()
 bool AARPlayerCharacter::TryDropToHang()
 {
 	UARGA_LedgeHang* LedgeHang = UsesGaspLocomotion() && !UsesAimView() && !IsSprinting() ? FindAbility<UARGA_LedgeHang>() : nullptr;
-	if (!LedgeHang || !LedgeHang->DropIn(GetCharacterMovement()->GetCurrentAcceleration()))
+	// The press counts on when the key is let go while the body brakes.
+	const FVector Held = GetCharacterMovement()->GetCurrentAcceleration();
+	const FVector Push = DropStop && Held.IsNearlyZero() ? GetActorForwardVector() : Held;
+	if (!LedgeHang)
 	{
+		DropStop.Reset();
 		return false;
+	}
+	if (!LedgeHang->DropIn(Push, DropStop))
+	{
+		return DropStop.IsSet();
 	}
 	LockOn->Release();
 	ClearParkourBuffer();

@@ -6,10 +6,12 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/ARLedgeHang.h"
+#include "Core/ARMovement.h"
 #include "Core/ARParkour.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -135,13 +137,30 @@ bool UARGA_LedgeHang::FindLedge(const ACharacter& Character, FARHangLedge& Out, 
 	return bOutWallRun;
 }
 
-bool UARGA_LedgeHang::DropIn(const FVector& Push)
+bool UARGA_LedgeHang::DropIn(const FVector& Push, TOptional<double>& Stop)
 {
+	const TOptional<double> Braking = Stop;
+	Stop.Reset();
 	const ACharacter* Character = GetCharacter();
-	FARHangLedge Below;
-	if (IsActive() || !Character || !ARParkourProbe::FindHangLedgeBelow(*Character, ARLedgeHang::DropReach, Below)
-		|| !ARLedgeHang::DropsTowards(Push, Below.Inward))
+	if (IsActive() || !Character)
 	{
+		return false;
+	}
+	const double Speed = Character->GetVelocity().Size2D();
+	const double Brake = Speed > ARLedgeHang::DropMaxSpeed ? ARMovement::BrakeDistance(Speed, ARMovement::WallStopDeceleration) : 0.0;
+	const double DropReach = ARLedgeHang::DropReach + Brake + (Braking ? ARLedgeHang::DropBrakeSlack : 0.0);
+	FARHangLedge Below;
+	if (!ARParkourProbe::FindHangLedgeBelow(*Character, DropReach, Below) || !ARLedgeHang::DropsTowards(Push, Below.Inward))
+	{
+		return false;
+	}
+	const double ToEdge = FVector::DotProduct(Character->GetActorLocation() - Below.Edge, Below.Inward);
+	const double StopAt = Braking.Get(FMath::Max(ToEdge - Brake, -ARLedgeHang::DropOverhang));
+	// By the place, not the speed alone: a held key keeps the body a little faster than the brake asks for.
+	if (Brake > 0.0 && ToEdge - StopAt > ARMovement::WallStopMarginCm)
+	{
+		Stop = StopAt;
+		CastChecked<UARCharacterMovementComponent>(Character->GetCharacterMovement())->BrakeOver(ToEdge - StopAt, ARLedgeHang::DropMaxSpeed);
 		return false;
 	}
 	Ledge = Below;
@@ -314,7 +333,7 @@ void UARGA_LedgeHang::Drop()
 	Movement->SetMovementMode(MOVE_Flying);
 	Movement->StopMovementImmediately();
 
-	if (UAnimMontage* Montage = PlayClip(DropAnim, 0.f, BlendSeconds, ShimmyBlendOutTrigger, DropRate))
+	if (UAnimMontage* Montage = PlayClip(DropAnim, 0.f, BlendSeconds, ShimmyBlendOutTrigger, DropRate, EMontageBlendMode::Inertialization))
 	{
 		WarpFeetTo(DropTurnTargetName, ARLedgeHang::DropTurnFeet(Ledge.Edge, Ledge.Inward), -ARLedgeHang::Rightward(Ledge.Inward), Montage, 0.f, DropTurnTime);
 		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, DropTurnTime, Montage->GetPlayLength() - ShimmyBlendOutTrigger);

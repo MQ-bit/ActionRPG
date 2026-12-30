@@ -175,6 +175,13 @@ namespace ARLedgeHang
 	constexpr double DropReach = 80.0;
 	constexpr double DropFacing = 0.866;
 
+	/** The clip down starts from a stand: a faster body (cm/s) brakes first. */
+	constexpr double DropMaxSpeed = 100.0;
+	/** A braking body stops at most this far (cm) past the edge, where it still stands. */
+	constexpr double DropOverhang = 10.0;
+	/** How much farther (cm) than at the press the edge may be while braking, for what the brake falls short of its curve. */
+	constexpr double DropBrakeSlack = 10.0;
+
 	/** A push in Direction goes over the edge of a ledge whose wall faces Inward. */
 	inline bool DropsTowards(const FVector& Direction, const FVector& Inward)
 	{

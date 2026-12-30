@@ -47,8 +47,11 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
-	/** Turns around and climbs down to hang from the edge the character stands at, when Push (world) goes over it. False where it cannot hang there. */
-	bool DropIn(const FVector& Push);
+	/**
+	 * Turns around and climbs down to hang from the edge the character stands at, when Push (world) goes over it. False where it cannot hang there.
+	 * A moving character brakes instead, Stop is where (cm before the edge), and has to call again every frame until Stop is unset.
+	 */
+	bool DropIn(const FVector& Push, TOptional<double>& Stop);
 
 	/**
 	 * Up: climbs onto the ledge, or leaps to the hold above where there is no top to stand on. Down: drops to the hold below, or lets go. To a side: leaps across
