@@ -44,9 +44,12 @@ CASES = {
     "box 150 on 150": ([wall(150, 2400), wall(150, 2400, bottom=150)], "top", 300),
     "box 100 on 200": ([wall(200, 2400), wall(100, 2400, bottom=200)], "top", 300),
     "box 300 of two, 40 in": ([wall(300, 40), wall(300, 2400, x=40)], "top", 300),
+    "box 300 of 100 wide": ([(0, -350 + 100 * i, 0, 2400, 100, 300) for i in range(8)], "top", 300),
     "loose crate 100": ([(0, 0, 0, 100, 100, 100)], "calm", 0),
 }
 LOOSE = {"loose crate 100": 20.0}  # kg
+# Walls whose seam is right in front of the body: how deep these joints may go into the wall as a whole (cm). In one piece: under 3.
+SEAMS, SEAM_JOINTS, SEAM_LIMIT = ("box 300 of 100 wide",), ("calf_l", "calf_r", "hand_l", "hand_r"), 5.0
 RUNS = [(name, gait) for name in CASES for gait in GAITS]
 LANES = {name: LANE_Y + LANE_GAP * i for i, name in enumerate(CASES)}
 S = {"state": "load", "ticks": 0, "run": 0, "frame": 0, "fails": 0}
@@ -92,6 +95,12 @@ def is_there(name, x, feet, walking):
     return S["peak"] < 200
 
 
+def depth_of(pawn, name):
+    """The deepest of the joints: below the top and behind the front face of the case's first box."""
+    joints = [pawn.mesh.get_socket_location(joint) for joint in SEAM_JOINTS]
+    return max(min(at.x - FACE, CASES[name][0][0][5] - at.z) for at in joints)
+
+
 def step(world):
     pawn, now = u.GameplayStatics.get_player_pawn(world, 0), u.GameplayStatics.get_time_seconds(world)
     if not pawn or now == S.get("now"):
@@ -110,7 +119,7 @@ def step(world):
         return str(movement.get_editor_property("movement_mode")).upper()
 
     if frame == 0:
-        S.update(pressed=None, peak=0.0, there=None)
+        S.update(pressed=None, peak=0.0, there=None, deep=0.0)
         if "FLYING" in mode():
             key("ARCrouch")
     if frame in (0, 10):
@@ -132,6 +141,8 @@ def step(world):
         return
     since = frame - S["pressed"]
     S["peak"] = max(S["peak"], feet)
+    if name in SEAMS and since < HOLD_W:
+        S["deep"] = max(S["deep"], depth_of(pawn, name))
     if since < HOLD_W:
         key("ARMove 0 %.2f" % stick)
     elif since == HOLD_W:
@@ -144,10 +155,11 @@ def step(world):
     elif since == END:
         there, there_x, there_feet, there_mode = S["there"]
         left = abs(x - S["left_from"])
-        ok = there and left > LEAVES_CM
+        ok = there and left > LEAVES_CM and S["deep"] <= SEAM_LIMIT
         S["fails"] += not ok
-        log("CASE %s | %s %s | %s %d: x %+.0f feet %.0f %s, peak %.0f | then moved %.0f cm" % ("PASS" if ok else "FAIL", name, gait,
-            CASES[name][1], CASES[name][2], there_x, there_feet, there_mode.split(".")[-1].split(":")[0], S["peak"], left))
+        log("CASE %s | %s %s | %s %d: x %+.0f feet %.0f %s, peak %.0f | then moved %.0f cm%s" % ("PASS" if ok else "FAIL", name, gait,
+            CASES[name][1], CASES[name][2], there_x, there_feet, there_mode.split(".")[-1].split(":")[0], S["peak"], left,
+            " | joints %.1f cm in the wall" % S["deep"] if name in SEAMS else ""))
         S["run"], S["frame"] = S["run"] + 1, 0
         if S["run"] == len(RUNS):
             S["state"] = "stop"

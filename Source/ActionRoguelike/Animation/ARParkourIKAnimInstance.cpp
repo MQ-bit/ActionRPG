@@ -729,7 +729,7 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	{
 		const FVector Inward = IK->GetInward();
 		Proxy.Axis = FMath::Abs(Inward.X) >= FMath::Abs(Inward.Y) ? FVector::ForwardVector : FVector::RightVector;
-		Proxy.LedgeBox = IK->GetLedge()->Bounds.GetBox();
+		Proxy.LedgeBox = IK->GetLedgeBox();
 	}
 	if (bActive)
 	{
@@ -962,7 +962,7 @@ void UARParkourIKAnimInstance::UpdateHandPush(int32 Side, const UARParkourIKComp
 		// The pose read here is last frame's, with last frame's push in it: taking that off gives where the animation has the hand.
 		Animated = Mesh->GetSocketLocation(HandBone[Side]) - Applied;
 		// shortcut: the obstacle counts as its world-aligned bounding box, like the feet; a rotated or sloped obstacle needs the real surface.
-		const FBox Box = Ledge->Bounds.GetBox().ExpandBy(HandClearanceCm);
+		const FBox Box = IK->GetLedgeBox().ExpandBy(HandClearanceCm);
 		if (Box.IsInside(Animated))
 		{
 			const double Exit[5] = {Animated.X - Box.Min.X, Box.Max.X - Animated.X, Animated.Y - Box.Min.Y, Box.Max.Y - Animated.Y, Box.Max.Z - Animated.Z};
@@ -1015,7 +1015,7 @@ void UARParkourIKAnimInstance::UpdateFoot(int32 Side, const UARParkourIKComponen
 		LastBallPos[Side] = Ball - LastOffset;
 		bHasLastFoot[Side] = true;
 		// shortcut: the ledge counts as its world-aligned bounding box; a rotated or sloped top needs the real surface.
-		const FBox Box = Ledge->Bounds.GetBox();
+		const FBox Box = IK->GetLedgeBox();
 		// The box is widened so the lift starts before the foot crosses the edge, not on the frame it already is inside.
 		const FBox2D Over(FVector2D(Box.Min) - FVector2D(LedgeMarginCm), FVector2D(Box.Max) + FVector2D(LedgeMarginCm));
 		if (Over.IsInside(FVector2D(Ball)) || Over.IsInside(FVector2D(Foot)))

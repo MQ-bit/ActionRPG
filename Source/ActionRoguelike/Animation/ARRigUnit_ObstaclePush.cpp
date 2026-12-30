@@ -53,7 +53,7 @@ FRigUnit_ARObstaclePush_Execute()
 	const UARParkourIKComponent* IK = Owner ? Owner->FindComponentByClass<UARParkourIKComponent>() : nullptr;
 	const UPrimitiveComponent* Ledge = IK && IK->IsActive() ? IK->GetLedge() : nullptr;
 	const float Speed = IK && IK->GetMaxPushSpeed() > 0.f ? FMath::Min(PushSpeed, IK->GetMaxPushSpeed()) : PushSpeed;
-	FBox Box = Ledge ? Ledge->Bounds.GetBox() : FBox(ForceInit);
+	FBox Box = Ledge ? IK->GetLedgeBox() : FBox(ForceInit);
 	bool bBoxValid = Ledge && Box.IsValid && (Box.Max - Box.Min).GetMin() > 0.1 && CVarBodyPush.GetValueOnAnyThread() != 0;
 	if (bBoxValid)
 	{
