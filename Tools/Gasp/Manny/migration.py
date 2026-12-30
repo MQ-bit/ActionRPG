@@ -7,16 +7,16 @@ from pathlib import Path
 import unreal as u
 
 OUT = "/Game/GASP_Manny/"
-BASE = "/GASP/GASP/Characters/UEFN_Mannequin/"
+BASE = "/Game/GASP_Base/GASP/Characters/UEFN_Mannequin/"
 SRC = BASE + "Meshes/SKM_UEFN_Mannequin"
 OLD = BASE + "Meshes/SK_UEFN_Mannequin"
 DST = "/Game/Survival_Character/Meshes/SK_Survival_Character"
 SKEL = "/Game/Survival_Character/Meshes/SKEL_Survival_Character"
-RIG = "/GASP/GASPExtras/Characters/UE5_Mannequins/Rigs/RTG_UEFN_to_UE5_Mannequin"
+RIG = "/Game/GASP_Base/GASPExtras/Characters/UE5_Mannequins/Rigs/RTG_UEFN_to_UE5_Mannequin"
 OURS = "/Game/Blueprints/Character/"
 PAWN = OURS + "BP_PlayerCharacter_GASP"
 CHILD = OURS + "ABP_GASP_Player"
-PARENT = "/GASP/GASP/Blueprints/ABP_GASP_Character"
+PARENT = "/Game/GASP_Base/GASP/Blueprints/ABP_GASP_Character"
 TRAVERSAL = OURS + "CHT_Traversal_Player"
 LOCO = OURS + "CHT_PoseSearchDatabases_Player"
 SLIDES = {OURS + "PSD_Slide" + tail for tail in ("", "_ToCrouch", "_ToStand")}
@@ -98,8 +98,8 @@ def cdo(bp):
 
 
 def target(path):
-    if path.startswith("/GASP/"):
-        return OUT + path[len("/GASP/"):]
+    if path.startswith("/Game/GASP_Base/"):
+        return OUT + path[len("/Game/GASP_Base/"):]
     require(path in ROOTS - {PAWN} or path.startswith("/Game/Animations/Slide/UEFN/"), path)
     return OUT + "Player/" + path[len("/Game/"):]
 
@@ -127,7 +127,7 @@ def collect():
                 or kind == "AnimBlueprint" and not load(path).get_editor_property("target_skeleton")):
             boundary[path] = kind
             continue
-        links = sorted(p for p in deps(path) if p.startswith(("/GASP/", "/Game/Animations/Slide/UEFN/"))
+        links = sorted(p for p in deps(path) if p.startswith(("/Game/GASP_Base/", "/Game/Animations/Slide/UEFN/"))
                        or p in ROOTS)
         rows[path] = {"class": kind, "new": target(path) if path != PAWN else None, "refs": links}
         todo.extend(links)

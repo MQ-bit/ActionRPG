@@ -3,7 +3,7 @@ import unreal as u
 from migration import check, deps, load, log, require, save
 
 # Channel classes are bone-name logic, safe to share with the plugin; their instances keep the plugin class.
-SHARED = ("/GASP/GASP/Characters/UEFN_Mannequin/Animations/MotionMatchingData/Channels/",)
+SHARED = ("/Game/GASP_Base/GASP/Characters/UEFN_Mannequin/Animations/MotionMatchingData/Channels/",)
 
 
 def refs(plan):

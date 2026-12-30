@@ -4,7 +4,7 @@
 # Needs ARAnimAssetLibrary (build first); run headless with the editor closed.
 import unreal as u
 
-SOURCE = "/GASP/GASP/Characters/UEFN_Mannequin/Animations/Traversal/CHT_TraversalAnims"
+SOURCE = "/Game/GASP_Base/GASP/Characters/UEFN_Mannequin/Animations/Traversal/CHT_TraversalAnims"
 COPY = "/Game/Blueprints/Character/CHT_Traversal_Player"
 DEPTH_COLUMN = 0
 # Row of the "Hurdles" table -> obstacle depth range (cm). Rows 0-4: stand V2, walk L/R, run L/R. 5: stand V2. 6-10: walk and run V2.

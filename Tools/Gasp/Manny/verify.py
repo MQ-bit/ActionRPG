@@ -82,7 +82,7 @@ def verify(plan, index_status=None):
                 if p.startswith(SHARED):
                     continue
                 if (p in plan.refs or p.startswith(BASE) or
-                        p.startswith("/GASP/") and (OLD in deps(p) or SRC in deps(p) or "uefn" in p.lower())):
+                        p.startswith("/Game/GASP_Base/") and (OLD in deps(p) or SRC in deps(p) or "uefn" in p.lower())):
                     if p not in strong or p == OLD and old and plan.rows[old]["class"] in PROFILE_OWNERS:
                         known["soft" if p not in strong else "blend profile"] += 1
                         continue
