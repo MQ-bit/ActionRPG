@@ -24,6 +24,8 @@ START_UNTIL = 0.30
 WARP_WINDOWS = {"FrontLedge": (0.0, 0.50), "BackFloor": (0.70, 1.07)}
 LEAVE_FROM = 1.17
 HEIGHTS = (125.0, 145.0)
+# From here (cm) up to those heights anything slower than a run takes the standing hurdle: GASP's walking one drags its left leg 25 cm through a wall of 103 cm and up.
+SLOW_FROM = 100.0
 # The run clip starts at this speed (cm/s) like GASP's run hurdles; below it the standing hurdle plays.
 RUN_SPEED = 250.0
 # The wall's front top edge in the clip (cm): the left foot's ball stands on its face at y 115, the resting wrist is at z 131. estimate_attach
@@ -240,7 +242,7 @@ def build_database(montages):
 
 
 def add_chooser_rows(montages):
-    """Only adds rows: no wall between the heights had a hurdle before."""
+    """Adds rows for the walls that had no hurdle before, and gives the walking hurdle's higher walls to the standing one."""
     table = need(u.load_asset(CHOOSER), "load " + CHOOSER)
     api = u.ChooserTableEditorLibrary
     hurdles = next(t for t in api.get_nested_choosers(table) if t.get_name() == "Hurdles")
@@ -250,13 +252,16 @@ def add_chooser_rows(montages):
         row = rows[0] if rows else api.duplicate_rows(hurdles, rows_of("Hurdle_1_0_run_F_Lfoot")[:1])
         need(api.set_row_result_property(hurdles, row, "Asset", montage.get_path_name()), "row result")
         need(LIB.set_chooser_float_range(table, "Hurdles", 1, row, *HEIGHTS), "row height")
-    # Slower than a run: the standing hurdle, also for a walk. The walking one drags its left leg 25 cm through a wall of 120 cm and up.
-    cell = lambda c, r: api.get_cell_value(hurdles, c, r)
-    slow = rows_of("Hurdle_1_0_stand_F_V2_")
-    if not [r for r in slow if "Min=%f" % HEIGHTS[0] in cell(1, r)]:
-        for source in reversed(slow):
+    is_slow = lambda row: "Max=%f" % RUN_SPEED in api.get_cell_value(hurdles, 2, row)
+    standing = rows_of("Hurdle_1_0_stand_F_V2_")
+    if not any(is_slow(row) for row in standing):
+        for source in reversed(standing):
             row = api.duplicate_rows(hurdles, [source])
-            need(LIB.set_chooser_float_range(table, "Hurdles", 1, row, *HEIGHTS) and LIB.set_chooser_float_range(table, "Hurdles", 2, row, 0.0, RUN_SPEED), "slow rows")
+            need(LIB.set_chooser_float_range(table, "Hurdles", 2, row, 0.0, RUN_SPEED), "slow rows")
+    for row in rows_of("Hurdle_1_0_stand_F_V2_"):
+        need(LIB.set_chooser_float_range(table, "Hurdles", 1, row, *((SLOW_FROM, HEIGHTS[1]) if is_slow(row) else (0.0, SLOW_FROM))), "standing rows")
+    for row in rows_of("Hurdle_1_0_walk_F_Lfoot") + rows_of("Hurdle_1_0_walk_F_Rfoot"):
+        need(LIB.set_chooser_float_range(table, "Hurdles", 1, row, 0.0, SLOW_FROM), "walking rows")
     for row in range(api.get_num_rows(hurdles)):
         log("row %d: %s <- %s" % (row, api.get_row_result_property(hurdles, row, "Asset").split(".")[-1], " ; ".join(api.get_cell_value(hurdles, c, row) for c in range(3))))
     save(table)
