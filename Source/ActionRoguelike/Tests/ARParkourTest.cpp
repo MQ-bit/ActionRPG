@@ -194,6 +194,28 @@ bool FARParkourReachTimeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourSettleTimeTest, "ActionRoguelike.Parkour.Traversal.SettleTime", AR_TEST_FLAGS)
+bool FARParkourSettleTimeTest::RunTest(const FString& Parameters)
+{
+	using ARTraversalClip::SampleSeconds;
+	// A vault over a 100 cm wall: on the floor until frame 2, up to the top at frame 6, down again.
+	FARTraversalClip Vault;
+	Vault.WarpEnd = 1.5f * SampleSeconds;
+	Vault.LedgeAboveRoot = {100.f, 100.f, 100.f, 75.f, 50.f, 25.f, 0.f, 50.f, 100.f};
+	TestEqual(TEXT("60 cm wall: once the clip is 40 cm up"), Vault.GetSettleTime(60.f), 4 * SampleSeconds);
+	TestEqual(TEXT("90 cm wall: sooner"), Vault.GetSettleTime(90.f), 3 * SampleSeconds);
+	TestEqual(TEXT("the clip's own wall: first sample after the warp"), Vault.GetSettleTime(100.f), 2 * SampleSeconds);
+	TestEqual(TEXT("a ledge under the clip's lowest"), Vault.GetSettleTime(-10.f), 0.f);
+	TestEqual(TEXT("nothing sampled"), FARTraversalClip().GetSettleTime(60.f), 0.f);
+
+	FARTraversalClip Climb;
+	Climb.WarpEnd = Vault.WarpEnd;
+	Climb.RiseEnd = 6 * SampleSeconds;
+	Climb.LedgeAboveRoot = {100.f, 100.f, 100.f, 75.f, 50.f, 25.f, 0.f};
+	TestEqual(TEXT("a climb takes its whole rise"), Climb.GetSettleTime(60.f), Climb.RiseEnd);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourSprintEntryTest, "ActionRoguelike.Parkour.Traversal.SprintEntry", AR_TEST_FLAGS)
 bool FARParkourSprintEntryTest::RunTest(const FString& Parameters)
 {

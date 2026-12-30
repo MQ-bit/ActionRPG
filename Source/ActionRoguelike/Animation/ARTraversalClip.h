@@ -21,7 +21,7 @@ struct FARTraversalClip
 	FName WarpBone;
 	float LedgeAboveRootAtWarpEnd = 0.f;
 	float LedgeAheadAtWarpEnd = 0.f;
-	/** When the root has finished rising onto the ledge. */
+	/** When the root has finished rising onto the ledge; 0 for a clip that comes down again behind it. */
 	float RiseEnd = 0.f;
 	/** Ledge height above the root and distance ahead of it in cm, sampled every ARTraversalClip::SampleSeconds. */
 	TArray<float> LedgeAboveRoot;
@@ -29,6 +29,12 @@ struct FARTraversalClip
 
 	/** First sustained contact, or a brief approach contact for body warping only. Zero disables the warp. */
 	float GetReachTime() const;
+
+	/**
+	 * When the body can sit at the ledge as animated although the floor kept it too high at WarpEnd: a climb by the end of its rise, a vault
+	 * once the clip has lifted the root to the floor under a ledge LedgeHeight cm up. Zero: never.
+	 */
+	float GetSettleTime(float LedgeHeight) const;
 
 	/** Speed (cm/s) towards the ledge as animated. */
 	float GetApproachSpeed(float Time) const;
