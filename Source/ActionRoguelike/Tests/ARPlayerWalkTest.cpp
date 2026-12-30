@@ -225,6 +225,9 @@ bool FARMovementWallSwingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("nothing needed: no turn"), SwingOutOfWall(FVector(0.f, 0.f, -43.f), Ankle, Normal, 0.f, 0.f).Equals(FQuat::Identity));
 	const FQuat Swing = SwingOutOfWall(FVector(0.f, 0.f, -43.f), Ankle, Normal, 0.f, 6.f);
 	TestTrue(TEXT("a straight leg: the ankle moves 6 cm out"), FMath::IsNearlyEqual(-Swing.RotateVector(Ankle).X, 6.0, 0.01));
+	const FVector Spread(65.f, 0.f, -55.f);
+	const FVector Pulled = SwingOutOfWall(Spread * 0.5f, Spread, Normal, 0.f, 25.f).RotateVector(Spread);
+	TestTrue(TEXT("a leg spread far into the wall: the ankle still moves 25 cm out"), FMath::IsNearlyEqual(Pulled.X, 40.0, 0.01));
 	const FVector Knee(8.f, 0.f, -42.f);
 	const FQuat KneeFirst = SwingOutOfWall(Knee, FVector(2.f, 0.f, -85.f), Normal, 5.f, 1.f);
 	TestTrue(TEXT("a knee deeper in than the ankle: the knee sets the turn and comes out at least 5 cm"),

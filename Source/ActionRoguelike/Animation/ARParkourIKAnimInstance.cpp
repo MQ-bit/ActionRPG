@@ -816,8 +816,9 @@ void UARParkourIKAnimInstance::UpdateWallClearance(bool bParkourActive, float De
 	const UARCharacterMovementComponent* Movement = Character ? Cast<UARCharacterMovementComponent>(Character->GetCharacterMovement()) : nullptr;
 	const USkeletalMeshComponent* Mesh = GetOwningComponent();
 	const UAnimInstance* Main = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	const bool bInAir = Movement && Movement->IsFalling();
 	const bool bLocomotion = CVarWallClearance.GetValueOnGameThread() && !bParkourActive && Movement && Movement->UsesGaspLocomotion()
-		&& Movement->IsMovingOnGround() && Movement->GetSlidePhase() == EARSlidePhase::None && Main && !Main->IsAnyMontagePlaying();
+		&& (Movement->IsMovingOnGround() || bInAir) && Movement->GetSlidePhase() == EARSlidePhase::None && Main && !Main->IsAnyMontagePlaying();
 
 	bool bFound = false;
 	FHitResult Nearest;
@@ -825,7 +826,9 @@ void UARParkourIKAnimInstance::UpdateWallClearance(bool bParkourActive, float De
 	{
 		// shortcut: one wall, the nearest at head height; a corner keeps the head out of one face only.
 		const FVector Center = Character->GetActorLocation();
-		const float Reach = Character->GetCapsuleComponent()->GetScaledCapsuleRadius() + WallSearchCm;
+		// A running jump spreads the legs well ahead of the body: the weight has to be in by the time it reaches the wall.
+		const float Ahead = bInAir ? Character->GetVelocity().Size2D() * WallBlendSeconds : 0.f;
+		const float Reach = Character->GetCapsuleComponent()->GetScaledCapsuleRadius() + WallSearchCm + Ahead;
 		const FVector HeadAt = HeadCentre(Mesh->GetSocketTransform(HeadBone));
 		const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARWallClearance), false, Character);
 		for (const FName Bone : {HeadBone, HandBone[0], HandBone[1]})
@@ -852,7 +855,7 @@ void UARParkourIKAnimInstance::UpdateWallClearance(bool bParkourActive, float De
 	WallAlpha = FMath::FInterpConstantTo(WallAlpha, bFound ? 1.f : 0.f, DeltaSeconds, 1.f / WallBlendSeconds);
 	Proxy.WallAlpha = WallAlpha;
 
-	UpdateWallTouch(bLocomotion && CVarWallTouch.GetValueOnGameThread() ? Character : nullptr, DeltaSeconds);
+	UpdateWallTouch(bLocomotion && !bInAir && CVarWallTouch.GetValueOnGameThread() ? Character : nullptr, DeltaSeconds);
 }
 
 void UARParkourIKAnimInstance::UpdateWallTouch(const ACharacter* Character, float DeltaSeconds)

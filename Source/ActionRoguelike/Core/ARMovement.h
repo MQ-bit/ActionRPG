@@ -144,15 +144,21 @@ namespace ARMovement
 	 */
 	inline FQuat SwingOutOfWall(const FVector& RootToJoint, const FVector& RootToEnd, const FVector& WallNormal, float JointNeed, float EndNeed)
 	{
-		const FVector Axis = FVector::CrossProduct(RootToEnd, WallNormal.GetSafeNormal2D()).GetSafeNormal();
+		const FVector Normal = WallNormal.GetSafeNormal2D();
+		const FVector Axis = FVector::CrossProduct(RootToEnd, Normal).GetSafeNormal();
 		if (Axis.IsNearlyZero())
 		{
 			return FQuat::Identity;
 		}
-		auto Turn = [&Axis](const FVector& Arm, float Need)
+		auto Turn = [&Axis, &Normal](const FVector& Arm, float Need)
 		{
 			const double Radius = (Arm - Axis * FVector::DotProduct(Arm, Axis)).Size();
-			return Need > 0.f && Radius > 1.0 ? FMath::Asin(FMath::Clamp(Need / Radius, 0.0, 1.0)) : 0.0;
+			if (Need <= 0.f || Radius <= 1.0)
+			{
+				return 0.0;
+			}
+			const double Out = FVector::DotProduct(Arm, Normal);
+			return FMath::Asin(FMath::Clamp((Out + Need) / Radius, -1.0, 1.0)) - FMath::Asin(FMath::Clamp(Out / Radius, -1.0, 1.0));
 		};
 		return FQuat(Axis, FMath::Max(Turn(RootToJoint, JointNeed), Turn(RootToEnd, EndNeed)));
 	}
