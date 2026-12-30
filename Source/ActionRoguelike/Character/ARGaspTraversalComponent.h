@@ -33,6 +33,10 @@ public:
 	/** Height of the front ledge of the running (or last) move, read at its start before any warp target is moved. */
 	double GetLedgeZ() const { return LedgeZ; }
 
+	/** The wall over a window the body goes through lower than its capsule: neither the traversal's checks nor the capsule see it until the move ends. */
+	void SetLintel(UPrimitiveComponent* NewLintel);
+	const UPrimitiveComponent* GetLintel() const { return Lintel.Get(); }
+
 	/** Stops the traversal only inside a MontageBlendOut notify window (ADR-21). */
 	bool LeaveEarly();
 
@@ -72,6 +76,7 @@ private:
 	TObjectPtr<UARParkourIKComponent> ParkourIK;
 
 	TMap<TObjectKey<UAnimMontage>, FARTraversalClip> Clips;
+	TWeakObjectPtr<UPrimitiveComponent> Lintel;
 	TWeakObjectPtr<UAnimMontage> PendingReachMontage;
 	float PendingReachEnd = 0.f;
 	FName PendingReachBone;

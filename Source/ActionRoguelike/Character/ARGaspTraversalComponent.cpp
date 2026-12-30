@@ -132,9 +132,24 @@ void UARGaspTraversalComponent::SyncState(bool bFromGround)
 		}
 		return;
 	}
+	SetLintel(nullptr);
 	ParkourIK->End();
 	ASC->RemoveLooseGameplayTag(TAG_State_Parkouring.GetTag());
 	Player->ReportParkourNoise(Player->GetActorLocation().Z > StartZ + MantleMinRiseCm);
+}
+
+void UARGaspTraversalComponent::SetLintel(UPrimitiveComponent* NewLintel)
+{
+	UCapsuleComponent* Capsule = GetPlayer()->GetCapsuleComponent();
+	if (Lintel.IsValid())
+	{
+		Capsule->IgnoreComponentWhenMoving(Lintel.Get(), false);
+	}
+	Lintel = NewLintel;
+	if (NewLintel)
+	{
+		Capsule->IgnoreComponentWhenMoving(NewLintel, true);
+	}
 }
 
 const FARTraversalClip& UARGaspTraversalComponent::GetClip(UAnimMontage* Montage)

@@ -96,6 +96,18 @@ namespace ARParkour
 	constexpr float VaultMaxHeight = 95.f;
 	/** The vault clip (Hurdle_1_0) crosses about this much; a thicker obstacle is climbed onto instead. */
 	constexpr float VaultMaxThickness = 59.f;
+	/** GASP's table vaults walls up to this high (ADR-46). */
+	constexpr float WindowMaxSill = 145.f;
+	/** Open height a vault through a window needs (ADR-74): the clips up to 125 cm carry the head 122 cm over the wall, the one above it a raised hand 135 cm. */
+	inline float WindowMinOpening(double SillHeight)
+	{
+		return SillHeight <= 125.0 ? 128.f : 140.f;
+	}
+	/** A sill that is vaulted. Any other is climbed onto, which would end with the body standing in the wall above. */
+	inline bool IsWindowSill(double Height, double Depth)
+	{
+		return Height >= VaultMinHeight && Height <= WindowMaxSill && Depth <= VaultMaxThickness;
+	}
 	/**
 	 * The tallest mantle; a taller wall is a plain jump. The clips' height ranges are set per clip (FARParkourClip::MinHeight/MaxHeight).
 	 */

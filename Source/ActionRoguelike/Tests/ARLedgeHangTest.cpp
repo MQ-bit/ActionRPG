@@ -191,6 +191,39 @@ bool FARParkourTraversalEndTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourWindowTest, "ActionRoguelike.Parkour.Window", AR_TEST_FLAGS)
+bool FARParkourWindowTest::RunTest(const FString& Parameters)
+{
+	struct FCase { const TCHAR* Name; float Sill; float Depth; float Opening; float RoofBehind; bool bPasses; };
+	const FCase Cases[] = {
+		{TEXT("only a lower body fits"), 100.f, 20.f, 130.f, 0.f, true},
+		{TEXT("a standing body fits: nothing to ignore"), 100.f, 20.f, 220.f, 0.f, false},
+		{TEXT("too low for any body"), 100.f, 20.f, 60.f, 0.f, false},
+		{TEXT("deep enough to be climbed onto"), 100.f, 80.f, 130.f, 0.f, false},
+		{TEXT("no room to stand behind"), 100.f, 20.f, 130.f, 150.f, false},
+		{TEXT("a high sill: the clip raises a hand"), 140.f, 20.f, 130.f, 0.f, false},
+		{TEXT("a high sill with room for it"), 140.f, 20.f, 145.f, 0.f, true},
+	};
+	for (const FCase& Case : Cases)
+	{
+		FARLedgeHangFixture F;
+		if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
+		F.AddBox(FVector(F.WallX + Case.Depth * 0.5f, 0.f, Case.Sill * 0.5f), FVector(Case.Depth * 0.5f, 300.f, Case.Sill * 0.5f));
+		const AActor* Above = F.AddBox(FVector(F.WallX + Case.Depth * 0.5f, 0.f, Case.Sill + Case.Opening + 100.f), FVector(Case.Depth * 0.5f, 300.f, 100.f));
+		if (Case.RoofBehind > 0.f)
+		{
+			F.AddBox(FVector(F.WallX + Case.Depth + 155.f, 0.f, Case.RoofBehind + 25.f), FVector(150.f, 300.f, 25.f));
+		}
+		const FVector From = F.Actor->GetActorLocation();
+		const UPrimitiveComponent* Lintel = ARParkourProbe::FindWindowLintel(*F.Actor, From, From + FVector(200.0, 0.0, 0.0), 30.f, 60.f);
+		TestTrue(Case.Name, Lintel == (Case.bPasses ? Above->GetRootComponent() : nullptr));
+		// The native player has no clips: the move never starts.
+		CastChecked<AARPlayerCharacter>(F.Actor)->ARJump();
+		TestFalse(FString::Printf(TEXT("%s: the wall above is solid again after a move that did not start"), Case.Name), F.IgnoresAnything());
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourWedgedJumpTest, "ActionRoguelike.Parkour.WedgedJump", AR_TEST_FLAGS)
 bool FARParkourWedgedJumpTest::RunTest(const FString& Parameters)
 {

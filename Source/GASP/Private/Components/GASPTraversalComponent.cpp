@@ -658,6 +658,11 @@ FCollisionQueryParams UGASPTraversalComponent::GetQueryParams() const
 	FCollisionQueryParams QueryParams;
 	QueryParams.AddIgnoredActor(CharacterOwner.Get());
 	QueryParams.AddIgnoredActors(IgnoredActors);
+	// What the capsule passes through is not in the way.
+	for (UPrimitiveComponent* Ignored : CapsuleComponent->GetMoveIgnoreComponents())
+	{
+		QueryParams.AddIgnoredComponent(Ignored);
+	}
 	QueryParams.bTraceComplex = true;
 
 	return QueryParams;
