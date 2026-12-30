@@ -6,6 +6,7 @@
 #include "Tests/AutomationCommon.h"
 
 #include "Character/AREnemyCharacter.h"
+#include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -158,6 +159,76 @@ namespace
 			}
 		}
 	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourTraversalEndTest, "ActionRoguelike.Parkour.TraversalEndFits", AR_TEST_FLAGS)
+bool FARParkourTraversalEndTest::RunTest(const FString& Parameters)
+{
+	struct FCase { const TCHAR* Name; float Depth; float Gap; bool bFits; float Height = 100.f; bool bLoose = false; };
+	const FCase Cases[] = {
+		{TEXT("nothing behind"), 20.f, 0.f, true},
+		{TEXT("thin, a wall close behind: stands on the top"), 20.f, 40.f, true},
+		{TEXT("thin, a little further: still held by the top"), 20.f, 60.f, true},
+		{TEXT("thin, slips off the top but too narrow to land"), 20.f, 70.f, false},
+		{TEXT("thin, 80 cm for an 84 cm body"), 20.f, 80.f, false},
+		{TEXT("thin, just as wide as the body"), 20.f, 84.f, false},
+		{TEXT("thin, room to land behind"), 20.f, 90.f, true},
+		{TEXT("deep enough to stand on, whatever is behind"), 300.f, 80.f, true},
+		{TEXT("low enough to jump over, so refusing would not keep the body out"), 20.f, 80.f, true, 80.f},
+		{TEXT("a loose prop"), 100.f, 0.f, false, 100.f, true},
+	};
+	for (const FCase& Case : Cases)
+	{
+		FARLedgeHangFixture F;
+		if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
+		AActor* Obstacle = F.AddBox(FVector(F.WallX + Case.Depth * 0.5f, 0.f, Case.Height * 0.5f), FVector(Case.Depth * 0.5f, 300.f, Case.Height * 0.5f));
+		if (Case.bLoose)
+		{
+			CastChecked<UPrimitiveComponent>(Obstacle->GetRootComponent())->SetSimulatePhysics(true);
+		}
+		if (Case.Gap > 0.f)
+		{
+			F.AddBox(FVector(F.WallX + Case.Depth + Case.Gap + 10.f, 0.f, 150.f), FVector(10.f, 300.f, 150.f));
+		}
+		const FVector From = F.Actor->GetActorLocation();
+		TestEqual(Case.Name, ARParkourProbe::TraversalEndFits(*F.Actor, From, From + FVector(200.0, 0.0, 0.0), 30.f, 60.f), Case.bFits);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourWedgedJumpTest, "ActionRoguelike.Parkour.WedgedJump", AR_TEST_FLAGS)
+bool FARParkourWedgedJumpTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
+	AARPlayerCharacter* Player = CastChecked<AARPlayerCharacter>(F.Actor);
+	const UARCharacterMovementComponent* Movement = CastChecked<UARCharacterMovementComponent>(Player->GetCharacterMovement());
+
+	F.Tick(0.2f);
+	Player->ARJump();
+	bool bWedgedInJump = false;
+	for (int32 Step = 0; Step < 50; ++Step)
+	{
+		F.Tick(0.02f);
+		bWedgedInJump |= Movement->IsWedged();
+	}
+	TestFalse(TEXT("a jump in the open is never stuck"), bWedgedInJump);
+
+	// A 100 cm wall and a high one behind it, as far apart as the body is wide. Pressed against the high one, it finds no floor on the edge.
+	constexpr float Gap = 84.f;
+	F.AddBox(FVector(190.f, 0.f, 50.f), FVector(10.f, 300.f, 50.f));
+	F.AddBox(FVector(210.f + Gap, 0.f, 150.f), FVector(10.f, 300.f, 150.f));
+	Player->SetActorLocation(FVector(158.f + Gap, 0.f, 230.f), false, nullptr, ETeleportType::ResetPhysics);
+	Player->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	F.HoldKeys(0.f, 1.f, 1.f);
+	const double StuckZ = F.FeetZ();
+	TestTrue(TEXT("stuck between the walls, above the floor"), Movement->IsWedged() && StuckZ > 30.0 && StuckZ < 100.0);
+	Player->ARJump();
+	F.Tick(0.2f);
+	TestTrue(TEXT("a jump lifts it"), F.FeetZ() > StuckZ + 40.0);
+	F.HoldKeys(0.f, -1.f, 1.5f);
+	TestTrue(TEXT("and it gets back over the low wall"), Movement->IsMovingOnGround() && Player->GetActorLocation().X < 180.0 && F.FeetZ() < 10.0);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangRuleTest, "ActionRoguelike.LedgeHang.Rules", AR_TEST_FLAGS)

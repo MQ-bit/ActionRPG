@@ -158,6 +158,26 @@ void UARCharacterMovementComponent::SetSlidePhase(EARSlidePhase Phase, float Dec
 	BrakingFriction = bUseSlideBraking ? 0.f : BrakingFrictionBeforeSlide;
 }
 
+bool UARCharacterMovementComponent::IsWedged() const
+{
+	return IsFalling() && WedgedSeconds >= ARMovement::WedgedMinSeconds;
+}
+
+void UARCharacterMovementComponent::LeaveWedge()
+{
+	if (IsWedged())
+	{
+		// The engine lets no falling body jump.
+		SetMovementMode(MOVE_Walking);
+		bLeavesWedge = true;
+	}
+}
+
+FVector UARCharacterMovementComponent::GetAirControl(float DeltaTime, float TickAirControl, const FVector& FallAcceleration)
+{
+	return Super::GetAirControl(DeltaTime, bLeavesWedge ? 1.f : TickAirControl, FallAcceleration);
+}
+
 void UARCharacterMovementComponent::CopyMovementSettings(const FGameplayTag& FromStance, const FGameplayTag& ToStance)
 {
 	if (const FGaitSettings* Settings = MovementSettings.Find(FromStance))
@@ -210,6 +230,7 @@ FVector UARCharacterMovementComponent::ConstrainInputAcceleration(const FVector&
 
 void UARCharacterMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
 {
+	bLeavesWedge &= IsFalling();
 	if (bGaspLocomotion)
 	{
 		Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
@@ -240,6 +261,16 @@ void UARCharacterMovementComponent::PhysNavWalking(float DeltaTime, int32 Iterat
 		return;
 	}
 	UCharacterMovementComponent::PhysNavWalking(DeltaTime, Iterations);
+}
+
+void UARCharacterMovementComponent::PhysFalling(float DeltaTime, int32 Iterations)
+{
+	Super::PhysFalling(DeltaTime, Iterations);
+	// By the height alone: the engine pushes a stuck body along the gap.
+	const double Height = UpdatedComponent->GetComponentLocation().Z;
+	const bool bHeld = FMath::Abs(Height - WedgedHeight) <= ARMovement::WedgedMaxDropCm;
+	WedgedSeconds = bHeld ? WedgedSeconds + DeltaTime : 0.f;
+	WedgedHeight = bHeld ? WedgedHeight : Height;
 }
 
 void UARCharacterMovementComponent::UpdateRotationMode()

@@ -80,6 +80,12 @@ namespace ARParkourProbe
 	/** Floor all the way for DistanceCm ahead; a gap the capsule rests across still counts as floor. */
 	bool FloorAhead(const ACharacter& Character, float DistanceCm);
 
+	/**
+	 * False when GASP's traversal, which looks for an obstacle with this sweep, would climb something the body cannot end on: a loose
+	 * physics prop, or a top too narrow to stand on and too high to jump over, with a wall so close behind that the body gets stuck.
+	 */
+	bool TraversalEndFits(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight);
+
 	/** Walkable floor about a capsule's half height under Center (not the edge of a platform or a gap). */
 	bool FloorUnder(const ACharacter& Character, float HalfHeight, const FVector& Center, FHitResult& OutSupport);
 }

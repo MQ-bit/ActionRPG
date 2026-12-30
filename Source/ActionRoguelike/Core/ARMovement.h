@@ -30,6 +30,10 @@ namespace ARMovement
 		return FMath::Max(StartSpeed, 1.f) + FMath::Max(ElapsedSeconds - HoldSeconds, 0.f) * Acceleration;
 	}
 
+	/** A falling body that stays within WedgedMaxDropCm of a height for WedgedMinSeconds is stuck: the top of a jump passes that in 0.11 s. */
+	constexpr float WedgedMaxDropCm = 1.f;
+	constexpr float WedgedMinSeconds = 0.15f;
+
 	/** Below this ground speed (cm/s) the character counts as standing still for the crouch animations. */
 	constexpr float CrouchStillMaxSpeed = 10.f;
 
