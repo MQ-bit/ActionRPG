@@ -80,7 +80,8 @@ CASES = [
     ("mantle h100 walk150 mid top", 100.0, 140.0, 150.0, 120.0),
     # Room for the run clip's stop (188 cm) but not for the GASP pawn's sprint coast (219): off the far side for that pawn, a coast for the original one.
     ("mantle h115 sprint650 mid top", 115.0, 200.0, 650.0, 120.0),
-    # The 125-145 cm hurdles (ADR-46): the pack's fence vault at a run, GASP's standing hurdle below it.
+    # The higher hurdles (ADR-46): the pack's fence vault at a run from 125 cm, GASP's standing hurdle at a walk from 100 cm.
+    ("vault h110 walk150", 110.0, 40.0, 150.0, 120.0),
     ("vault h130 stand", 130.0, 40.0, 0.0, 90.0),
     ("vault h130 walk150", 130.0, 40.0, 150.0, 120.0),
     ("vault h130 run400", 130.0, 40.0, 400.0, 120.0),
