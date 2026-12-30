@@ -34,7 +34,7 @@ protected:
 	virtual void OnMoveBroken();
 
 	/** Plays Clip from StartTime; returns null when it cannot play. OnMoveDone comes BlendOutTrigger (s) before its end. Needed when a clip follows: by default this one is gone up to a frame too soon, and the pose behind both shows. */
-	UAnimMontage* PlayClip(UAnimSequenceBase* Clip, float StartTime = 0.f, float BlendIn = 0.2f, float BlendOutTrigger = -1.f, float Rate = 1.f);
+	UAnimMontage* PlayClip(UAnimSequenceBase* Clip, float StartTime = 0.f, float BlendIn = 0.2f, float BlendOutTrigger = -1.f, float Rate = 1.f, EMontageBlendMode BlendInMode = EMontageBlendMode::Standard);
 
 	/** Bends the root motion of Montage so that the feet are at Feet, facing Facing, at EndTime. Windows that follow each other need their own TargetName. */
 	void WarpFeetTo(FName TargetName, const FVector& Feet, const FVector& Facing, UAnimMontage* Montage, float StartTime, float EndTime);

@@ -818,7 +818,8 @@ bool FARLedgeHangDropInTest::RunTest(const FString& Parameters)
 		F.Actor->SetActorLocationAndRotation(FVector(EdgeX - ToEdge, 0.0, TopZ + 98.0), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::ResetPhysics);
 		F.Actor->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 		F.Tick(0.2f);
-		return F.Ability()->DropIn(Push);
+		TOptional<double> Stop;
+		return F.Ability()->DropIn(Push, Stop);
 	};
 	const FVector Over = FVector::ForwardVector;
 
@@ -835,7 +836,8 @@ bool FARLedgeHangDropInTest::RunTest(const FString& Parameters)
 	for (const TPair<double, float>& Start : {TPair<double, float>(50.0, 0.f), TPair<double, float>(50.0, 25.f), TPair<double, float>(-10.0, 0.f)})
 	{
 		if (!TestTrue(FString::Printf(TEXT("climbs down from %.0f cm, turned %.0f"), Start.Key, Start.Value), DropsFrom(300.0, Start.Key, Start.Value, Over))) { return false; }
-		TestFalse(TEXT("a second press does nothing"), F.Ability()->DropIn(Over));
+		TOptional<double> Stop;
+		TestFalse(TEXT("a second press does nothing"), F.Ability()->DropIn(Over, Stop));
 		F.Tick(1.2f);
 		TestTrue(TEXT("hangs, in the air for GASP"), F.HasHangTags() && F.Ability()->IsOnLedge() && F.Actor->GetMovementMode() == MovementModeTags::InAir);
 		TestEqual(TEXT("below the edge"), F.FeetZ(), 300.0 - ARLedgeHang::LedgeAboveFeet, 1.0);
@@ -846,6 +848,41 @@ bool FARLedgeHangDropInTest::RunTest(const FString& Parameters)
 	F.Tick(1.2f);
 	TestEqual(TEXT("and back up"), F.FeetZ(), 300.0, 4.0);
 	TestFalse(TEXT("collides with the platform again"), F.HasHangTags() || F.IgnoresAnything());
+
+	// Running, each frame like the player's Tick: far enough to stop as softly as at a wall, and too late for that.
+	UCharacterMovementComponent* Movement = F.Actor->GetCharacterMovement();
+	Movement->MaxWalkSpeed = 500.f;
+	for (const double ToEdge : {130.0, 30.0})
+	{
+		const FString Case = FString::Printf(TEXT("running, %.0f cm: "), ToEdge);
+		DropsFrom(300.0, ToEdge, 0.f, FVector::ZeroVector);
+		Movement->Velocity = Over * 500.0;
+		TOptional<double> Stop;
+		TestTrue(Case + TEXT("brakes first"), !F.Ability()->DropIn(Over, Stop) && Stop.IsSet());
+		double Speed = 0.0;
+		bool bDrops = false;
+		for (int32 Frame = 0; Frame < 40 && !bDrops && Stop; ++Frame)
+		{
+			F.Actor->AddMovementInput(Over);
+			F.Tick(1.f / 60.f);
+			Speed = Movement->Velocity.Size2D();
+			bDrops = F.Ability()->DropIn(Over, Stop);
+		}
+		TestTrue(Case + TEXT("then climbs down"), bDrops && F.HasHangTags() && !Stop);
+		TestTrue(Case + FString::Printf(TEXT("nearly at a stand (%.0f cm/s)"), Speed), Speed > 0.0 && Speed < 200.0);
+		F.Tick(1.2f);
+		TestTrue(Case + TEXT("and hangs"), F.Ability()->IsOnLedge());
+	}
+	DropsFrom(300.0, 130.0, 0.f, FVector::ZeroVector);
+	Movement->Velocity = Over * 500.0;
+	TOptional<double> LeftStop;
+	F.Ability()->DropIn(Over, LeftStop);
+	TestTrue(TEXT("running, pushed elsewhere while braking: called off"), LeftStop.IsSet() && !F.Ability()->DropIn(-Over, LeftStop) && !LeftStop.IsSet());
+	DropsFrom(300.0, 160.0, 0.f, FVector::ZeroVector);
+	Movement->Velocity = Over * 500.0;
+	TOptional<double> FarStop;
+	TestFalse(TEXT("running, 160 cm: too far to brake for"), F.Ability()->DropIn(Over, FarStop) || FarStop.IsSet());
+	Movement->StopMovementImmediately();
 
 	if (!TestTrue(TEXT("climbs down again"), DropsFrom(300.0, 50.0, 0.f, Over))) { return false; }
 	F.Tick(0.3f);
