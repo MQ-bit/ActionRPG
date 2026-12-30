@@ -36,6 +36,7 @@
 - 턱은 무릎 높이부터 벽을 따라 올라가며 찾는다. 상자를 쌓은 벽이나 윗면이 나뉜 벽도 면이 이어지면 통짜 벽과 같다. 약 4도 넘게 기운 벽과 물리로 움직이는 물체는 잡지 않는다(ADR-57). 올라설 때 팔다리를 벽 밖으로 빼는 보정도 옆으로 이어진 조각까지 한 벽으로 본다(ADR-58).
 - 공중에서 한 번 더 눌러도 잡는다. 발에서 280 cm 안쪽이면 Traversal의 공중 잡기가 먼저다.
 - 난간을 잡는 클립은 상황(서기, 이동, 벽 타기, 상승, 낙하)에 맞는 것 중에서 모션 매칭으로 고른다. 295~365 cm 벽은 달려가서 두 걸음 딛고 잡는다. 능력의 `GrabDatabases`가 비어 있으면 클립 하나로 잡고 벽을 딛지 않는다(ADR-59).
+- 달리다 점프하면 앞에 있던 다리를 그대로 앞으로 벌린다. 공중에서 앞뒤 다리가 바뀌지 않는다. 걷기 점프와 제자리 점프는 GASP 방식 그대로다(ADR-61).
 - 내려가기는 모서리가 몸 앞 80 cm 안에 있고(몸 중심이 모서리를 35 cm까지 넘어서 있어도 된다), 몸이 모서리에서 30도, 이동 키가 45도 안으로 향할 때 된다. 웅크린 채로도 된다. 조건은 아래에서 잡을 때와 같고, 하나라도 맞지 않으면 앉기 키는 원래대로 앉거나 일어선다. 전력 질주 중에는 슬라이딩이 먼저다(ADR-40).
 - 옆 이동은 62 cm씩 간다. 한 번 누르면 1초 걸리고, 누르고 있으면 그다음 걸음부터 1.3배로 멈추지 않고 이어 간다(초속 약 90 cm). 키를 놓으면 그 걸음만 마치고 멈춘다(ADR-35, 39, 53). 방향은 카메라 기준이라, 벽을 보고 있으면 A/D고 카메라를 난간 쪽으로 돌리면 W/S다.
 - 다음 자리의 좌우 25 cm까지 난간이 있어야 간다. 난간이 끝나거나(마지막 걸음은 24 cm까지 짧아진다), 5 cm 넘게 높이가 다르거나, 몸이 지나갈 길이 막히면 멈춘다. 벽이 여러 조각이어도 면이 맞으면 지나간다.
@@ -155,7 +156,7 @@
 | `Character/ARParkourIKComponent` | 두 폰의 손·발·몸 IK 보정에 필요한 목표와 가중치 관리 |
 | `Animation/ARParkourIKAnimInstance` | 후처리 애님 블루프린트에서 Control Rig로 값 전달 |
 
-공개 레포에는 GASP 콘텐츠(`Content/GASP_Base`, ADR-60), `AM_Parkour_*`(Inertialization), `A_LedgeHang_*`, `PSD_LedgeGrab_*`, `A_NarrowPath_*`, `*_Vault130*`이 없다. 매달리기 클립은 `Tools/Gasp/import_ledge_hang.py`로 다시 만든다. 잡기 DB는 그다음에 `Tools/Gasp/build_grab_databases.py`로 만든다. 팩에서 가져온 원본과 리타깃 결과는 `Parkour/LedgeHang/Ultimate`에 남고, 완성본은 실행할 때마다 다시 굽는다.
+공개 레포에는 GASP 콘텐츠(`Content/GASP_Base`, ADR-60), `AM_Parkour_*`(Inertialization), `A_LedgeHang_*`, `PSD_LedgeGrab_*`, `A_NarrowPath_*`, `*_Vault130*`, `Parkour/Jump`이 없다. 매달리기 클립은 `Tools/Gasp/import_ledge_hang.py`로 다시 만든다. 잡기 DB는 그다음에 `Tools/Gasp/build_grab_databases.py`로 만든다. 달리기 점프 클립과 DB는 `Tools/Gasp/build_jump_databases.py`로 만든다. 팩에서 가져온 원본과 리타깃 결과는 `Parkour/LedgeHang/Ultimate`에 남고, 완성본은 실행할 때마다 다시 굽는다.
 
 ## 검증
 - 2026-12-14 자동 테스트 전체 108/108. `ActionRoguelike.Parkour.*`는 순수 규칙과 테스트 월드의 어빌리티를 검사한다. 애님 인스턴스가 필요한 끝 처리는 회귀에서 잰다.
