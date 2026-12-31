@@ -111,6 +111,12 @@ def step(world):
     S["now"] = now
     case, frame = CASES[S["run"]], S["frame"]
     S["frame"] += 1
+    if frame == 0 and S["run"] > 0:
+        # A new body: the pose left from one jump shows in the start of the next, so a fix in one situation would change its neighbours.
+        player = pawn.get_controller()
+        pawn.destroy_actor()
+        u.GameplayStatics.get_game_mode(world).restart_player(player)
+        pawn, S["walks"] = u.GameplayStatics.get_player_pawn(world, 0), False
     controller, movement, anim = pawn.get_controller(), pawn.get_movement_component(), pawn.mesh.get_anim_instance()
     gait, press, angle, lane = case["gait"], case["press"], math.radians(case["ang"]), LANE_GAP * S["run"]
     settle = 240 if S["run"] == 0 else 45
@@ -156,7 +162,7 @@ def step(world):
     if FILM and time % 2 == 0:
         film(world, case, time, at)
     since = time - S["pressed"] if S["pressed"] is not None else 0
-    rests = since > 60 and not montage and mode == "WALKING" and time - S["busy"] > 25
+    rests = since > 75 and not montage and mode == "WALKING" and time - S["busy"] > 25
     if since > 230 or rests or at.z < BASE_Z - 700 or time > 420:
         S["records"].append(dict(case, pressed=S["pressed"], boxes=boxes(case), frames=S["frames"]))
         S["run"], S["frame"] = S["run"] + 1, 0
