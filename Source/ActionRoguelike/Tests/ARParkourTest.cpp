@@ -172,6 +172,20 @@ bool FARParkourWindowSillTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourTakeoffRunUpTest, "ActionRoguelike.Parkour.TakeoffRunUp", AR_TEST_FLAGS)
+bool FARParkourTakeoffRunUpTest::RunTest(const FString& Parameters)
+{
+	using ARParkour::TakeoffRunUp;
+	TestEqual(TEXT("a walk stops short of the standing vault"), TakeoffRunUp(200.0, 120.0, 20.0, 150.0), 55.0);
+	TestEqual(TEXT("close enough for it"), TakeoffRunUp(200.0, 120.0, 20.0, 95.0), 0.0);
+	TestEqual(TEXT("a low wall has a walking clip"), TakeoffRunUp(200.0, 100.0, 20.0, 150.0), 0.0);
+	TestEqual(TEXT("a walk climbs onto a deep wall from anywhere"), TakeoffRunUp(200.0, 120.0, 300.0, 215.0), 0.0);
+	TestEqual(TEXT("a run goes closer before it climbs"), TakeoffRunUp(720.0, 120.0, 300.0, 373.0), 33.0);
+	TestEqual(TEXT("a run vaults from anywhere"), TakeoffRunUp(720.0, 120.0, 20.0, 373.0), 0.0);
+	TestEqual(TEXT("so does a high climb"), TakeoffRunUp(720.0, 180.0, 300.0, 373.0), 0.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourStartsAtTakeoffTest, "ActionRoguelike.Parkour.StartsAtTakeoff", AR_TEST_FLAGS)
 bool FARParkourStartsAtTakeoffTest::RunTest(const FString& Parameters)
 {

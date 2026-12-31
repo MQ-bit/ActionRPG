@@ -108,8 +108,11 @@ namespace
 	constexpr float AirLegReleaseSeconds = 0.1f;
 	const FName AirLegBone[2][4] = {{TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), TEXT("ball_l")}, {TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), TEXT("ball_r")}};
 	TAutoConsoleVariable<bool> CVarCrouchedFeet(TEXT("ar.Movement.CrouchedFeet"), true,
-		TEXT("Puts the soles on the floor while crouched (0 = off, for A/B measurements)."));
+		TEXT("Puts the soles on the floor while crouched and lifts them out of it after a landing (0 = off, for A/B measurements)."));
 	constexpr float CrouchedFeetBlendSeconds = 0.2f;
+	// How long after a landing no sole goes under the floor; at a sprint it comes back up within 0.2 s.
+	constexpr float LandedFeetSeconds = 0.5f;
+	constexpr float LandedFeetBlendSeconds = 0.05f;
 	// A crouched foot goes up onto a step by this much at most: lifted further, the bent leg folds the wrong way.
 	constexpr float CrouchedFootStepCm = 25.f;
 	// The floor under a foot follows an edge at this speed (cm/s).
@@ -274,6 +277,8 @@ namespace
 		/** Per foot: weight of its sole on the floor while crouched, and the floor under it (world); set on the game thread. */
 		float SoleAlpha[2] = {0.f, 0.f};
 		FPlane SoleFloor[2] = {FPlane(FVector::UpVector, 0.0), FPlane(FVector::UpVector, 0.0)};
+		/** Only out of the floor, never down onto it. */
+		bool bOnlyLiftsSoles = false;
 
 		virtual bool Evaluate_WithRoot(FPoseContext& Output, FAnimNode_Base* InRootNode) override
 		{
@@ -398,7 +403,8 @@ namespace
 				const FTransform BallAt = Pose.GetComponentSpaceTransform(Ball);
 				const double Height = FMath::Min3(Floor.PlaneDot(Foot.TransformPosition(HeelSole * Mirror)),
 					Floor.PlaneDot(BallAt.TransformPosition(BallSole * Mirror)), Floor.PlaneDot(BallAt.TransformPosition(ToeSole * Mirror)));
-				const FVector Move = Floor.GetNormal() * (SoleAlpha[Side] * (ARMovement::CrouchSoleHeight(Height) - Height));
+				const double Target = bOnlyLiftsSoles ? FMath::Max(Height, 0.0) : ARMovement::CrouchSoleHeight(Height);
+				const FVector Move = Floor.GetNormal() * (SoleAlpha[Side] * (Target - Height));
 				const FVector Knee = Pose.GetComponentSpaceTransform(Leg[Side][1]).GetLocation();
 				SolveLimb(Local, Pose, Leg[Side][0], Leg[Side][1], Leg[Side][2], Foot.GetLocation() + Move, Knee, Foot.GetRotation());
 			}
@@ -864,7 +870,7 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 	UpdateWallClearance(bActive, DeltaSeconds);
 	UpdateAirLegs(bActive, DeltaSeconds);
-	UpdateCrouchedFeet(bActive, DeltaSeconds);
+	UpdateSoles(bActive, DeltaSeconds);
 	UpdateWaistTwist(bActive, DeltaSeconds);
 }
 
@@ -963,18 +969,25 @@ namespace
 	}
 }
 
-void UARParkourIKAnimInstance::UpdateCrouchedFeet(bool bParkourActive, float DeltaSeconds)
+void UARParkourIKAnimInstance::UpdateSoles(bool bParkourActive, float DeltaSeconds)
 {
 	const ACharacter* Character = Cast<ACharacter>(GetOwningActor());
 	const UARCharacterMovementComponent* Movement = Character ? Cast<UARCharacterMovementComponent>(Character->GetCharacterMovement()) : nullptr;
-	const bool bCrouched = CVarCrouchedFeet.GetValueOnGameThread() && !bParkourActive && Movement && Movement->UsesGaspLocomotion() && Movement->IsMovingOnGround()
-		&& Character->bIsCrouched && Movement->GetSlidePhase() == EARSlidePhase::None && GetWorld();
-	TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(ARPose_CrouchedFeetFloor, bCrouched);
+	LandedFeetLeft = Movement && Movement->IsFalling() ? LandedFeetSeconds : FMath::Max(LandedFeetLeft - DeltaSeconds, 0.f);
+	const bool bOnGround = CVarCrouchedFeet.GetValueOnGameThread() && !bParkourActive && Movement && Movement->UsesGaspLocomotion() && Movement->IsMovingOnGround()
+		&& Movement->GetSlidePhase() == EARSlidePhase::None && GetWorld();
+	const bool bCrouched = bOnGround && Character->bIsCrouched;
+	const bool bLanded = bOnGround && !bCrouched && LandedFeetLeft > 0.f;
+	TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(ARPose_CrouchedFeetFloor, bCrouched || bLanded);
 	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
+	if (bCrouched || bLanded)
+	{
+		Proxy.bOnlyLiftsSoles = bLanded;
+	}
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		bool bFloor = false;
-		if (bCrouched)
+		if (bCrouched || bLanded)
 		{
 			FPlane Floor;
 			bFloor = FindSoleFloor(*GetOwningComponent(), *Movement, Side, Floor);
@@ -987,7 +1000,7 @@ void UARParkourIKAnimInstance::UpdateCrouchedFeet(bool bParkourActive, float Del
 				Proxy.SoleFloor[Side] = FPlane(FVector(Ball.X, Ball.Y, Eased), Floor.GetNormal());
 			}
 		}
-		Proxy.SoleAlpha[Side] = FMath::FInterpConstantTo(Proxy.SoleAlpha[Side], bFloor ? 1.f : 0.f, DeltaSeconds, 1.f / CrouchedFeetBlendSeconds);
+		Proxy.SoleAlpha[Side] = FMath::FInterpConstantTo(Proxy.SoleAlpha[Side], bFloor ? 1.f : 0.f, DeltaSeconds, 1.f / (bLanded ? LandedFeetBlendSeconds : CrouchedFeetBlendSeconds));
 	}
 }
 

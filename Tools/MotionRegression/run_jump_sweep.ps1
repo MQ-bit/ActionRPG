@@ -20,7 +20,6 @@ if ($Write -and $Only) {
     Write-Output "could-not-run: -Write needs all situations, not -Only"
     exit 2
 }
-# Always the same two halves: the pose left from one jump shows in the first frames of the next, so the order must not depend on the memory.
 $Parts = if ($Only) { 1 } else { 2 }
 $AtOnce = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB -gt 16
 $Deadline = (Get-Date).AddSeconds($TimeoutSeconds)

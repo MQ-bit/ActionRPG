@@ -130,8 +130,14 @@ private:
 	 */
 	void UpdateAirLegs(bool bParkourActive, float DeltaSeconds);
 
-	/** While crouched on the ground (outside parkour moves and slides), the proxy puts the soles on the floor; see ARMovement::CrouchSoleHeight. */
-	void UpdateCrouchedFeet(bool bParkourActive, float DeltaSeconds);
+	/** Seconds left in which a landing still counts for UpdateSoles. */
+	float LandedFeetLeft = 0.f;
+
+	/**
+	 * While crouched on the ground (outside parkour moves and slides), the proxy puts the soles on the floor; see ARMovement::CrouchSoleHeight.
+	 * Just after a landing it only lifts them out of it: landing at a sprint with the right leg ahead, the left one goes 22 cm through the floor.
+	 */
+	void UpdateSoles(bool bParkourActive, float DeltaSeconds);
 
 	/** 0..1 weights of the waist twist limits, eased in and out; see UpdateWaistTwist. */
 	float TwistAlpha = 0.f;

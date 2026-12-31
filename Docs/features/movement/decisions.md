@@ -634,7 +634,7 @@ ADR-1의 "누르는 동안만 걷기"를 바꾼다. 개발자가 걷기 키(왼�
 
 ## 2026-12-31 웅크린 동안 신발 바닥을 발마다 자기 바닥에 놓는다 (GASP 폰)
 
-코드: `UARParkourIKAnimInstance::UpdateCrouchedFeet`, `PutSolesOnFloor`, `ARMovement::CrouchSoleHeight`
+코드: `UARParkourIKAnimInstance::UpdateSoles`, `PutSolesOnFloor`, `ARMovement::CrouchSoleHeight`
 
 **맥락** 웅크리면 앞발은 바닥에서 2.7 cm 떠 있고 뒷발 발가락은 3.0 cm 묻혔다. 클립을 허벅지가 11% 긴 몸으로 옮기면서 관절 각도만 옮기고 발 높이는 맞추지 않았기 때문이다. GASP의 발 고정 노드는 클립의 발 높이를 그대로 따르므로 고쳐 주지 않는다.
 
@@ -664,7 +664,7 @@ ADR-1의 "누르는 동안만 걷기"를 바꾼다. 개발자가 걷기 키(왼�
 
 ## 2026-12-31 턱 옆에 붙어 웅크리면 발을 턱 위에 올린다 (GASP 폰)
 
-코드: `UARParkourIKAnimInstance::UpdateCrouchedFeet`, `FindSoleFloor`, `ARMovement::CrouchSoleHeight`
+코드: `UARParkourIKAnimInstance::UpdateSoles`, `FindSoleFloor`, `ARMovement::CrouchSoleHeight`
 
 **맥락** 위의 보정은 신발 바닥이 바닥보다 14 cm 넘게 아래면 "턱 아래를 딛는 발"로 보고 놓아주었다. 그런데 바닥은 앞꿈치 자리에서 찾으므로 그 발은 턱 아래가 아니라 턱 속에 있는 발이었다. 앞꿈치만 턱 안에 있거나 발끝만 걸친 발도 놓쳤다.
 
@@ -690,3 +690,25 @@ ADR-1의 "누르는 동안만 걷기"를 바꾼다. 개발자가 걷기 키(왼�
 **한계**
 - 25 cm보다 높은 턱 옆에서는 발끝이 옆면에 걸린다. 전과 같다.
 - 웅크린 채 턱을 밟고 오르는 순간 뒷발이 2~9프레임 동안 턱을 뚫고 지나간다. 발을 드는 클립이 아니다.
+
+## 2026-12-31 착지한 뒤 0.5초 동안 신발이 바닥 아래로 내려가지 않는다 (GASP 폰)
+
+코드: `UARParkourIKAnimInstance::UpdateSoles`, `PutSolesOnFloor`
+
+**맥락** 전력 질주로 뛰어 오른발이 앞인 채 착지하면 왼발이 바닥에 22 cm까지 묻혔다. 착지하고 2프레임 뒤에 시작해 9프레임쯤 이어진다(60 fps). 조깅은 5 cm쯤이고, 왼발이 앞일 때는 3 cm 이하다.
+
+**결정**
+- 웅크릴 때 쓰던 신발 바닥 보정(위 결정)을 착지한 뒤 0.5초 동안에도 켠다. 이때는 바닥 아래로 내려간 신발을 올리기만 하고, 떠 있는 발을 바닥으로 내리지는 않는다. 0.05초에 걸쳐 켠다.
+- 파쿠르, 슬라이드, 공중에서는 끈다. `ar.Movement.CrouchedFeet 0`이 둘 다 끈다.
+
+**측정** Manny, 60 fps, 점프 훑기에서 착지 뒤 11프레임이 남아 있는 12번.
+
+| | 전 | 후 |
+|---|---|---|
+| 왼발이 묻힌 최대 깊이, 200 cm 틈을 전력 질주로 | 22 cm | 1 cm |
+| 5 cm 넘게 묻힌 착지 | 8 | 0 |
+| 발이 한 프레임에 움직인 최대 거리(골반 기준) | 19 cm | 18 cm |
+
+**한계**
+- 발이 묻히는 원인은 찾지 못했다. 점프 클립은 그 시각에 왼발이 바닥보다 20 cm 위에 있고, 보폭 워프, 발 고정, 다리 IK, Offset Root를 하나씩 꺼도 그대로였다. 착지 직후에 섞이는 다른 자세로 짐작한다. 그래서 결과만 고친다.
+- 개발자 확인 전이다.

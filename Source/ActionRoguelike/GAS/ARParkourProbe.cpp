@@ -783,6 +783,18 @@ bool ARParkourProbe::TraversalEndFits(const ACharacter& Character, const FVector
 		|| FVector::DotProduct(Behind.Location - Top.FarEdge, Top.Inward) <= Radius * 0.6;
 }
 
+double ARParkourProbe::TakeoffRunUp(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight)
+{
+	FTraversalTop Top;
+	if (!FindTraversalTop(Character, From, To, SweepRadius, SweepHalfHeight, Top))
+	{
+		return 0.0;
+	}
+	const double FeetZ = Character.GetActorLocation().Z - Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	return ARParkour::TakeoffRunUp(Character.GetVelocity().Size2D(), Top.FrontEdge.Z - FeetZ, FVector::DotProduct(Top.FarEdge - Top.FrontEdge, Top.Inward),
+		FVector::DotProduct(Top.FrontEdge - Character.GetActorLocation(), Character.GetActorForwardVector()));
+}
+
 bool ARParkourProbe::TraversalRunwayFits(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight)
 {
 	FTraversalTop Top;

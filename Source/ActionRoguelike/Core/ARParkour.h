@@ -500,6 +500,28 @@ namespace ARParkour
 	constexpr float MaxRunUpSeconds = 0.45f;
 	/** Counts for a body that has only just started to move (cm/s). */
 	constexpr float RunUpMinSpeed = 250.f;
+	/** Below this speed (cm/s) the player's traversal table has only the standing vault for thin walls higher than this (cm, ADR-46). */
+	constexpr float StandingVaultMaxSpeed = 250.f;
+	constexpr float StandingVaultMinHeight = 100.f;
+	constexpr float StandingVaultReachCm = 95.f;
+	constexpr float RunMantleReachCm = 340.f;
+	/** From the press (s): the longest walk to a takeoff takes 1.0. Longer means something holds the body back. */
+	constexpr double MaxTakeoffWaitSeconds = 1.2;
+
+	/**
+	 * How much farther (cm) the body has to go before GASP's clip for this wall takes off. Started from farther away than the clip was
+	 * made for, its warp drags the body to the wall: at up to 1560 cm/s for the standing vault and 1240 for the running mantle.
+	 */
+	inline double TakeoffRunUp(double Speed, double Height, double Depth, double Distance)
+	{
+		const bool bVaults = IsWindowSill(Height, Depth);
+		if (Speed < StandingVaultMaxSpeed)
+		{
+			return bVaults && Height > StandingVaultMinHeight ? FMath::Max(Distance - StandingVaultReachCm, 0.0) : 0.0;
+		}
+		return !bVaults && Height <= TallMantleMinHeight ? FMath::Max(Distance - RunMantleReachCm, 0.0) : 0.0;
+	}
+
 	/** GASP's grounded traversal clips take their last step up to this far (cm) from the obstacle. */
 	constexpr float TraversalLastStepCm = 90.f;
 
