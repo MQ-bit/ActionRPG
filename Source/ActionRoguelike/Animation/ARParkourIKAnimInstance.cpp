@@ -108,6 +108,8 @@ namespace
 	constexpr float FootPinReach = 0.98f;
 	/** The knee of that leg folds up and forwards: the clip's own knee may be under the line from the hip to the wall. */
 	constexpr float FootPinKneeCm = 50.f;
+	/** The foot swings to the wall no faster than this (cm/s, seen from the hip): pressed late, it takes the wall a moment after the body is there. */
+	constexpr float FootPinMaxSpeed = 1500.f;
 
 	TAutoConsoleVariable<bool> CVarAirLegSmoothing(TEXT("ar.Movement.AirLegSmoothing"), true,
 		TEXT("Low-passes the legs while falling fast (0 = off, for A/B measurements)."));
@@ -289,6 +291,8 @@ namespace
 		FVector PinPoint = FVector::ZeroVector;
 		int32 PinSide = 0;
 		float PinAlpha = 0.f;
+		/** Where the pinned foot was in the last frame, seen from the hip. */
+		TOptional<FVector> PinnedAnkle;
 		/** Weight of the smoothed legs (set on the game thread), and the low-passed local rotations of AirLegBone. */
 		float AirLegAlpha = 0.f;
 		FQuat AirLeg[2][4];
@@ -321,13 +325,14 @@ namespace
 					&& HandTurn[0].IsIdentity(0.f) && HandTurn[1].IsIdentity(0.f) && !UnfoldShare && UnfoldShift == 0.f && PinAlpha <= 0.f)
 				{
 					bHasAirLeg = false;
+					PinnedAnkle.Reset();
 					TurnSteps.Reset();
 					return false;
 				}
 				EvaluateAnimationNode_WithRoot(Output, InRootNode);
 				Unfold(Output.Pose);
-				PinFoot(Output.Pose);
 				SmoothAirLegs(Output.Pose);
+				PinFoot(Output.Pose);
 				LimitWaistTwists(Output.Pose);
 				StepFeet(Output.Pose);
 				PutSolesOnFloor(Output.Pose);
@@ -343,9 +348,10 @@ namespace
 			}
 			EvaluateAnimationNode_WithRoot(Output, InRootNode);
 			Unfold(Output.Pose);
-			PinFoot(Output.Pose);
 			// A catch from the air: the smoothed legs ease out into it instead of snapping.
 			SmoothAirLegs(Output.Pose);
+			// After that, or the smoothing holds the kicking foot back and lets go of it halfway to the wall.
+			PinFoot(Output.Pose);
 			TurnSteps.Reset();
 			PutSolesOnFloor(Output.Pose);
 			// A move started holding a prop or a pistol: the twist limit eases out instead of snapping off.
@@ -380,12 +386,13 @@ namespace
 			Local[Pelvis].AddToTranslation(Parent.InverseTransformVectorNoScale(FVector::UpVector * UnfoldShift));
 		}
 
-		void PinFoot(FCompactPose& Local) const
+		void PinFoot(FCompactPose& Local)
 		{
 			FCompactPoseBoneIndex Leg[2][3];
 			const FCompactPoseBoneIndex Ball = FindBone(Local, BallBone[PinSide]);
 			if (PinAlpha <= 0.f || !Ball.IsValid() || !FindLegs(Local, Leg))
 			{
+				PinnedAnkle.Reset();
 				return;
 			}
 			FCSPose<FCompactPose> Pose;
@@ -398,6 +405,18 @@ namespace
 			const FVector HipsForward = ARMovement::ChestForward(Pose.GetComponentSpaceTransform(Leg[0][0]).GetLocation(), Pose.GetComponentSpaceTransform(Leg[1][0]).GetLocation());
 			SolveLimb(Local, Pose, Leg[PinSide][0], Leg[PinSide][1], Leg[PinSide][2], Hip + (Ankle - Hip).GetClampedToMaxSize(Reach),
 				(Hip + Ankle) * 0.5 + (HipsForward + FVector::UpVector) * FootPinKneeCm, Foot.GetRotation(), PinAlpha);
+
+			FCSPose<FCompactPose> Pinned;
+			Pinned.InitPose(Local);
+			const FTransform Swung = Pinned.GetComponentSpaceTransform(Leg[PinSide][2]);
+			const FVector Before = PinnedAnkle.Get(Foot.GetLocation() - Hip);
+			const FVector Step = Swung.GetLocation() - Hip - Before;
+			const FVector Allowed = Step.GetClampedToMaxSize(FootPinMaxSpeed * GetDeltaSeconds());
+			PinnedAnkle = Before + Allowed;
+			if (Allowed != Step)
+			{
+				SolveLimb(Local, Pinned, Leg[PinSide][0], Leg[PinSide][1], Leg[PinSide][2], Hip + *PinnedAnkle, Pinned.GetComponentSpaceTransform(Leg[PinSide][1]).GetLocation(), Swung.GetRotation());
+			}
 		}
 
 		void SmoothAirLegs(FCompactPose& Local)
