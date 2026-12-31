@@ -5,6 +5,7 @@
 #include "ActionRoguelike.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Core/ARWallKick.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -502,6 +503,31 @@ bool ARParkourProbe::FindWallRunLedge(const ACharacter& Character, FARHangLedge&
 	}
 	const FVector AtWall(Out.HangCenter.X, Out.HangCenter.Y, Ctx.Origin.Z);
 	return Ctx.PathClear(Ctx.Origin, AtWall) && Ctx.PathClear(AtWall, Out.HangCenter) && ClimbPathClear(Character, Out);
+}
+
+bool ARParkourProbe::FindWallKickLedge(const ACharacter& Character, double FloorZ, FARHangLedge& Out)
+{
+	UWorld* World = Character.GetWorld();
+	const FVector Velocity = Character.GetVelocity();
+	if (!World || !Character.GetCharacterMovement()->IsFalling() || Velocity.Size2D() < ARLedgeHang::MinWallRunSpeed)
+	{
+		return false;
+	}
+	FProbeContext Ctx(Character, *World);
+	const double FeetZ = Ctx.FeetZ;
+	// Measured as for the run up the wall: the same ledges count, wherever the body is in its jump.
+	Ctx.FeetZ = FloorZ + ARLedgeHang::MaxWallRunHeight - ARLedgeHang::MaxLedgeHeight;
+	const double Reach = ARWallKick::ContactDistance + Velocity.Size2D() * ARWallKick::LeadSeconds;
+	if (!MeasureHangLedge(Ctx, Reach / ARLedgeHang::WallRunFacing, Out) || !ARWallKick::IsKickHeight(Out.Edge.Z - FloorZ)
+		|| FVector::DotProduct(Velocity.GetSafeNormal2D(), Out.Inward) < ARLedgeHang::WallRunFacing)
+	{
+		return false;
+	}
+	const double Distance = FVector::DotProduct(Out.Edge - Ctx.Origin, Out.Inward);
+	const FVector From(Ctx.Origin.X, Ctx.Origin.Y, FeetZ + ARWallKick::StepHeight(Out.Edge.Z, FeetZ));
+	FHitResult Step;
+	return Ctx.Trace(Step, From, From + Out.Inward * (Distance + 10.0)) && FMath::Abs(Step.ImpactNormal.Z) <= 0.1f && Step.Distance >= Distance - 10.0
+		&& Ctx.PathClear(Ctx.Origin, Out.HangCenter) && ClimbPathClear(Character, Out);
 }
 
 bool ARParkourProbe::FindHangLedgeBeside(const ACharacter& Character, const FARHangLedge& From, int32 Side, double Step, FARHangLedge& Out)
