@@ -108,9 +108,17 @@ def judge(record):
             if min(across[i], across[i - 1]) > limit:
                 put("body is dragged", min(across[i], across[i - 1]), i)
 
+    keeps_up = [across[i] > 0.7 * capsule[i] for i in range(count)]
     for i in range(pressed + 2, count - 1):
-        if capsule[i] > 250 and across[i] < 0.35 * capsule[i] and all(across[k] > 0.7 * capsule[k] for k in (i - 1, i + 1)):
+        if capsule[i] > 250 and across[i] < 0.35 * capsule[i] and any(keeps_up[k] and keeps_up[k + gone] for k, gone in ((i - 1, 2), (i - 2, 3), (i - 1, 3)) if k + gone < count):
             put("body stops for a frame", capsule[i] - across[i], i)
+
+    # The hips against the capsule: how far one frame leaves the way of the two before. Runs, jumps and landings on flat floor stay under 6.7 cm.
+    ahead_of_capsule = [frame[AT["pelvis"]][1] - frame[FEET][1] for frame in frames]
+    for i in range(max(1, pressed - 5), count - 1):
+        kink = abs(ahead_of_capsule[i + 1] - 2 * ahead_of_capsule[i] + ahead_of_capsule[i - 1])
+        if kink > 7:
+            put("hips jump", kink, i)
 
     for i in range(max(1, pressed - 5), count):
         for bone in HANDS + SOLES[:2]:

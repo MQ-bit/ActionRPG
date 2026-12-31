@@ -90,4 +90,8 @@ struct ACTIONROGUELIKE_API FRigUnit_ARObstaclePush : public FRigUnitMutable
 	/** The push applied to the whole body last frame (world space). */
 	UPROPERTY(transient)
 	FVector BodyApplied = FVector::ZeroVector;
+
+	/** How fast that push changes (cm/s, world space). */
+	UPROPERTY(transient)
+	FVector BodyRate = FVector::ZeroVector;
 };
