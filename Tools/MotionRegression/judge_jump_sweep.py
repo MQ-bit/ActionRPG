@@ -1,11 +1,16 @@
-"""Goes over the records of jump_sweep.py for moves that look wrong, and compares them with the accepted list (jump_sweep_known.txt).
+"""Goes over the records of jump_sweep.py: did each jump end where it has to (jump_situations.py), and does the way there look wrong?
 
-judge_jump_sweep.py <record.json...>           exit 0: nothing that is not in the list, 1: something new
-judge_jump_sweep.py --write <record.json...>   writes the list from these records
+judge_jump_sweep.py <record.json...>                       exit 0: nothing new, 1: something new, 2: records are missing
+judge_jump_sweep.py "--only=<name>;<name>" <record.json>   for a run of just those
+judge_jump_sweep.py --write <record.json...>               writes the accepted list (jump_sweep_known.txt) from these records
 
+The list excuses neither a jump that breaks the rules (NEVER) nor anything in the demo moves.
 It finds numbers no run, jump or landing on flat floor shows. It does not say that the rest looks natural: film what a change touches.
 """
 import collections, json, math, os, sys, traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jump_situations import expected_end, is_demo, situations
 
 KNOWN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jump_sweep_known.txt")
 BONES = ["pelvis", "spine_03", "head", "lowerarm_l", "lowerarm_r", "hand_l", "hand_r", "calf_l", "calf_r", "foot_l", "foot_r", "ball_l", "ball_r"]
@@ -16,9 +21,7 @@ HANDS, SOLES = ("hand_l", "hand_r"), ("foot_l", "foot_r", "ball_l", "ball_r")
 # The most of a joint's centre that may be in the wall (cm).
 IN_WALL = {"pelvis": ("body", 0), "spine_03": ("body", 0), "head": ("head", 0), "lowerarm_l": ("arm", 4), "lowerarm_r": ("arm", 4), "hand_l": ("hand", 5),
            "hand_r": ("hand", 5), "calf_l": ("knee", 4), "calf_r": ("knee", 4), "foot_l": ("foot", 4), "foot_r": ("foot", 4)}
-# No one gets to a ledge higher than this over the floor, not even with steps on the wall (ARLedgeHang::MaxWallRunHeight).
-HIGHEST_LEDGE = 365
-JUMPS_OVER = {"stand": 0, "walk": 200, "jog": 400, "sprint": 500}  # cm of gap
+NEVER = ("no press", "the press is lost", "grabs what is out of reach", "climbs what is out of reach")
 
 
 def depth_in(box, point, half_width):
@@ -36,6 +39,21 @@ def longest(flags):
         if run > best:
             best, end = run, index
     return best, end
+
+
+def wrong_end(record):
+    """What is wrong with where the jump ended, None: nothing."""
+    frames, end = record["frames"][record["pressed"]:], expected_end(record)
+    peak, moves = max(frame[FEET][2] for frame in frames), any(frame[MONTAGE] for frame in frames)
+    if peak < 60 and not moves:  # a jump on the spot rises 90
+        return "the press is lost"
+    if end == "below":
+        return "climbs what is out of reach" if peak > record["h"] - 20 else "grabs what is out of reach" if moves else None
+    _, y, z = frames[-1][FEET]
+    past = {"on top": record["gap"], "beyond": record["depth"], "goes on": frames[0][FEET][1] + 50}[end]
+    height = 0 if end == "beyond" else record["h"]
+    stands = frames[-1][MODE] == "WALKING" and not frames[-1][MONTAGE]
+    return None if stands and y > past and abs(z - height) < 10 else "does not get there"
 
 
 def judge(record):
@@ -111,33 +129,44 @@ def judge(record):
         if all(touches_nothing[i - 4:i + 1]) and body[i][2] - body[i - 4][2] > 150:
             put("pulled up by nothing", body[i][2] - body[i - 4][2], i)
 
-    _, y, z = frames[-1][FEET]
-    beyond = record["gap"] + (record["depth"] if record["depth"] < 100 else 0)
-    if record["kind"] == "wall" or record["kind"] == "gap" and record["gap"] <= JUMPS_OVER[record["gait"]]:
-        if record["h"] <= HIGHEST_LEDGE and (z < -20 or (z < record["h"] - 20 and y < beyond)):
-            put("does not get there", 1, count - 1)
-    if record["h"] > HIGHEST_LEDGE and max(frame[FEET][2] for frame in frames) > record["h"] - 20:
-        put("climbs what is out of reach", record["h"], count - 1)
+    wrong = wrong_end(record)
+    if wrong:
+        put(wrong, 1, count - 1)
 
     length, end = longest(i > pressed and record["gait"] != "stand" and frames[i][MODE] == "WALKING" and not frames[i][MONTAGE] and across[i] < 60 for i in range(count))
-    if length >= 15 and record["h"] <= HIGHEST_LEDGE:
+    if length >= 15 and expected_end(record) != "below":
         put("stops with the key held", length, end)
     return found
 
 
 def main(arguments):
     write = "--write" in arguments
-    records = [record for path in arguments if path != "--write" for record in json.load(open(path))]
+    only = [name for argument in arguments if argument.startswith("--only=") for name in argument[7:].split(";") if name]
+    records = []
+    for path in arguments:
+        if not path.startswith("--"):
+            with open(path, encoding="utf-8") as file:
+                records += json.load(file)
+    wanted, got = collections.Counter(only or [case["name"] for case in situations()]), collections.Counter(record["name"] for record in records)
+    if wanted != got:
+        print("could-not-run: missing %s, not asked for or twice %s" % (sorted(wanted - got)[:5], sorted(got - wanted)[:5]))
+        return 2
     found = {(record["name"], what): amount for record in records for what, amount in judge(record).items()}
     print("%d situations, %d look right" % (len(records), len(records) - len({name for name, _ in found})))
     for what, number in collections.Counter(what for _, what in found).most_common():
         print("  %3d %s" % (number, what))
+    demo = [record["name"] for record in records if is_demo(record)]
+    print("demo moves: %d situations, %d look right" % (len(demo), len(set(demo) - {name for name, _ in found})))
+    never = {key for key in found if key[1] in NEVER or key[0] in demo}
     if write:
         with open(KNOWN, "w", encoding="utf-8", newline="\n") as file:
-            file.writelines("%s: %s\n" % key for key in sorted(found))
-        return 0
-    known = {tuple(line.rstrip("\n").split(": ")) for line in open(KNOWN, encoding="utf-8")}
-    new = sorted(set(found) - known)
+            file.writelines("%s: %s\n" % key for key in sorted(set(found) - never))
+        for key in sorted(never):
+            print("NOT WRITTEN %s: %s" % key)
+        return 1 if never else 0
+    with open(KNOWN, encoding="utf-8") as file:
+        known = {tuple(line.rstrip("\n").split(": ")) for line in file}
+    new = sorted(set(found) - known | never)
     gone = sorted(key for key in known - set(found) if key[0] in {record["name"] for record in records})
     for key in gone:
         print("GONE %s: %s" % key)

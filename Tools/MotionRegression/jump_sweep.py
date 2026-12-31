@@ -1,4 +1,4 @@
-"""Jump sweep (headless editor, PIE on L_Parkour): one press of the jump key in 300 situations, the body recorded frame by frame.
+"""Jump sweep (headless editor, PIE on L_Parkour): one press of the jump key in every situation of jump_situations.py, the body recorded frame by frame.
 
 The motion regression judges chosen moves and the shape test where the body ends up. This one looks for moves that look wrong anywhere:
 wall height and depth, gaps, drops, angles, gaits and press distances are gone through, and judge_jump_sweep.py goes over the records.
@@ -6,8 +6,11 @@ wall height and depth, gaps, drops, angles, gaits and press distances are gone t
 Run: Tools/MotionRegression/run_jump_sweep.ps1 (editor must be closed). For looking closer:
 SWEEP_ONLY=<names, separated by ;> runs only those, SWEEP_FILM=1 also saves a picture from the side every second frame.
 """
-import builtins, json, math, os, traceback
+import builtins, json, math, os, sys, traceback
 import unreal as u
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jump_situations import RUN_UP, boxes, situations
 
 OUT = os.environ["SWEEP_OUT"]
 PART, PARTS = (int(number) for number in os.environ.get("SWEEP_PART", "0/1").split("/"))
@@ -16,54 +19,9 @@ FILM = os.environ.get("SWEEP_FILM") == "1"
 GAME_MODE = os.environ.get("MREG_GAMEMODE", "")
 BASE_Z, LANE_GAP = 3000.0, 2000.0  # above everything the level has
 BONES = ["pelvis", "spine_03", "head", "lowerarm_l", "lowerarm_r", "hand_l", "hand_r", "calf_l", "calf_r", "foot_l", "foot_r", "ball_l", "ball_r"]
-PRESS = {"stand": (70,), "walk": (60, 150, 300), "jog": (100, 250, 450), "sprint": (150, 350, 600)}  # cm before the wall
-RUN_UP = {"stand": 0, "walk": 300, "jog": 380, "sprint": 480}  # cm before the press
-MOVING = ("walk", "jog", "sprint")
 
 
-def situations():
-    found = []
-
-    def add(kind, gait, press, height=0, depth=900, gap=0, angle=0):
-        name = "%s h%d%s%s%s %s %d" % (kind, height, " thin" if depth < 100 else "", " gap%d" % gap if gap else "", " ang%d" % angle if angle else "", gait, press)
-        found.append({"name": name, "kind": kind, "gait": gait, "press": press, "h": height, "depth": depth, "gap": gap, "ang": angle})
-
-    for height, depth in [(h, 900) for h in (60, 90, 120, 150, 180, 220, 260, 300, 350, 400)] + [(h, 30) for h in (60, 90, 120, 140)]:
-        for gait, distances in PRESS.items():
-            for press in distances:
-                add("wall", gait, press, height, depth)
-    for gap in (200, 350):
-        for height in (0, 60, 120, 180, 250, 300, 350, 400):
-            for gait in MOVING:
-                if gait != "walk" or gap < 350:
-                    for press in (100, 15, -25):  # below 0: just past the edge
-                        add("gap", gait, press, height, 900, gap)
-    for height in (-150, -300):
-        for gait in MOVING:
-            for press in (40, -25):
-                add("drop", gait, press, height)
-    for gait in MOVING:
-        for press in (300, 330, 360, 390):  # another foot in front at each
-            add("flat", gait, press)
-    for height in (90, 150, 220, 300):
-        for angle in (25, 45):
-            for gait, press in (("walk", 120), ("jog", 220)):
-                add("wall", gait, press, height, 900, 0, angle)
-    return [case for case in found if not ONLY or case["name"] in ONLY][PART::PARTS]
-
-
-def boxes(case):
-    """y0, y1, z0, z1 of what stands in the lane. The wall's face (gap: the end of the floor) is at y 0."""
-    if case["kind"] == "flat":
-        return [(-1300, 1500, -300, 0)]
-    if case["kind"] == "drop":
-        return [(-1300, 0, -600, 0), (0, 1800, -900, case["h"])]
-    if case["kind"] == "gap":
-        return [(-1300, 0, -600, 0), (case["gap"], case["gap"] + case["depth"], -600, case["h"])]
-    return [(-1300, 1800, -300, 0), (0, case["depth"], 0, case["h"])]
-
-
-CASES = situations()
+CASES = [case for case in situations() if not ONLY or case["name"] in ONLY][PART::PARTS]
 S = {"state": "load", "ticks": 0, "run": 0, "frame": 0, "walks": False, "records": []}
 
 
