@@ -116,13 +116,17 @@ void UARGaspAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 void UARGaspAnimInstance::RefreshMovingJump()
 {
-	if (MovementMode != MovementModeTags::InAir || IsSlotActive(AnimNames.AnimationSlotName) || CharacterInfo.Velocity.Z <= 0.0)
+	// Not "left the ground": a jump just past an edge starts in the air.
+	const bool bRising = MovementMode == MovementModeTags::InAir && CharacterInfo.Velocity.Z > 0.0;
+	const bool bTakesOff = bRising && !bWasRising;
+	bWasRising = bRising;
+	if (!bRising || IsSlotActive(AnimNames.AnimationSlotName))
 	{
 		MovingJump = nullptr;
 		return;
 	}
 	const double Speed = FVector::DotProduct(CharacterInfo.Velocity, CharacterInfo.ActorTransform.GetUnitAxis(EAxis::X));
-	if (PreviousMovementMode == MovementModeTags::Grounded && Speed >= WalkingJumpSpeed)
+	if (bTakesOff && Speed >= WalkingJumpSpeed)
 	{
 		const bool bRuns = Speed >= RunningJumpSpeed;
 		const bool bLeftAhead = ARMovement::JumpsWithLeftAhead(LeftAheadCm + LeftAheadSpeed * JumpLegLookahead, bRuns ? ARMovement::RunJumpLead : ARMovement::WalkJumpLead);
@@ -142,7 +146,8 @@ void UARGaspAnimInstance::RefreshMotionMatchingMovement(const FAnimUpdateContext
 	const FMotionMatchingAnimNodeReference Reference = UMotionMatchingAnimNodeLibrary::ConvertToMotionMatchingNode(Node, Result);
 	if (MovingJump && Result == EAnimNodeReferenceConversionResult::Succeeded)
 	{
-		UMotionMatchingAnimNodeLibrary::SetDatabaseToSearch(Reference, MovingJump, GetMatchingInterruptMode());
+		// The plugin only interrupts when the movement mode changes, which a jump past an edge no longer does.
+		UMotionMatchingAnimNodeLibrary::SetDatabaseToSearch(Reference, MovingJump, EPoseSearchInterruptMode::InterruptOnDatabaseChange);
 		return;
 	}
 	Super::RefreshMotionMatchingMovement(Context, Node);
