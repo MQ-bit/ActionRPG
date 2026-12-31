@@ -16,6 +16,8 @@ HANDS, SOLES = ("hand_l", "hand_r"), ("foot_l", "foot_r", "ball_l", "ball_r")
 # The most of a joint's centre that may be in the wall (cm).
 IN_WALL = {"pelvis": ("body", 0), "spine_03": ("body", 0), "head": ("head", 0), "lowerarm_l": ("arm", 4), "lowerarm_r": ("arm", 4), "hand_l": ("hand", 5),
            "hand_r": ("hand", 5), "calf_l": ("knee", 4), "calf_r": ("knee", 4), "foot_l": ("foot", 4), "foot_r": ("foot", 4)}
+# No one gets to a ledge higher than this over the floor, not even with steps on the wall (ARLedgeHang::MaxWallRunHeight).
+HIGHEST_LEDGE = 365
 JUMPS_OVER = {"stand": 0, "walk": 200, "jog": 400, "sprint": 500}  # cm of gap
 
 
@@ -112,11 +114,13 @@ def judge(record):
     _, y, z = frames[-1][FEET]
     beyond = record["gap"] + (record["depth"] if record["depth"] < 100 else 0)
     if record["kind"] == "wall" or record["kind"] == "gap" and record["gap"] <= JUMPS_OVER[record["gait"]]:
-        if z < -20 or (z < record["h"] - 20 and y < beyond):
+        if record["h"] <= HIGHEST_LEDGE and (z < -20 or (z < record["h"] - 20 and y < beyond)):
             put("does not get there", 1, count - 1)
+    if record["h"] > HIGHEST_LEDGE and max(frame[FEET][2] for frame in frames) > record["h"] - 20:
+        put("climbs what is out of reach", record["h"], count - 1)
 
     length, end = longest(i > pressed and record["gait"] != "stand" and frames[i][MODE] == "WALKING" and not frames[i][MONTAGE] and across[i] < 60 for i in range(count))
-    if length >= 15:
+    if length >= 15 and record["h"] <= HIGHEST_LEDGE:
         put("stops with the key held", length, end)
     return found
 
