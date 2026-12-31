@@ -99,7 +99,9 @@ def place(world):
 def film(world, case, frame, at):
     camera = u.GameplayStatics.get_actor_of_class(world, u.SceneCapture2D)
     capture = camera.get_component_by_class(u.SceneCaptureComponent2D)
-    camera.set_actor_location_and_rotation(u.Vector(at.x - 520, at.y + 30, at.z + 20), u.Rotator(0, -2, 0), False, True)
+    # From the side, the near end of a high wall hides the ledge that the hands hold.
+    offset, turn = (u.Vector(-370, -330, 190), u.Rotator(0, -17, 45)) if case["h"] > 200 else (u.Vector(-520, 30, 20), u.Rotator(0, -2, 0))
+    camera.set_actor_location_and_rotation(at + offset, turn, False, True)
     capture.capture_scene()
     u.RenderingLibrary.export_render_target(world, capture.texture_target, OUT + "_film", "%s_%03d.png" % (case["name"].replace(" ", "_"), frame // 2))
 
