@@ -1468,9 +1468,9 @@ void AARPlayerCharacter::CatchInJump()
 	{
 		return;
 	}
-	const UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
+	UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
 	const bool bSteersIntoIt = !UsesAimView() && !IsBodyBusy() && ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector());
-	if ((LedgeHang && LedgeHang->CanCatchInJump(JumpFloorZ) && TryLedgeHang()) || (bSteersIntoIt && TryTraversal()))
+	if ((LedgeHang && !UsesAimView() && LedgeHang->KickWall(JumpFloorZ)) || (LedgeHang && LedgeHang->CanCatchInJump(JumpFloorZ) && TryLedgeHang()) || (bSteersIntoIt && TryTraversal()))
 	{
 		LockOn->Release();
 	}

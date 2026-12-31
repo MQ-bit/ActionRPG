@@ -193,6 +193,12 @@ namespace ARLedgeHang
 		return Edge - Inward * WallDistance - FVector::UpVector * LedgeAboveFeet;
 	}
 
+	/** Feet at the moment the first hand takes the edge in the clips that step on the wall. */
+	inline FVector TouchFeet(const FVector& Edge, const FVector& Inward)
+	{
+		return HangFeet(Edge, Inward) - Inward * WallRunInAfterTouch - FVector::UpVector * WallRunRiseAfterTouch;
+	}
+
 	/** From on top of a ledge: how far ahead its edge may be to climb down from it, and the cosine of how far the body may be turned from it. */
 	constexpr double DropReach = 80.0;
 	constexpr double DropFacing = 0.866;

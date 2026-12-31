@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Core/ARWallKick.h"
 #include "CoreMinimal.h"
 #include "GAS/ARGA_ClipMove.h"
 #include "GAS/ARParkourProbe.h"
@@ -71,6 +72,9 @@ public:
 	/** In a jump from the floor at FloorZ: a ledge that is too high to climb from there is within reach. */
 	bool CanCatchInJump(double FloorZ) const;
 
+	/** In a jump from the floor at FloorZ: a body about to reach the wall under a ledge that the jump does not get to kicks it. False when there is nothing to kick yet. */
+	bool KickWall(double FloorZ);
+
 	float GetReach() const { return Reach; }
 	bool RunsUpWalls() const { return GrabDatabases.FindRef(EARGrabFrom::WallRun) != nullptr; }
 
@@ -104,6 +108,10 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TMap<EARGrabFrom, TObjectPtr<UPoseSearchDatabase>> GrabDatabases;
+
+	/** From a step on the wall to the hang: the left foot steps in [0], the right one in [1]. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> KickAnim[2];
 
 	/** Loops while hanging. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
@@ -179,6 +187,7 @@ private:
 	bool FindLedge(const ACharacter& Character, FARHangLedge& Out, bool& bOutWallRun) const;
 	void Grab();
 	void WallRun();
+	void Kick();
 	/** What to grab with; Fixed without a database or a pose to compare. At: only this moment (s) of the clips. */
 	FGrabStart PickGrab(EARGrabFrom From, const FGrabStart& Fixed, TOptional<float> At = {}) const;
 	/** Time (s) in a grab clip at which the hands hold. */
@@ -221,6 +230,8 @@ private:
 	bool CanMoveOn() const;
 
 	FARHangLedge Ledge;
+	/** Set while a kick starts. */
+	TOptional<ARWallKick::FPath> KickPath;
 	/** Where the step under way began. */
 	FARHangLedge StepStart;
 	int32 StepSide = 0;

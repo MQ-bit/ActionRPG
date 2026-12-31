@@ -5,12 +5,14 @@
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
 
+#include "Animation/AnimSequence.h"
 #include "Character/AREnemyCharacter.h"
 #include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/ARCatch.h"
+#include "Core/ARWallKick.h"
 #include "Core/ARLedgeHang.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -1355,6 +1357,114 @@ bool FARLedgeHangCatchWayTest::RunTest(const FString& Parameters)
 	const FVector TooFast = ARCatch::Carried(FVector(20.0, 0.0, 0.0), FVector(700.0, 0.0, -200.0), 0.35);
 	TestEqual(TEXT("right in front of the wall: only what it can brake"), TooFast.X, 142.9, 0.1);
 	TestEqual(TEXT("falling is kept"), TooFast.Z, -200.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangKickWayTest, "ActionRoguelike.LedgeHang.KickWay", AR_TEST_FLAGS)
+bool FARLedgeHangKickWayTest::RunTest(const FString& Parameters)
+{
+	constexpr double Gravity = 980.0;
+	constexpr double Frame = 1.0 / 60.0;
+	const FVector Inward = FVector::ForwardVector;
+	// The wall is at X 0, its ledge 350 cm up.
+	const FVector To = ARLedgeHang::TouchFeet(FVector(0.0, 0.0, 350.0), Inward);
+	const auto Plan = [&](double Distance, double FeetZ, const FVector& Velocity) { return ARWallKick::Plan(FVector(-Distance, 0.0, FeetZ), Velocity, Gravity, To, Inward, 20.0, 30.0); };
+	const auto KicksAt = [&](double FeetZ, const FVector& Velocity)
+	{
+		for (double Distance = 300.0; Distance > 0.0; Distance -= 5.0)
+		{
+			if (const TOptional<ARWallKick::FPath> Path = Plan(Distance, FeetZ, Velocity)) { return Path; }
+		}
+		return TOptional<ARWallKick::FPath>();
+	};
+
+	for (const FVector& Velocity : {FVector(515.0, 0.0, 77.0), FVector(720.0, 0.0, 290.0), FVector(480.0, 170.0, 0.0)})
+	{
+		const FString What = Velocity.ToCompactString();
+		const TOptional<ARWallKick::FPath> Path = KicksAt(85.0, Velocity);
+		if (!TestTrue(What + TEXT(": kicks"), Path.IsSet())) { continue; }
+		const auto At = [&Path](double Time) { return ARWallKick::Position(*Path, Time); };
+		TestTrue(What + TEXT(": starts where the body is"), At(0.0).Equals(Path->From, 0.01));
+		TestTrue(What + TEXT(": a hand has the edge at the end"), At(Path->Seconds).Equals(To, 0.1));
+		TestTrue(What + TEXT(": the first frame goes on as the body flew"), ((At(Frame) - At(0.0)) / Frame).Equals(Velocity, 60.0));
+		TestTrue(What + TEXT(": the last frame as the clip goes on"), ((At(Path->Seconds) - At(Path->Seconds - Frame)) / Frame).Equals(FVector::UpVector * ARWallKick::SpeedAtTouch, 60.0));
+		TestTrue(What + TEXT(": the foot has time to get to the wall"), Path->Contact >= ARWallKick::MinLeadSeconds - 0.001);
+		TestTrue(What + TEXT(": nothing lifts the body before the foot is on the wall"), At(Path->Contact).Z <= Path->From.Z + Velocity.Z * Path->Contact);
+		for (double Time = Frame; Time < Path->Seconds - Frame; Time += Frame)
+		{
+			// A jump from one frame to the next would show in the change of speed: a hard push is 60 m/s2.
+			const FVector Change = (At(Time + Frame) - 2.0 * At(Time) + At(Time - Frame)) / FMath::Square(Frame);
+			TestTrue(What + TEXT(": moves on evenly"), FMath::Abs(Change.Z) < 6000.0 && At(Time).X <= To.X + 0.1);
+		}
+	}
+	TestFalse(TEXT("a walk is too slow"), KicksAt(85.0, FVector(200.0, 0.0, 0.0)).IsSet());
+	TestFalse(TEXT("runs past the wall"), KicksAt(85.0, FVector(200.0, 500.0, 0.0)).IsSet());
+	TestFalse(TEXT("falls too fast to be turned round"), KicksAt(20.0, FVector(515.0, 0.0, -300.0)).IsSet());
+	TestFalse(TEXT("high enough without a kick"), KicksAt(140.0, FVector(515.0, 0.0, 100.0)).IsSet());
+	TestFalse(TEXT("still too far"), Plan(300.0, 85.0, FVector(515.0, 0.0, 77.0)).IsSet());
+	TestFalse(TEXT("no room to brake"), Plan(30.0, 85.0, FVector(515.0, 0.0, 77.0)).IsSet());
+	TestEqual(TEXT("the foot steps where the clip has it"), ARWallKick::StepHeight(350.0, 90.0), 48.0);
+	TestEqual(TEXT("a low body no higher than its leg gets"), ARWallKick::StepHeight(350.0, 20.0), ARWallKick::HighestStep);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangKickTest, "ActionRoguelike.LedgeHang.Kick", AR_TEST_FLAGS)
+bool FARLedgeHangKickTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this)) { return false; }
+	const auto JumpAt = [&F](double Speed, double FeetZ = 85.0)
+	{
+		F.Actor->SetActorLocationAndRotation(FVector(FARLedgeHangFixture::WallX - 150.0, 0.0, FeetZ + 96.0), FRotator::ZeroRotator, false, nullptr, ETeleportType::ResetPhysics);
+		F.Actor->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+		F.Actor->GetCharacterMovement()->Velocity = FVector(Speed, 0.0, 80.0);
+	};
+	const auto Finds = [&F, &JumpAt](double Speed)
+	{
+		JumpAt(Speed);
+		FARHangLedge Ledge;
+		return ARParkourProbe::FindWallKickLedge(*F.Actor, 0.0, Ledge);
+	};
+	for (const float Height : {300.f, 315.f, 325.f, 350.f, 365.f, 380.f})
+	{
+		AActor* Other = F.AddWall(Height);
+		TestEqual(FString::Printf(TEXT("%.0f cm wall"), Height), Finds(515.0), Height > 320.f && Height <= 365.f);
+		Other->Destroy();
+	}
+	AActor* Raised = F.AddWall(350.f, 170.f);
+	TestFalse(TEXT("no wall where the foot steps"), Finds(515.0));
+	Raised->Destroy();
+
+	F.AddWall(350.f);
+	TestFalse(TEXT("walks"), Finds(200.0));
+	F.Actor->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	FARHangLedge Ledge;
+	TestFalse(TEXT("on the floor"), ARParkourProbe::FindWallKickLedge(*F.Actor, 0.0, Ledge));
+
+	IConsoleVariable* Switch = IConsoleManager::Get().FindConsoleVariable(TEXT("ar.Parkour.WallKick"));
+	if (!TestNotNull(TEXT("the switch"), Switch) || !TestNotNull(TEXT("ledge hang ability instance"), F.Ability())) { return false; }
+	const bool bWas = Switch->GetBool();
+	// Without a skeleton the hips are read where the mesh is.
+	F.Actor->GetMesh()->SetRelativeLocation(FVector::ZeroVector);
+	JumpAt(515.0);
+	Switch->Set(false);
+	TestFalse(TEXT("switched off: no kick"), F.Ability()->KickWall(0.0));
+	Switch->Set(true);
+	const FObjectProperty* Clips = FindFProperty<FObjectProperty>(UARGA_LedgeHang::StaticClass(), TEXT("KickAnim"));
+	if (!TestNotNull(TEXT("the clips to kick with"), Clips)) { return false; }
+	const auto SetClips = [&F, Clips](UObject* Clip)
+	{
+		Clips->SetObjectPropertyValue_InContainer(F.Ability(), Clip, 0);
+		Clips->SetObjectPropertyValue_InContainer(F.Ability(), Clip, 1);
+	};
+	SetClips(nullptr);
+	TestFalse(TEXT("an ability without clips for it does not kick"), F.Ability()->KickWall(0.0));
+	SetClips(NewObject<UAnimSequence>());
+	TestTrue(TEXT("switched on: kicks"), F.Ability()->KickWall(0.0) && F.HasHangTags());
+	TestFalse(TEXT("only once"), F.Ability()->KickWall(0.0));
+	Switch->Set(bWas);
+	F.Tick(1.f);
+	TestEqual(TEXT("ends in the hang"), F.FeetZ(), 350.0 - ARLedgeHang::LedgeAboveFeet, 1.5);
 	return true;
 }
 
