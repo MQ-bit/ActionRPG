@@ -54,6 +54,24 @@ class WrongEnd(unittest.TestCase):
         self.assertEqual(self.ends("wall h370 jog 100", walk(-100, 2), (-33, 172, "FLYING", "Grab"), walk(-42, 2)), "grabs what is out of reach")
 
 
+class HipsJump(unittest.TestCase):
+    def found(self, *hips):
+        """Hips that far ahead of a capsule going 300 cm/s."""
+        path = record("flat h0 jog 300", *(walk(-300 + 5 * index, 2) for index in range(len(hips))))
+        for frame, ahead in zip(path["frames"], hips):
+            frame[judge.AT["pelvis"]] = [0, frame[judge.FEET][1] + ahead, 95]
+        return judge.judge(path)
+
+    def test_a_jump_and_a_steady_push_differ(self):
+        self.assertIn("hips jump", self.found(0, 0, 0, 0, 10, 10, 10, 10))
+        self.assertNotIn("hips jump", self.found(*range(0, 40, 5)))
+
+    def test_a_stop_of_one_or_two_frames(self):
+        self.assertIn("body stops for a frame", self.found(0, 0, 0, 0, -5, -5, -5, -5))
+        self.assertIn("body stops for a frame", self.found(0, 0, 0, 0, -5, -10, -10, -10))
+        self.assertNotIn("body stops for a frame", self.found(0, 0, 0, 0, 0, 0, 0, 0))
+
+
 class Main(unittest.TestCase):
     def run_main(self, records, *arguments):
         folder = self.enterContext(tempfile.TemporaryDirectory())

@@ -32,4 +32,3 @@ wall h350 walk 150: pulled up by nothing
 wall h350 walk 300: pulled up by nothing
 wall h60 thin walk 300: foot jumps
 wall h60 walk 300: foot jumps
-wall h90 thin jog 100: foot jumps
