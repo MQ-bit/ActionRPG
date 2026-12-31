@@ -1045,6 +1045,23 @@ bool FARLedgeHangKeysTest::RunTest(const FString& Parameters)
 	F.Ability()->LetGo();
 	Wall->Destroy();
 
+	for (const float Yaw : {45.f, -45.f})
+	{
+		const FString Turned = FString::Printf(TEXT("a wall turned by %.0f degrees: "), Yaw);
+		const FRotator Facing(0.f, Yaw, 0.f);
+		AActor* Slanted = F.AddBox(Facing.Vector() * (FARLedgeHangFixture::WallX + 150.f) + FVector(0.f, 0.f, 150.f), FVector(150.f, 300.f, 150.f));
+		Slanted->SetActorRotation(Facing);
+		F.Actor->SetActorLocationAndRotation(FVector(0.f, 0.f, 98.f), Facing, false, nullptr, ETeleportType::ResetPhysics);
+		F.Tick(0.1f);
+		TestTrue(Turned + TEXT("grabs"), F.TryHang());
+		for (int32 Step = 0; Step < 125 && F.HasHangTags(); ++Step)
+		{
+			F.HoldKeys(0.f, 1.f, 0.02f);
+		}
+		TestTrue(Turned + TEXT("up held since before the hang climbs"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), 300.0, 4.0));
+		Slanted->Destroy();
+	}
+
 	// The same view with the wall on its right: up moves along it, right points into it.
 	F.AddBox(FVector(0.f, FARLedgeHangFixture::WallX + 150.f, 150.f), FVector(300.f, 150.f, 150.f));
 	F.Actor->SetActorLocationAndRotation(FVector(0.f, 0.f, 98.f), FRotator(0.f, 90.f, 0.f), false, nullptr, ETeleportType::ResetPhysics);

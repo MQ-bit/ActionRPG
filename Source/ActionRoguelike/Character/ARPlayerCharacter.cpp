@@ -888,7 +888,7 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
 	{
 		UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
-		LedgeHang->ClimbOn(Push);
+		LedgeHang->ClimbOn(Push, Y > FMath::Abs(X));
 		LedgeHang->Shimmy(Push);
 		if (bHangUpDownReady && FMath::Abs(Y) > FMath::Max(FMath::Abs(X), 0.5f))
 		{

@@ -486,7 +486,7 @@ void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 	}
 }
 
-void UARGA_LedgeHang::ClimbOn(const FVector& Push)
+void UARGA_LedgeHang::ClimbOn(const FVector& Push, bool bForwardHeld)
 {
 	if (!bJustGrabbed || !CanMoveOn())
 	{
@@ -494,7 +494,8 @@ void UARGA_LedgeHang::ClimbOn(const FVector& Push)
 	}
 	// Only the first push counts: a key held through a later move must not climb.
 	bJustGrabbed = false;
-	if (!PressedWay.IsSet() && ARLedgeHang::ShimmySide(Push, Ledge.Inward) == 0 && ARLedgeHang::PushesIn(Push, Ledge.Inward))
+	// At 45 degrees, forward into the wall climbs while a diagonal key chord still shimmies.
+	if (!PressedWay.IsSet() && ARLedgeHang::PushesIn(Push, Ledge.Inward) && (bForwardHeld || ARLedgeHang::ShimmySide(Push, Ledge.Inward) == 0))
 	{
 		Climb();
 	}
