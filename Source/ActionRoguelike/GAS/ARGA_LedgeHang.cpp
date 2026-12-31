@@ -140,7 +140,7 @@ bool UARGA_LedgeHang::FindLedge(const ACharacter& Character, FARHangLedge& Out, 
 	{
 		return true;
 	}
-	bOutWallRun = GrabDatabases.FindRef(EARGrabFrom::WallRun) && ARParkourProbe::FindWallRunLedge(Character, Out);
+	bOutWallRun = RunsUpWalls() && ARParkourProbe::FindWallRunLedge(Character, Out);
 	return bOutWallRun;
 }
 
