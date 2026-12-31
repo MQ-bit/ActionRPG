@@ -150,6 +150,16 @@ namespace ARLedgeHang
 	constexpr double WallRunRiseAfterTouch = 27.0;
 	constexpr double WallRunInAfterTouch = 1.6;
 
+	/**
+	 * The highest ledge, over the floor it left, that a jump takes without steps on the wall. CanGrab measures from feet that rise with
+	 * the jump: alone it lets a body up to a ledge higher than anyone reaches (ADR-84). A body that can kick the wall (ARWallKick) is not
+	 * pulled up to one that needs the kick.
+	 */
+	inline double HighestCatch(bool bKicksWalls)
+	{
+		return bKicksWalls ? MaxLedgeHeight : MaxWallRunHeight;
+	}
+
 	inline bool IsWallRunHeight(double LedgeHeight, double Speed)
 	{
 		return LedgeHeight >= MinWallRunHeight && LedgeHeight <= MaxWallRunHeight && Speed >= MinWallRunSpeed;

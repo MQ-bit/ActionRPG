@@ -72,6 +72,12 @@ public:
 	/** In a jump from the floor at FloorZ: a ledge that is too high to climb from there is within reach. */
 	bool CanCatchInJump(double FloorZ) const;
 
+	/** Off the floor at FloorZ: there is a ledge within reach, and it is not too high for a jump from there. */
+	bool IsInReachFrom(double FloorZ) const;
+
+	/** A body at Speed gets to a ledge this high (cm) over the floor. */
+	bool IsHeightInReach(double LedgeHeight, double Speed) const;
+
 	/** In a jump from the floor at FloorZ: a body about to reach the wall under a ledge that the jump does not get to kicks it. False when there is nothing to kick yet. */
 	bool KickWall(double FloorZ);
 
