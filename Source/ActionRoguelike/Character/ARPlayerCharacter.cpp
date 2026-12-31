@@ -1505,6 +1505,10 @@ bool AARPlayerCharacter::ShouldRunUp() const
 	const float Speed = GetVelocity().Size2D();
 	const float MaxRunUp = FMath::Max(Speed, ARParkour::RunUpMinSpeed) * ARParkour::MaxRunUpSeconds;
 	const float HangReach = LedgeHang ? LedgeHang->GetReach() + ARLedgeHang::CatchCarry(0.0, Speed, GetCharacterMovement()->JumpZVelocity, -GetCharacterMovement()->GetGravityZ()) : 0.f;
+	if (LedgeHang && LedgeHang->WillMissWall(RunUpLeft()))
+	{
+		return true;
+	}
 	float Distance = 0.f;
 	float Height = 0.f;
 	if (!ARParkourProbe::FindWallAhead(*this, FMath::Max(TraversalReach, HangReach) + MaxRunUp, Distance, Height) || Height < ARParkour::VaultMinHeight)
@@ -1519,14 +1523,19 @@ bool AARPlayerCharacter::ShouldRunUp() const
 	return RunUp > 0.f && RunUp <= MaxRunUp && ARParkourProbe::FloorAhead(*this, RunUp);
 }
 
+double AARPlayerCharacter::RunUpLeft() const
+{
+	const double Waited = GetWorldTimerManager().IsTimerActive(ParkourBufferTimer) ? GetWorld()->GetTimeSeconds() - ParkourJumpPressTime : 0.0;
+	return FMath::Max<double>(GetVelocity().Size2D(), ARParkour::RunUpMinSpeed) * (ARParkour::MaxRunUpSeconds - Waited);
+}
+
 bool AARPlayerCharacter::ShouldRunUpToHang(const UARGA_LedgeHang& LedgeHang, double Distance, double Height) const
 {
 	const UCharacterMovementComponent* Movement = GetCharacterMovement();
 	const double Speed = GetVelocity().Size2D();
 	const double RunSpeed = FMath::Max<double>(Speed, ARParkour::RunUpMinSpeed);
-	const double Waited = GetWorldTimerManager().IsTimerActive(ParkourBufferTimer) ? GetWorld()->GetTimeSeconds() - ParkourJumpPressTime : 0.0;
 	// What is only better, not needed, has to fit in what is left of the wait.
-	const double Left = RunSpeed * (ARParkour::MaxRunUpSeconds - Waited);
+	const double Left = RunUpLeft();
 
 	const double ToWallRun = Distance - ARLedgeHang::MaxWallRunDistance;
 	if (LedgeHang.RunsUpWalls() && ARLedgeHang::IsWallRunHeight(Height, Speed) && ToWallRun > 0.0 && ToWallRun <= Left

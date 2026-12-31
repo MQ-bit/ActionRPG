@@ -83,6 +83,8 @@ public:
 
 	float GetReach() const { return Reach; }
 	bool RunsUpWalls() const { return GrabDatabases.FindRef(EARGrabFrom::WallRun) != nullptr; }
+	/** Runs at a wall too high for that and is at most RunUp (cm) short of where the steps up it start (ar.Parkour.WallRunMiss). */
+	bool WillMissWall(double RunUp) const;
 
 	/** Hangs or moves along the ledge: not on the way to it or onto it. */
 	bool IsOnLedge() const { return Phase == EPhase::Shimmying || CanMoveOn(); }
@@ -181,6 +183,14 @@ private:
 		Climbing
 	};
 
+	enum class EApproach : uint8
+	{
+		InReach,
+		WallRun,
+		/** Up a wall too high for that: the hands miss and the body falls. */
+		Miss
+	};
+
 	struct FGrabStart
 	{
 		UAnimSequenceBase* Clip = nullptr;
@@ -189,8 +199,8 @@ private:
 
 	virtual void OnMoveDone() override;
 
-	/** The ledge to grab from here: one in reach, or else one to run up to. */
-	bool FindLedge(const ACharacter& Character, FARHangLedge& Out, bool& bOutWallRun) const;
+	/** The ledge to grab from here: one in reach, or else one to run up to or to miss. */
+	bool FindLedge(const ACharacter& Character, FARHangLedge& Out, EApproach& OutApproach) const;
 	void Grab();
 	void WallRun();
 	void Kick();
@@ -200,6 +210,8 @@ private:
 	float GetContactTime(const UAnimSequenceBase* Clip) const;
 	/** Stops the body and plays the grab. */
 	UAnimMontage* PlayGrab(const FGrabStart& Start, float Rate);
+	/** When this is a Miss: lets go after Seconds. */
+	void MissAfter(float Seconds);
 	void Drop();
 	void Hang();
 	/** Moves Ledge one step to Side, or around the corner there, and picks StepClip; false when there is no way on. */
@@ -251,7 +263,7 @@ private:
 	bool bJustGrabbed = false;
 	/** On only while DropIn starts the ability. */
 	bool bDroppingIn = false;
-	bool bWallRunning = false;
+	EApproach Approach = EApproach::InReach;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> IgnoredWalls;
 
 	UPROPERTY(Transient)

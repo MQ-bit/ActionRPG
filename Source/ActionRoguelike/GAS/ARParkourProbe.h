@@ -56,8 +56,14 @@ namespace ARParkourProbe
 	/** A higher ledge for a character that runs at its wall (ARLedgeHang::CanWallRun), with floor for the run-up and a flat wall where the feet step. */
 	bool FindWallRunLedge(const ACharacter& Character, FARHangLedge& Out);
 
+	/** A flat wall higher than that for a character that runs and pushes straight at it, at most RunUp (cm) before the run up the wall starts. Out is where the hands miss (ARLedgeHang::MissedLedgeHeight), not an edge. */
+	bool FindWallRunMiss(const ACharacter& Character, double RunUp, FARHangLedge& Out);
+
 	/** The same for a character in a jump from the floor at FloorZ that is about to reach its wall (ARWallKick), with a flat wall where its foot steps. */
 	bool FindWallKickLedge(const ACharacter& Character, double FloorZ, FARHangLedge& Out);
+
+	/** What FindWallRunMiss is to a run up the wall, for that kick. */
+	bool FindWallKickMiss(const ACharacter& Character, double FloorZ, FARHangLedge& Out);
 
 	/** The same ledge Step (cm) to the side of From (1 right, -1 left); false where it ends, turns a corner or something is in the way. */
 	bool FindHangLedgeBeside(const ACharacter& Character, const FARHangLedge& From, int32 Side, double Step, FARHangLedge& Out);

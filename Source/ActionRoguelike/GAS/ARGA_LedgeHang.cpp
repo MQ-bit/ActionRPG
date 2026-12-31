@@ -39,9 +39,12 @@ namespace
 	/** When the feet leave the floor in the wall run clip, and when the first hand has the edge (s): from then on the clip has to move as it is, or that hand slides. */
 	constexpr float WallRunTakeoffTime = 0.4f;
 	constexpr float WallRunTouchTime = 0.833f;
+	/** When both hands are up in that clip (s): a body that misses falls from here on. */
+	constexpr float WallRunMissTime = 0.933f;
 	/** A faster run plays the clip faster, up to this: beyond it the steps on the wall look rushed. */
 	constexpr float WallRunMaxRate = 1.2f;
 	TAutoConsoleVariable<bool> CVarWallKick(TEXT("ar.Parkour.WallKick"), true, TEXT("Allow a running jump to kick off the wall above normal grab height."));
+	TAutoConsoleVariable<bool> CVarWallRunMiss(TEXT("ar.Parkour.WallRunMiss"), false, TEXT("Run up a wall that is too high to hold its top, miss and fall."));
 
 	const FName BallBone[2] = {TEXT("ball_l"), TEXT("ball_r")};
 	const FName PelvisBone(TEXT("pelvis"));
@@ -134,20 +137,37 @@ bool UARGA_LedgeHang::CanActivateAbility(const FGameplayAbilitySpecHandle Handle
 {
 	const ACharacter* Character = ActorInfo ? Cast<ACharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
 	FARHangLedge Found;
-	bool bRun;
+	EApproach FoundApproach;
 	return Character && Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags)
-		&& (bDroppingIn || KickPath || FindLedge(*Character, Found, bRun));
+		&& (bDroppingIn || KickPath || FindLedge(*Character, Found, FoundApproach));
 }
 
-bool UARGA_LedgeHang::FindLedge(const ACharacter& Character, FARHangLedge& Out, bool& bOutWallRun) const
+bool UARGA_LedgeHang::FindLedge(const ACharacter& Character, FARHangLedge& Out, EApproach& OutApproach) const
 {
-	bOutWallRun = false;
+	OutApproach = EApproach::InReach;
 	if (ARParkourProbe::FindHangLedge(Character, Reach, Out))
 	{
 		return true;
 	}
-	bOutWallRun = RunsUpWalls() && ARParkourProbe::FindWallRunLedge(Character, Out);
-	return bOutWallRun;
+	if (!RunsUpWalls())
+	{
+		return false;
+	}
+	OutApproach = EApproach::WallRun;
+	if (ARParkourProbe::FindWallRunLedge(Character, Out))
+	{
+		return true;
+	}
+	OutApproach = EApproach::Miss;
+	return CVarWallRunMiss.GetValueOnGameThread() && ARParkourProbe::FindWallRunMiss(Character, 0.0, Out);
+}
+
+bool UARGA_LedgeHang::WillMissWall(double RunUp) const
+{
+	const ACharacter* Character = GetCharacter();
+	FARHangLedge Found;
+	return CVarWallRunMiss.GetValueOnGameThread() && Character && RunsUpWalls() && ARParkourProbe::FindWallRunMiss(*Character, RunUp, Found)
+		&& FVector::DotProduct(Found.Edge - Character->GetActorLocation(), Found.Inward) > ARLedgeHang::MaxWallRunDistance;
 }
 
 bool UARGA_LedgeHang::DropIn(const FVector& Push, TOptional<double>& Stop)
@@ -211,7 +231,12 @@ bool UARGA_LedgeHang::KickWall(double FloorZ)
 {
 	const ACharacter* Character = GetCharacter();
 	FARHangLedge Found;
-	if (!CVarWallKick.GetValueOnGameThread() || IsActive() || !Character || !KickAnim[0] || !KickAnim[1] || !ARParkourProbe::FindWallKickLedge(*Character, FloorZ, Found))
+	if (!CVarWallKick.GetValueOnGameThread() || IsActive() || !Character || !KickAnim[0] || !KickAnim[1])
+	{
+		return false;
+	}
+	const bool bHolds = ARParkourProbe::FindWallKickLedge(*Character, FloorZ, Found);
+	if (!bHolds && !(CVarWallRunMiss.GetValueOnGameThread() && ARParkourProbe::FindWallKickMiss(*Character, FloorZ, Found)))
 	{
 		return false;
 	}
@@ -225,6 +250,7 @@ bool UARGA_LedgeHang::KickWall(double FloorZ)
 		return false;
 	}
 	Ledge = Found;
+	Approach = bHolds ? EApproach::InReach : EApproach::Miss;
 	TGuardValue<TOptional<ARWallKick::FPath>> Guard(KickPath, Path);
 	return GetAbilitySystemComponentFromActorInfo()->TryActivateAbility(CurrentSpecHandle);
 }
@@ -233,13 +259,14 @@ void UARGA_LedgeHang::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* /*TriggerEventData*/)
 {
 	const ACharacter* Character = GetCharacter();
-	if (!Character || (!bDroppingIn && !KickPath && !FindLedge(*Character, Ledge, bWallRunning)) || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	if (!Character || (!bDroppingIn && !KickPath && !FindLedge(*Character, Ledge, Approach)) || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 	if (bDroppingIn)
 	{
+		Approach = EApproach::InReach;
 		Drop();
 		return;
 	}
@@ -248,7 +275,7 @@ void UARGA_LedgeHang::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 		Kick();
 		return;
 	}
-	bWallRunning ? WallRun() : Grab();
+	Approach == EApproach::InReach ? Grab() : WallRun();
 }
 
 void UARGA_LedgeHang::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -278,8 +305,9 @@ void UARGA_LedgeHang::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 		UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 		if (Movement->MovementMode == MOVE_Flying)
 		{
+			const double Rise = Approach == EApproach::Miss ? FMath::Max(Movement->Velocity.Z, 0.0) : 0.0;
 			Movement->SetMovementMode(MOVE_Falling);
-			Movement->Velocity = -Ledge.Inward * ReleaseSpeed;
+			Movement->Velocity = -Ledge.Inward * ReleaseSpeed + FVector::UpVector * Rise;
 		}
 	}
 	ClipTask = nullptr;
@@ -337,6 +365,7 @@ void UARGA_LedgeHang::WallRun()
 
 	if (UAnimMontage* Montage = PlayGrab(PickGrab(EARGrabFrom::WallRun, {}, Time), Rate))
 	{
+		MissAfter((WallRunMissTime - Time) / Rate);
 		WarpFeetTo(WallRunTakeoffTargetName, Takeoff, Ledge.Inward, Montage, Time, WallRunTakeoffTime);
 		WarpFeetTo(WarpTargetName, ARLedgeHang::TouchFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, WallRunTakeoffTime, WallRunTouchTime);
 		return;
@@ -365,6 +394,7 @@ void UARGA_LedgeHang::Kick()
 	WarpFeetTo(WarpTargetName, Path.To, Ledge.Inward, Montage, StartTime, WallRunTouchTime);
 	UARWallKickWarp::Add(*Warping, *Montage, StartTime, WallRunTouchTime, WarpTargetName, Path);
 	PlayOnAt(1.f, Path.Seconds);
+	MissAfter(Path.Seconds + WallRunMissTime - WallRunTouchTime);
 	if (UARParkourIKComponent* IK = Character->FindComponentByClass<UARParkourIKComponent>())
 	{
 		// The tucked body of the jump opens as the leg pushes, not before.
@@ -784,6 +814,23 @@ void UARGA_LedgeHang::PlayOnAt(float Rate, float Seconds)
 	GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, SetRate), Seconds, false);
 }
 
+void UARGA_LedgeHang::MissAfter(float Seconds)
+{
+	if (Approach != EApproach::Miss)
+	{
+		return;
+	}
+	const auto Fall = [this, Clip = MakeWeakObjectPtr(GetCurrentMontage())]
+	{
+		if (IsActive() && Clip.IsValid() && Clip == GetCurrentMontage())
+		{
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+		}
+	};
+	FTimerHandle Timer;
+	GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, Fall), Seconds, false);
+}
+
 void UARGA_LedgeHang::BeginClimbIK(UAnimMontage* Montage)
 {
 	UARParkourIKComponent* IK = GetCharacter()->FindComponentByClass<UARParkourIKComponent>();
@@ -820,7 +867,11 @@ void UARGA_LedgeHang::LetGo()
 void UARGA_LedgeHang::OnMoveDone()
 {
 	const bool bToNewLedge = Phase == EPhase::Dropping || Phase == EPhase::Leaping;
-	if (Phase == EPhase::Grabbing || (bToNewLedge && HasReachedLedge()))
+	if (Phase == EPhase::Grabbing && Approach == EApproach::Miss)
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+	}
+	else if (Phase == EPhase::Grabbing || (bToNewLedge && HasReachedLedge()))
 	{
 		Hang();
 	}
