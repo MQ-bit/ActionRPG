@@ -114,13 +114,18 @@ namespace ARLedgeHang
 		return (LedgeHeight <= GrabClipHeight || Velocity.Z <= 0.0) && FVector::DotProduct(Velocity, Inward) >= -1.0 && FVector::DotProduct(Push, Inward) >= -1.0;
 	}
 
-	/** How far (cm) a jump at Speed carries the body while its feet are still high enough to catch a ledge LedgeHeight above the floor; negative when it never gets that high. */
-	inline double CatchCarry(double LedgeHeight, double Speed, double JumpSpeed, double Gravity)
+	/** A body that falls faster than this (cm/s) when it takes a ledge is thrown back up. */
+	constexpr double LateCatchFallSpeed = 50.0;
+	/** Where the floor ends before the jump would get there in time, the run-up ends this long (s) before the floor does. */
+	constexpr double RunUpEdgeSeconds = 0.03;
+
+	/** How far (cm) a jump at Speed carries the body while its feet are still high enough to catch a ledge LedgeHeight above the floor, and it falls no faster than MaxFallSpeed; negative when it never gets that high. */
+	inline double CatchCarry(double LedgeHeight, double Speed, double JumpSpeed, double Gravity, double MaxFallSpeed = UE_BIG_NUMBER)
 	{
 		// The catch is looked for once a frame.
 		constexpr double Margin = 0.05;
 		const double FallSpeedSquared = JumpSpeed * JumpSpeed - 2.0 * Gravity * FMath::Max(LedgeHeight - MaxLedgeHeight, 0.0);
-		return FallSpeedSquared < 0.0 ? -1.0 : Speed * ((JumpSpeed + FMath::Sqrt(FallSpeedSquared)) / Gravity - Margin);
+		return FallSpeedSquared < 0.0 ? -1.0 : Speed * ((JumpSpeed + FMath::Min(FMath::Sqrt(FallSpeedSquared), MaxFallSpeed)) / Gravity - Margin);
 	}
 
 	/**
@@ -145,11 +150,16 @@ namespace ARLedgeHang
 	constexpr double WallRunRiseAfterTouch = 27.0;
 	constexpr double WallRunInAfterTouch = 1.6;
 
+	inline bool IsWallRunHeight(double LedgeHeight, double Speed)
+	{
+		return LedgeHeight >= MinWallRunHeight && LedgeHeight <= MaxWallRunHeight && Speed >= MinWallRunSpeed;
+	}
+
 	/** Velocity is that of a body on the floor, Distance from its middle to the wall. */
 	inline bool CanWallRun(double LedgeHeight, double Distance, const FVector& Velocity, const FVector& Inward)
 	{
-		return LedgeHeight >= MinWallRunHeight && LedgeHeight <= MaxWallRunHeight && Distance >= MinWallRunDistance && Distance <= MaxWallRunDistance
-			&& Velocity.Size2D() >= MinWallRunSpeed && FVector::DotProduct(Velocity.GetSafeNormal2D(), Inward) >= WallRunFacing;
+		return IsWallRunHeight(LedgeHeight, Velocity.Size2D()) && Distance >= MinWallRunDistance && Distance <= MaxWallRunDistance
+			&& FVector::DotProduct(Velocity.GetSafeNormal2D(), Inward) >= WallRunFacing;
 	}
 
 	/** Time (s) in the clip at which its body is Distance from the wall: the run-up has an even speed. */

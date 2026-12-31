@@ -1496,27 +1496,53 @@ bool AARPlayerCharacter::ShouldRunUp() const
 	const float TraversalReach = Check.TraceForwardDistance + Check.TraceRadius;
 	const float Speed = GetVelocity().Size2D();
 	const float MaxRunUp = FMath::Max(Speed, ARParkour::RunUpMinSpeed) * ARParkour::MaxRunUpSeconds;
-	const auto HangReach = [this, LedgeHang, Speed](float LedgeHeight)
-	{
-		const float Carry = LedgeHang ? ARLedgeHang::CatchCarry(LedgeHeight, Speed, GetCharacterMovement()->JumpZVelocity, -GetCharacterMovement()->GetGravityZ()) : -1.f;
-		return Carry < 0.f ? 0.f : LedgeHang->GetReach() + Carry;
-	};
+	const float HangReach = LedgeHang ? LedgeHang->GetReach() + ARLedgeHang::CatchCarry(0.0, Speed, GetCharacterMovement()->JumpZVelocity, -GetCharacterMovement()->GetGravityZ()) : 0.f;
 	float Distance = 0.f;
 	float Height = 0.f;
-	if (!ARParkourProbe::FindWallAhead(*this, FMath::Max(TraversalReach, HangReach(0.f)) + MaxRunUp, Distance, Height) || Height < ARParkour::VaultMinHeight)
+	if (!ARParkourProbe::FindWallAhead(*this, FMath::Max(TraversalReach, HangReach) + MaxRunUp, Distance, Height) || Height < ARParkour::VaultMinHeight)
 	{
 		return false;
 	}
-	const bool bHangs = Height > ARParkour::MantleMaxHeight;
-	const float MoveReach = bHangs ? HangReach(Height) : TraversalReach;
-	if (MoveReach <= 0.f || Distance - MoveReach > MaxRunUp)
+	if (Height > ARParkour::MantleMaxHeight)
+	{
+		return LedgeHang && ShouldRunUpToHang(*LedgeHang, Distance, Height);
+	}
+	const float RunUp = Distance - TraversalReach;
+	return RunUp > 0.f && RunUp <= MaxRunUp && ARParkourProbe::FloorAhead(*this, RunUp);
+}
+
+bool AARPlayerCharacter::ShouldRunUpToHang(const UARGA_LedgeHang& LedgeHang, double Distance, double Height) const
+{
+	const UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const double Speed = GetVelocity().Size2D();
+	const double RunSpeed = FMath::Max<double>(Speed, ARParkour::RunUpMinSpeed);
+	const double Waited = GetWorldTimerManager().IsTimerActive(ParkourBufferTimer) ? GetWorld()->GetTimeSeconds() - ParkourJumpPressTime : 0.0;
+	// What is only better, not needed, has to fit in what is left of the wait.
+	const double Left = RunSpeed * (ARParkour::MaxRunUpSeconds - Waited);
+
+	const double ToWallRun = Distance - ARLedgeHang::MaxWallRunDistance;
+	if (LedgeHang.RunsUpWalls() && ARLedgeHang::IsWallRunHeight(Height, Speed) && ToWallRun > 0.0 && ToWallRun <= Left
+		&& ARParkourProbe::FloorAhead(*this, Distance - ARLedgeHang::WallRunTakeoffDistance))
+	{
+		return true;
+	}
+
+	const double ToGrab = Distance - LedgeHang.GetReach();
+	const auto Carry = [&](double MaxFallSpeed) { return ARLedgeHang::CatchCarry(Height, Speed, Movement->JumpZVelocity, -Movement->GetGravityZ(), MaxFallSpeed); };
+	const double Farthest = Carry(UE_BIG_NUMBER);
+	if (Farthest < 0.0 || ToGrab - Farthest > RunSpeed * ARParkour::MaxRunUpSeconds)
 	{
 		return false;
 	}
 	// A body that is still speeding up gets to a ledge sooner on its feet than in a slow jump.
-	const bool bSpeedsUp = Speed < 0.9f * GetCharacterMovement()->GetMaxSpeed() * GetCharacterMovement()->GetAnalogInputModifier();
-	const float RunUp = Distance - (bHangs && bSpeedsUp ? LedgeHang->GetReach() : MoveReach);
-	return RunUp > 0.f && ARParkourProbe::FloorAhead(*this, RunUp);
+	const bool bSpeedsUp = Speed < 0.9 * Movement->GetMaxSpeed() * Movement->GetAnalogInputModifier();
+	const double RunUp = ToGrab - (bSpeedsUp ? 0.0 : Farthest);
+	if (RunUp > 0.0 && ARParkourProbe::FloorAhead(*this, RunUp))
+	{
+		return true;
+	}
+	const double ToEarlyCatch = ToGrab - Carry(ARLedgeHang::LateCatchFallSpeed);
+	return ToEarlyCatch > 0.0 && ToEarlyCatch <= Left && ARParkourProbe::FloorAhead(*this, FMath::Min(ToEarlyCatch, Speed * ARLedgeHang::RunUpEdgeSeconds));
 }
 
 bool AARPlayerCharacter::ShouldBufferParkour() const

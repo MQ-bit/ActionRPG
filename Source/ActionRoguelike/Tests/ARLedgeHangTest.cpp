@@ -1309,6 +1309,14 @@ bool FARLedgeHangCatchCarryTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("80 cm above that reach: only until the feet are 80 cm high again"), Carry(400.0, 500.0), 260.7, 1.0);
 	TestEqual(TEXT("standing still: no way at all"), Carry(300.0, 0.0), 0.0, 0.001);
 	TestTrue(TEXT("higher than the jump lifts the hands"), Carry(411.0, 500.0) < 0.0);
+
+	const auto Early = [](double LedgeHeight) { return ARLedgeHang::CatchCarry(LedgeHeight, 500.0, 420.0, 980.0, 100.0); };
+	TestEqual(TEXT("before it falls faster than 100 cm/s"), Early(300.0), 240.3, 1.0);
+	TestEqual(TEXT("a ledge that the fall leaves sooner sets the end itself"), Early(410.0), Carry(410.0, 500.0), 0.001);
+
+	TestTrue(TEXT("a run takes a 3 m wall in steps"), ARLedgeHang::IsWallRunHeight(300.0, 500.0));
+	TestFalse(TEXT("a walk does not"), ARLedgeHang::IsWallRunHeight(300.0, 200.0));
+	TestFalse(TEXT("nor a run a higher one"), ARLedgeHang::IsWallRunHeight(400.0, 500.0));
 	return true;
 }
 

@@ -72,6 +72,7 @@ public:
 	bool CanCatchInJump(double FloorZ) const;
 
 	float GetReach() const { return Reach; }
+	bool RunsUpWalls() const { return GrabDatabases.FindRef(EARGrabFrom::WallRun) != nullptr; }
 
 	/** Hangs or moves along the ledge: not on the way to it or onto it. */
 	bool IsOnLedge() const { return Phase == EPhase::Shimmying || CanMoveOn(); }
