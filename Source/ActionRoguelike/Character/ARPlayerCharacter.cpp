@@ -1341,6 +1341,10 @@ bool AARPlayerCharacter::TryTraversal()
 	}
 	if (GetCharacterMovement()->IsMovingOnGround())
 	{
+		if (!ARParkourProbe::TraversalRunwayFits(*this, From, To, Check.TraceRadius, Check.TraceHalfHeight))
+		{
+			return false;
+		}
 		GaspTraversal->SetLintel(ARParkourProbe::FindWindowLintel(*this, From, To, Check.TraceRadius, Check.TraceHalfHeight));
 	}
 	const FTraversalResult Result = TryTraversalAction();

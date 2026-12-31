@@ -80,7 +80,7 @@ namespace ARParkourProbe
 	/** The wall ahead: how far its face is from the capsule's centre, and how high its top is above the feet. False when there is none with a top. */
 	bool FindWallAhead(const ACharacter& Character, float ReachCm, float& OutDistance, float& OutHeight);
 
-	/** Floor all the way for DistanceCm ahead; a gap the capsule rests across still counts as floor. */
+	/** Floor all the way for DistanceCm ahead, slopes and steps included; a gap the capsule rests across still counts as floor. */
 	bool FloorAhead(const ACharacter& Character, float DistanceCm);
 
 	/**
@@ -88,6 +88,9 @@ namespace ARParkourProbe
 	 * physics prop, or a top too narrow to stand on and too high to jump over, with a wall so close behind that the body gets stuck.
 	 */
 	bool TraversalEndFits(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight);
+
+	/** False when the floor ends so far from the obstacle this sweep meets that the steps of a grounded traversal would run on air. */
+	bool TraversalRunwayFits(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight);
 
 	/**
 	 * The wall over a window that this sweep meets, when only a lower body than a standing one fits through: a sill to vault, enough room
