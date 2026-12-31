@@ -14,6 +14,9 @@
 namespace
 {
 	TAutoConsoleVariable<int32> CVarBodyPush(TEXT("ar.Parkour.BodyPush"), 1, TEXT("1 keeps limbs and the trunk out of the parkour obstacle (control rig unit AR Obstacle Push), 0 leaves them to the animation."));
+
+	/** The nearest way out turns from back to up at an edge: let go of at once, the push back throws the hips forward in one frame (ADR-86). */
+	constexpr float BodyReleaseSeconds = 0.07f;
 }
 
 FRigUnit_ARObstaclePush::FRigUnit_ARObstaclePush()
@@ -102,7 +105,21 @@ FRigUnit_ARObstaclePush_Execute()
 			}
 			BodyWanted = DeepestNormal * FMath::Min(Deepest, MaxBodyPushCm) * Weight;
 		}
-		BodyApplied = FMath::VInterpConstantTo(BodyApplied, BodyWanted, DeltaTime, Speed);
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			double& Push = BodyApplied[Axis];
+			const double Before = Push;
+			// Deeper in: out at once, or the arms are in the wall too.
+			if (Push * BodyWanted[Axis] >= 0.0 && FMath::Abs(BodyWanted[Axis]) > FMath::Abs(Push))
+			{
+				Push = FMath::FInterpConstantTo(Push, BodyWanted[Axis], DeltaTime, Speed);
+				BodyRate[Axis] = DeltaTime > 0.f ? (Push - Before) / DeltaTime : 0.0;
+			}
+			else
+			{
+				FMath::CriticallyDampedSmoothing(Push, BodyRate[Axis], BodyWanted[Axis], 0.0, DeltaTime, BodyReleaseSeconds);
+			}
+		}
 		if (BodyApplied.SizeSquared() > 0.0001)
 		{
 			FTransform BodyTransform = Hierarchy->GetGlobalTransform(BodyKey);
