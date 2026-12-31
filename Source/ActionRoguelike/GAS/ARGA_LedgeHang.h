@@ -142,7 +142,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
 	float GrabTakeoffTime = 0.4f;
 
-	/** A body in the air starts GrabAnim here (s): the feet are off the floor. */
+	/** A body in the air has as long to the ledge as GrabAnim takes from here (s): the feet are off the floor. The clip itself starts later, with the arms on their way up. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
 	float GrabStartInAir = 0.45f;
 
