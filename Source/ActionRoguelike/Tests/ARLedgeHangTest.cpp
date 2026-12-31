@@ -530,6 +530,84 @@ bool FARLedgeHangWallRunTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangWallRunMissTest, "ActionRoguelike.LedgeHang.WallRunMiss", AR_TEST_FLAGS)
+bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
+{
+	IConsoleVariable* Switch = IConsoleManager::Get().FindConsoleVariable(TEXT("ar.Parkour.WallRunMiss"));
+	if (!TestNotNull(TEXT("the switch"), Switch)) { return false; }
+	IConsoleVariable* Kick = IConsoleManager::Get().FindConsoleVariable(TEXT("ar.Parkour.WallKick"));
+	const bool bWasOn = Switch->GetBool();
+	const bool bKicked = Kick->GetBool();
+	ON_SCOPE_EXIT { Switch->Set(bWasOn); Kick->Set(bKicked); };
+	TestFalse(TEXT("off by default"), Switch->GetDefaultValue().ToBool());
+
+	enum class EEnd { Jumps, Hangs, Falls };
+	struct FCase { const TCHAR* Name; float Height; float Distance; EEnd End; bool bOn = true; bool bLetsGo = false; bool bWindow = false; bool bKicks = false; };
+	const FCase Cases[] = {
+		{TEXT("switched off, a 400 cm wall: jumps"), 400.f, 250.f, EEnd::Jumps, false},
+		{TEXT("a 400 cm wall: runs up, misses and falls"), 400.f, 250.f, EEnd::Falls},
+		{TEXT("pressed a few steps too early: runs on first"), 400.f, 380.f, EEnd::Falls},
+		{TEXT("a wall without a top in sight"), 1200.f, 250.f, EEnd::Falls},
+		{TEXT("a 350 cm wall: still holds it"), 350.f, 250.f, EEnd::Hangs},
+		{TEXT("too near to run up"), 400.f, 120.f, EEnd::Jumps},
+		{TEXT("too near to run up: kicks the wall in the jump"), 400.f, 120.f, EEnd::Falls, true, false, false, true},
+		{TEXT("the same switched off"), 400.f, 120.f, EEnd::Jumps, false, false, false, true},
+		{TEXT("the key let go"), 400.f, 250.f, EEnd::Jumps, true, true},
+		{TEXT("a window where the hands get to"), 400.f, 250.f, EEnd::Jumps, true, false, true},
+	};
+	for (const FCase& Case : Cases)
+	{
+		Switch->Set(Case.bOn);
+		FARLedgeHangFixture F;
+		if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
+		UCharacterMovementComponent* Movement = F.Actor->GetCharacterMovement();
+		FindFProperty<FBoolProperty>(Movement->GetClass(), TEXT("bGaspLocomotion"))->SetPropertyValue_InContainer(Movement, true);
+		const FMapProperty* Databases = FindFProperty<FMapProperty>(UARGA_LedgeHang::StaticClass(), TEXT("GrabDatabases"));
+		Databases->ContainerPtrToValuePtr<TMap<EARGrabFrom, TObjectPtr<UPoseSearchDatabase>>>(F.Ability())->Add(EARGrabFrom::WallRun, NewObject<UPoseSearchDatabase>());
+		Kick->Set(Case.bKicks);
+		// Without a skeleton the hips are read where the mesh is.
+		F.Actor->GetMesh()->SetRelativeLocation(FVector::ZeroVector);
+		const FObjectProperty* KickClips = FindFProperty<FObjectProperty>(UARGA_LedgeHang::StaticClass(), TEXT("KickAnim"));
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			KickClips->SetObjectPropertyValue_InContainer(F.Ability(), NewObject<UAnimSequence>(), Side);
+		}
+		if (Case.bWindow)
+		{
+			F.AddWall(330.f);
+			F.AddWall(Case.Height, 370.f);
+		}
+		else
+		{
+			F.AddWall(Case.Height);
+		}
+		F.Actor->SetActorLocation(FVector(FARLedgeHangFixture::WallX - Case.Distance, 0.0, 98.0), false, nullptr, ETeleportType::ResetPhysics);
+		F.Tick(0.1f);
+		F.HoldKeys(0.f, 1.f, 0.04f);
+		Movement->Velocity = FVector(500.0, 0.0, 0.0);
+		F.HoldKeys(0.f, Case.bLetsGo ? 0.f : 1.f, 0.02f);
+		CastChecked<AARPlayerCharacter>(F.Actor)->ARJump();
+		bool bHung = false;
+		bool bJumped = false;
+		double Highest = 0.0;
+		for (int32 Step = 0; Step < 120; ++Step)
+		{
+			F.HoldKeys(0.f, Case.bLetsGo ? 0.f : 1.f, 0.02f);
+			bHung |= F.HasHangTags();
+			bJumped |= !bHung && F.Mode() == MOVE_Falling;
+			Highest = FMath::Max(Highest, F.FeetZ());
+		}
+		TestEqual(FString(Case.Name) + TEXT(" (jump)"), bJumped, Case.End == EEnd::Jumps);
+		TestEqual(FString(Case.Name) + TEXT(" (up the wall)"), bHung, Case.End != EEnd::Jumps);
+		if (Case.End == EEnd::Falls)
+		{
+			TestTrue(FString(Case.Name) + TEXT(" (gets as high as at the limit)"), Highest > 140.0 && Highest < 200.0);
+			TestTrue(FString(Case.Name) + TEXT(" (back on the floor, free to go on)"), Movement->IsMovingOnGround() && !F.HasHangTags() && !F.IgnoresAnything());
+		}
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangClimbTest, "ActionRoguelike.LedgeHang.GrabHangClimb", AR_TEST_FLAGS)
 bool FARLedgeHangClimbTest::RunTest(const FString& Parameters)
 {
