@@ -10,6 +10,7 @@
 #include "Character/ARParkourIKComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "Core/ARCatch.h"
 #include "Core/ARLedgeHang.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -1308,6 +1309,44 @@ bool FARLedgeHangCatchCarryTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("80 cm above that reach: only until the feet are 80 cm high again"), Carry(400.0, 500.0), 260.7, 1.0);
 	TestEqual(TEXT("standing still: no way at all"), Carry(300.0, 0.0), 0.0, 0.001);
 	TestTrue(TEXT("higher than the jump lifts the hands"), Carry(411.0, 500.0) < 0.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangCatchWayTest, "ActionRoguelike.LedgeHang.CatchWay", AR_TEST_FLAGS)
+bool FARLedgeHangCatchWayTest::RunTest(const FString& Parameters)
+{
+	const FVector Way(80.0, 0.0, 20.0);
+	const FVector End(0.0, 0.0, 100.0);
+	for (const FVector& Velocity : {FVector(200.0, 0.0, -350.0), FVector(515.0, 0.0, 60.0), FVector(720.0, 0.0, 300.0)})
+	{
+		const double Seconds = ARCatch::Seconds(Way, Velocity);
+		const FVector Carried = ARCatch::Carried(Way, Velocity, Seconds);
+		const auto At = [&](double Share) { return ARCatch::Position(FVector::ZeroVector, Carried, Way, End, Seconds, Share); };
+		constexpr double Frame = 1.0 / 60.0;
+		const double Step = Frame / Seconds;
+		const FString What = Velocity.ToCompactString();
+		TestTrue(What + TEXT(": in time"), Seconds > 0.1 && Seconds <= ARCatch::MaxSeconds);
+		TestTrue(What + TEXT(": ends at the ledge"), At(1.0).Equals(Way, 0.01));
+		TestTrue(What + TEXT(": the first frame goes on as the body flew"), ((At(Step) - At(0.0)) / Frame).Equals(Velocity, 160.0));
+		TestTrue(What + TEXT(": the last frame as the clip goes on"), ((At(1.0) - At(1.0 - Step)) / Frame).Equals(End, 160.0));
+		double Fastest = 0.0;
+		for (double Share = 0.0; Share <= 1.0; Share += 0.05)
+		{
+			TestTrue(What + TEXT(": never past the wall"), At(Share).X <= Way.X + 1.0);
+			Fastest = FMath::Max(Fastest, (At(FMath::Min(Share + 0.05, 1.0)).X - At(Share).X) / (0.05 * Seconds));
+		}
+		TestTrue(What + TEXT(": not dragged to the wall"), Fastest <= FMath::Max(Velocity.X * 1.25, 450.0));
+	}
+	const FVector Short(5.0, 0.0, 30.0);
+	const FVector Falling(0.0, 0.0, -260.0);
+	const double Turned = ARCatch::Seconds(Short, Falling);
+	const auto Height = [&](double Seconds) { return ARCatch::Position(FVector::ZeroVector, Falling, Short, FVector::ZeroVector, Turned, Seconds / Turned).Z; };
+	constexpr double Moment = 0.001;
+	TestEqual(TEXT("a fall is turned round no harder than MaxLift"), (Height(2.0 * Moment) - 2.0 * Height(Moment)) / FMath::Square(Moment), ARCatch::MaxLift, 200.0);
+	TestTrue(TEXT("a fall that ends at the ledge anyway takes no longer"), ARCatch::Seconds(FVector(10.0, 0.0, -40.0), FVector(200.0, 0.0, -400.0)) < 0.2);
+	const FVector TooFast = ARCatch::Carried(FVector(20.0, 0.0, 0.0), FVector(700.0, 0.0, -200.0), 0.35);
+	TestEqual(TEXT("right in front of the wall: only what it can brake"), TooFast.X, 142.9, 0.1);
+	TestEqual(TEXT("falling is kept"), TooFast.Z, -200.0);
 	return true;
 }
 

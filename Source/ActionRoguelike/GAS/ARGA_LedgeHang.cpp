@@ -6,6 +6,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Animation/ARCatchWarp.h"
 #include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "Character/ARPlayerCharacter.h"
@@ -27,6 +28,8 @@ namespace
 {
 	const FName WarpTargetName(TEXT("LedgeHang"));
 	const FName DropTurnTargetName(TEXT("LedgeHangTurn"));
+	/** A body in the air starts a grab clip this long before the hands are on the edge (s): the arms are on their way up. Before that they swing down. */
+	constexpr float GrabReachTime = 0.11f;
 	/** When the hands take the edge in the drop clip (s): the body is in line with it by then, or the hands would slide. */
 	constexpr float DropTurnTime = 0.267f;
 	/** The pack's clip is a sped-up one: its feet move 34 cm in a frame. */
@@ -244,20 +247,30 @@ void UARGA_LedgeHang::Grab()
 	const bool bMoves = Movement->Velocity.Size2D() > MovingSpeed;
 	const EARGrabFrom From = bInAir ? (Movement->Velocity.Z > 0.0 ? EARGrabFrom::Rise : EARGrabFrom::Fall) : bMoves ? EARGrabFrom::Move : EARGrabFrom::Stand;
 	const FGrabStart Fixed{GrabAnim, bInAir ? GrabStartInAir : bMoves ? GrabTakeoffTime : 0.f};
-	const FGrabStart Start = PickGrab(From, Fixed);
+	FGrabStart Start = PickGrab(From, Fixed);
 
 	const FVector HangFeet = ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward);
+	const FVector Velocity = Movement->Velocity;
 	const float ContactTime = GetContactTime(Start.Clip);
-	// A picked clip may start late: its hands would shoot up to the edge if they had less time than those of GrabAnim.
-	const float Rate = bInAir ? GrabRateInAir * FMath::Min(1.f, (ContactTime - Start.Time) / (GrabContactTime - GrabStartInAir)) : 1.f;
+	float Rate = 1.f;
+	float Seconds = 0.f;
+	if (bInAir)
+	{
+		// A picked clip may start late: its hands would shoot up to the edge if they had less time than those of GrabAnim.
+		Seconds = FMath::Max(ContactTime - Start.Time, GrabContactTime - GrabStartInAir) / GrabRateInAir;
+		Start.Time = FMath::Max(Start.Time, ContactTime - GrabReachTime);
+		Rate = (ContactTime - Start.Time) / Seconds;
+	}
 	if (UAnimMontage* Montage = PlayGrab(Start, Rate))
 	{
-		if (bInAir)
-		{
-			PlayOnAt(GrabRateInAir, (ContactTime - Start.Time) / Rate);
-		}
 		// Not before the feet leave the floor: they would slide.
 		WarpFeetTo(WarpTargetName, HangFeet, Ledge.Inward, Montage, bInAir ? Start.Time : FMath::Max(Start.Time, GrabTakeoffTime), ContactTime);
+		UMotionWarpingComponent* Warping = Character->FindComponentByClass<UMotionWarpingComponent>();
+		if (bInAir && Warping)
+		{
+			PlayOnAt(GrabRateInAir, Seconds);
+			UARCatchWarp::Add(*Warping, *Montage, Start.Time, ContactTime, WarpTargetName, Velocity, Seconds);
+		}
 		return;
 	}
 	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);

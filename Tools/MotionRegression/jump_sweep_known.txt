@@ -1,0 +1,164 @@
+flat h0 sprint 300: foot in the wall
+gap h0 gap200 sprint -25: foot in the wall
+gap h0 gap200 sprint 100: foot in the wall
+gap h0 gap200 sprint 15: foot in the wall
+gap h0 gap200 walk 100: pulled up by nothing
+gap h0 gap200 walk 15: foot jumps
+gap h0 gap200 walk 15: pulled up by nothing
+gap h0 gap350 sprint -25: foot in the wall
+gap h0 gap350 sprint 100: foot in the wall
+gap h0 gap350 sprint 15: foot in the wall
+gap h120 gap200 jog -25: foot jumps
+gap h120 gap200 jog 100: foot in the wall
+gap h120 gap200 jog 100: foot jumps
+gap h120 gap200 jog 100: pulled up by nothing
+gap h120 gap200 jog 15: foot jumps
+gap h120 gap200 sprint -25: foot jumps
+gap h120 gap200 sprint 100: foot jumps
+gap h120 gap200 sprint 100: pulled up by nothing
+gap h120 gap200 sprint 15: foot jumps
+gap h120 gap200 walk -25: foot jumps
+gap h120 gap200 walk 100: foot jumps
+gap h120 gap350 jog -25: foot jumps
+gap h120 gap350 jog 100: foot jumps
+gap h120 gap350 jog 100: pulled up by nothing
+gap h120 gap350 jog 15: foot jumps
+gap h120 gap350 sprint -25: foot jumps
+gap h120 gap350 sprint -25: pulled up by nothing
+gap h120 gap350 sprint 100: foot jumps
+gap h120 gap350 sprint 15: foot jumps
+gap h120 gap350 sprint 15: pulled up by nothing
+gap h180 gap200 jog -25: foot jumps
+gap h180 gap200 jog 15: foot jumps
+gap h180 gap200 sprint -25: foot jumps
+gap h180 gap200 sprint 15: foot jumps
+gap h180 gap200 walk -25: foot jumps
+gap h180 gap200 walk -25: pulled up by nothing
+gap h180 gap200 walk 100: foot jumps
+gap h180 gap200 walk 15: pulled up by nothing
+gap h180 gap350 jog 100: foot jumps
+gap h180 gap350 jog 100: pulled up by nothing
+gap h180 gap350 jog 15: foot jumps
+gap h180 gap350 jog 15: pulled up by nothing
+gap h180 gap350 sprint -25: foot jumps
+gap h180 gap350 sprint 15: foot jumps
+gap h250 gap200 jog -25: foot jumps
+gap h250 gap200 jog 15: foot jumps
+gap h250 gap200 sprint -25: foot jumps
+gap h250 gap200 sprint -25: hand jumps
+gap h250 gap200 sprint 15: foot jumps
+gap h250 gap200 walk -25: foot jumps
+gap h250 gap200 walk 100: foot jumps
+gap h250 gap350 sprint -25: foot jumps
+gap h250 gap350 sprint 15: foot jumps
+gap h300 gap200 jog -25: pulled up by nothing
+gap h300 gap200 jog 100: pulled up by nothing
+gap h300 gap200 jog 15: hand jumps
+gap h300 gap200 jog 15: pulled up by nothing
+gap h300 gap200 sprint -25: pulled up by nothing
+gap h300 gap200 sprint 100: pulled up by nothing
+gap h300 gap200 sprint 15: pulled up by nothing
+gap h300 gap200 walk -25: pulled up by nothing
+gap h300 gap200 walk 100: pulled up by nothing
+gap h300 gap200 walk 15: floats in the air
+gap h300 gap200 walk 15: pulled up by nothing
+gap h300 gap350 jog -25: pulled up by nothing
+gap h300 gap350 jog 100: pulled up by nothing
+gap h300 gap350 jog 15: pulled up by nothing
+gap h300 gap350 sprint -25: pulled up by nothing
+gap h300 gap350 sprint 100: pulled up by nothing
+gap h300 gap350 sprint 15: pulled up by nothing
+gap h350 gap200 jog 100: pulled up by nothing
+gap h350 gap200 jog 15: pulled up by nothing
+gap h350 gap200 sprint 100: pulled up by nothing
+gap h350 gap200 walk -25: pulled up by nothing
+gap h350 gap200 walk 100: pulled up by nothing
+gap h350 gap200 walk 15: pulled up by nothing
+gap h350 gap350 jog -25: pulled up by nothing
+gap h350 gap350 jog 100: pulled up by nothing
+gap h350 gap350 jog 15: pulled up by nothing
+gap h350 gap350 sprint -25: pulled up by nothing
+gap h350 gap350 sprint 100: pulled up by nothing
+gap h350 gap350 sprint 15: pulled up by nothing
+gap h60 gap200 walk 100: foot jumps
+gap h60 gap200 walk 100: pulled up by nothing
+wall h120 jog 100: body stops for a frame
+wall h120 jog 250: body stops for a frame
+wall h120 jog 450: body stops for a frame
+wall h120 sprint 150: body stops for a frame
+wall h120 sprint 350: body stops for a frame
+wall h120 sprint 600: body is dragged
+wall h120 sprint 600: body stops for a frame
+wall h120 thin jog 100: body stops for a frame
+wall h120 thin jog 250: body stops for a frame
+wall h120 thin jog 450: body stops for a frame
+wall h120 thin sprint 150: body stops for a frame
+wall h120 thin sprint 150: foot jumps
+wall h120 thin sprint 350: body stops for a frame
+wall h120 thin sprint 600: body stops for a frame
+wall h120 thin walk 150: body is dragged
+wall h120 thin walk 300: body is dragged
+wall h140 thin jog 100: body stops for a frame
+wall h140 thin jog 250: body stops for a frame
+wall h140 thin jog 450: body stops for a frame
+wall h140 thin sprint 150: body stops for a frame
+wall h140 thin sprint 350: body stops for a frame
+wall h140 thin sprint 600: body stops for a frame
+wall h140 thin walk 150: body is dragged
+wall h140 thin walk 300: body is dragged
+wall h150 ang25 jog 220: body stops for a frame
+wall h150 ang45 jog 220: body stops for a frame
+wall h150 jog 100: body stops for a frame
+wall h150 jog 250: body stops for a frame
+wall h150 jog 450: body stops for a frame
+wall h150 jog 450: pulled up by nothing
+wall h150 sprint 150: body stops for a frame
+wall h150 sprint 350: body stops for a frame
+wall h150 sprint 350: pulled up by nothing
+wall h150 sprint 600: body is dragged
+wall h150 sprint 600: body stops for a frame
+wall h180 walk 300: pulled up by nothing
+wall h300 ang45 jog 220: does not get there
+wall h300 ang45 walk 120: body is dragged
+wall h300 ang45 walk 120: does not get there
+wall h300 jog 450: pulled up by nothing
+wall h300 sprint 350: pulled up by nothing
+wall h300 sprint 600: pulled up by nothing
+wall h300 walk 150: pulled up by nothing
+wall h300 walk 300: pulled up by nothing
+wall h350 jog 450: pulled up by nothing
+wall h350 sprint 350: pulled up by nothing
+wall h350 sprint 600: pulled up by nothing
+wall h350 walk 150: pulled up by nothing
+wall h350 walk 300: pulled up by nothing
+wall h60 jog 100: body stops for a frame
+wall h60 jog 250: body stops for a frame
+wall h60 jog 450: body stops for a frame
+wall h60 sprint 150: body stops for a frame
+wall h60 sprint 350: body stops for a frame
+wall h60 sprint 600: body is dragged
+wall h60 sprint 600: body stops for a frame
+wall h60 thin jog 100: body stops for a frame
+wall h60 thin jog 250: body stops for a frame
+wall h60 thin jog 450: body stops for a frame
+wall h60 thin sprint 150: body stops for a frame
+wall h60 thin sprint 350: body stops for a frame
+wall h60 thin sprint 600: body stops for a frame
+wall h60 thin walk 300: foot jumps
+wall h60 walk 300: foot jumps
+wall h90 ang25 jog 220: body stops for a frame
+wall h90 ang45 jog 220: body stops for a frame
+wall h90 jog 100: body stops for a frame
+wall h90 jog 250: body stops for a frame
+wall h90 jog 450: body stops for a frame
+wall h90 sprint 150: body stops for a frame
+wall h90 sprint 350: body stops for a frame
+wall h90 sprint 600: body is dragged
+wall h90 sprint 600: body stops for a frame
+wall h90 thin jog 100: body stops for a frame
+wall h90 thin jog 100: foot jumps
+wall h90 thin jog 250: body stops for a frame
+wall h90 thin jog 450: body stops for a frame
+wall h90 thin sprint 150: body stops for a frame
+wall h90 thin sprint 350: body stops for a frame
+wall h90 thin sprint 600: body stops for a frame

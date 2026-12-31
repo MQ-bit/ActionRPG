@@ -5,11 +5,13 @@
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/ARCatchWarp.h"
 #include "Animation/ARRiseWarp.h"
 #include "Character/ARParkourIKComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Core/ARCatch.h"
 #include "Core/ARParkour.h"
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
@@ -96,7 +98,7 @@ void UARGaspTraversalComponent::SyncState(bool bFromGround)
 	if (bTraversing == bTagged || !Warping || !ParkourIK || !ASC)
 	{
 		// The replay on the start frame has its own play rate.
-		UpdateSprintEase();
+		UpdatePlayRate();
 		return;
 	}
 	// GASP replays the montage on the start frame, interrupting the first play without ending traversal (ADR-23).
@@ -106,6 +108,7 @@ void UARGaspTraversalComponent::SyncState(bool bFromGround)
 	}
 	bTagged = bTraversing;
 	EaseMontage = nullptr;
+	CatchMontage = nullptr;
 	if (bTraversing)
 	{
 		StartFrame = GFrameCounter;
@@ -123,7 +126,10 @@ void UARGaspTraversalComponent::SyncState(bool bFromGround)
 			const FARTraversalClip& Clip = GetClip(Montage);
 			// IK and both warps need the original ledge before the missing-bone offset moves the target.
 			BeginIK(Montage, Clip, Obstacle);
-			WarpReachOntoLedge(Montage, Clip);
+			if (bFromGround || !CatchLedge(Montage, Clip))
+			{
+				WarpReachOntoLedge(Montage, Clip);
+			}
 			WarpRiseOntoLedge(Montage, Clip);
 			ARTraversalClip::OffsetWarpTargetsForMissingBones(*Player, *Warping, *Montage);
 			if (bFromGround)
@@ -205,6 +211,54 @@ void UARGaspTraversalComponent::WarpReachOntoLedge(UAnimMontage* Montage, const 
 	PendingReachBone = Clip.WarpBone;
 	// A hand that only passes over the edge needs the height there, and pulling the body forward as well whips the trailing leg (ADR-75).
 	bPendingReachRiseOnly = Clip.GetContactTime() <= 0.f;
+}
+
+bool UARGaspTraversalComponent::CatchLedge(UAnimMontage* Montage, const FARTraversalClip& Clip)
+{
+	PendingReachMontage = nullptr;
+	const FMotionWarpingTarget* FrontLedge = Warping->FindWarpTarget(FrontLedgeName);
+	const UAnimInstance* Anim = GetAnimInstance();
+	const float Now = Anim ? Anim->Montage_GetPosition(Montage) : 0.f;
+	if (!FrontLedge || !Anim || Now < Clip.WarpStart || Now >= Clip.WarpEnd)
+	{
+		return false;
+	}
+	const AARPlayerCharacter* Player = GetPlayer();
+	const FTransform Ledge = FrontLedge->GetTargetTrasform();
+	FVector Way = Ledge.GetLocation() - Ledge.GetUnitAxis(EAxis::X) * Clip.LedgeAheadAtWarpEnd - Player->GetActorLocation();
+	Way.Z = Ledge.GetLocation().Z - Clip.LedgeAboveRootAtWarpEnd - FloorZ();
+	const float ClipSeconds = Clip.WarpEnd - Now;
+	const float Seconds = FMath::Max<float>(ARCatch::Seconds(Way, Player->GetVelocity()), ClipSeconds);
+	UARCatchWarp* Warp = UARCatchWarp::Add(*Warping, *Montage, Clip.WarpStart, Clip.WarpEnd, FrontLedgeName, Player->GetVelocity(), Seconds);
+	Warp->WarpPointAnimProvider = EWarpPointAnimProvider::Bone;
+	Warp->WarpPointAnimBoneName = Clip.WarpBone;
+	Warp->bWarpRotation = Clip.bWarpTurns;
+	UE_LOG(LogTraversalReach, Verbose, TEXT("%s catch from %.3f window %.3f..%.3f way %s velocity %s in %.3f s"),
+		*Montage->GetName(), Now, Clip.WarpStart, Clip.WarpEnd, *Way.ToCompactString(), *Player->GetVelocity().ToCompactString(), Seconds);
+	CatchMontage = Montage;
+	CatchEnd = Clip.WarpEnd;
+	CatchRate = ClipSeconds / Seconds;
+	SetComponentTickEnabled(true);
+	UpdateCatchRate();
+	return true;
+}
+
+void UARGaspTraversalComponent::UpdateCatchRate()
+{
+	UAnimInstance* Anim = GetAnimInstance();
+	UAnimMontage* Montage = CatchMontage.Get();
+	if (!Montage || !Anim)
+	{
+		SetComponentTickEnabled(false);
+		return;
+	}
+	const bool bArrived = Anim->Montage_GetPosition(Montage) >= CatchEnd;
+	Anim->Montage_SetPlayRate(Montage, bArrived ? 1.f : CatchRate);
+	if (bArrived)
+	{
+		CatchMontage = nullptr;
+		SetComponentTickEnabled(false);
+	}
 }
 
 void UARGaspTraversalComponent::AddPendingReachWarp(UMotionWarpingComponent* WarpingComponent)
@@ -300,7 +354,12 @@ void UARGaspTraversalComponent::BeginSprintEase(UAnimMontage* Montage, const FAR
 void UARGaspTraversalComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	UpdateSprintEase();
+	UpdatePlayRate();
+}
+
+void UARGaspTraversalComponent::UpdatePlayRate()
+{
+	CatchMontage.IsValid() ? UpdateCatchRate() : UpdateSprintEase();
 }
 
 void UARGaspTraversalComponent::UpdateSprintEase()
