@@ -1,5 +1,5 @@
 # Runs the jump sweep (jump_sweep.py) in headless editors and judges the records against jump_sweep_known.txt.
-# Exit code: 0 = nothing new looks wrong, 1 = something new, 2 = could not run (editor open, timeout, no summary).
+# Exit code: 0 = nothing new looks wrong, 1 = something new, 2 = could not run (editor open, timeout, no summary, missing records).
 # Two editors share the work, at once when the memory allows it (about 7 GB each): 4 minutes instead of 7.
 # -Only "wall h90 jog 100;gap h120 gap200 sprint 100" runs just those, -Film saves pictures of them, -Write makes the records the accepted list.
 param([int]$TimeoutSeconds = 1200, [string]$Only = "", [switch]$Film, [switch]$Write)
@@ -57,5 +57,6 @@ if ($Failed) { exit 2 }
 # Typed: a single string would be splatted letter by letter.
 [string[]]$Arguments = $Runs | ForEach-Object { "$($_.Name).json" }
 if ($Write) { $Arguments += "--write" }
+if ($Only) { $Arguments += "--only=$Only" }
 python "$PSScriptRoot\judge_jump_sweep.py" @Arguments
 exit $LASTEXITCODE
