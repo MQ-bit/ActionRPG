@@ -531,7 +531,7 @@ bool FARParkourBufferedJumpTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("running press, wait fell through at once, on the ground: jumps"), JumpsAfterLostBuffer(false, 0.05, true));
 	TestTrue(TEXT("at the age limit: still jumps"), JumpsAfterLostBuffer(false, ARParkour::LostPressJumpSeconds, true));
 	TestFalse(TEXT("older press: no late jump"), JumpsAfterLostBuffer(false, 0.3, true));
-	TestFalse(TEXT("off the ground (ran off a ledge): no jump"), JumpsAfterLostBuffer(false, 0.05, false));
+	TestFalse(TEXT("fallen too far off a ledge: no jump"), JumpsAfterLostBuffer(false, 0.05, false));
 	TestFalse(TEXT("pressed during a move: ADR-14 keeps it from becoming a jump"), JumpsAfterLostBuffer(true, 0.05, true));
 	return true;
 }
