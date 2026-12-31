@@ -1,4 +1,4 @@
-"""Jump sweep (headless editor, PIE on L_Parkour): one press of the jump key in 275 situations, the body recorded frame by frame.
+"""Jump sweep (headless editor, PIE on L_Parkour): one press of the jump key in 300 situations, the body recorded frame by frame.
 
 The motion regression judges chosen moves and the shape test where the body ends up. This one looks for moves that look wrong anywhere:
 wall height and depth, gaps, drops, angles, gaits and press distances are gone through, and judge_jump_sweep.py goes over the records.
@@ -28,12 +28,12 @@ def situations():
         name = "%s h%d%s%s%s %s %d" % (kind, height, " thin" if depth < 100 else "", " gap%d" % gap if gap else "", " ang%d" % angle if angle else "", gait, press)
         found.append({"name": name, "kind": kind, "gait": gait, "press": press, "h": height, "depth": depth, "gap": gap, "ang": angle})
 
-    for height, depth in [(h, 900) for h in (60, 90, 120, 150, 180, 220, 260, 300, 350)] + [(h, 30) for h in (60, 90, 120, 140)]:
+    for height, depth in [(h, 900) for h in (60, 90, 120, 150, 180, 220, 260, 300, 350, 400)] + [(h, 30) for h in (60, 90, 120, 140)]:
         for gait, distances in PRESS.items():
             for press in distances:
                 add("wall", gait, press, height, depth)
     for gap in (200, 350):
-        for height in (0, 60, 120, 180, 250, 300, 350):
+        for height in (0, 60, 120, 180, 250, 300, 350, 400):
             for gait in MOVING:
                 if gait != "walk" or gap < 350:
                     for press in (100, 15, -25):  # below 0: just past the edge

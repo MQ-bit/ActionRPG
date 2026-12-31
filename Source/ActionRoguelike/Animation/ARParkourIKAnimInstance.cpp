@@ -1071,10 +1071,12 @@ void UARParkourIKAnimInstance::UpdateSoles(bool bParkourActive, float DeltaSecon
 	const ACharacter* Character = Cast<ACharacter>(GetOwningActor());
 	const UARCharacterMovementComponent* Movement = Character ? Cast<UARCharacterMovementComponent>(Character->GetCharacterMovement()) : nullptr;
 	LandedFeetLeft = Movement && Movement->IsFalling() ? LandedFeetSeconds : FMath::Max(LandedFeetLeft - DeltaSeconds, 0.f);
-	const bool bOnGround = CVarCrouchedFeet.GetValueOnGameThread() && !bParkourActive && Movement && Movement->UsesGaspLocomotion() && Movement->IsMovingOnGround()
+	const bool bLocomotion = CVarCrouchedFeet.GetValueOnGameThread() && !bParkourActive && Movement && Movement->UsesGaspLocomotion()
 		&& Movement->GetSlidePhase() == EARSlidePhase::None && GetWorld();
-	const bool bCrouched = bOnGround && Character->bIsCrouched;
-	const bool bLanded = bOnGround && !bCrouched && LandedFeetLeft > 0.f;
+	const bool bCrouched = bLocomotion && Movement->IsMovingOnGround() && Character->bIsCrouched;
+	// From just before the touchdown: the weight has to be in by then.
+	const bool bLanding = bLocomotion && Movement->IsFalling() && Movement->Velocity.Z < 0.0;
+	const bool bLanded = bLanding || (bLocomotion && Movement->IsMovingOnGround() && !bCrouched && LandedFeetLeft > 0.f);
 	TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(ARPose_CrouchedFeetFloor, bCrouched || bLanded);
 	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
 	if (bCrouched || bLanded)
@@ -1087,11 +1089,12 @@ void UARParkourIKAnimInstance::UpdateSoles(bool bParkourActive, float DeltaSecon
 		if (bCrouched || bLanded)
 		{
 			FPlane Floor;
-			bFloor = FindSoleFloor(*GetOwningComponent(), *Movement, Side, Floor);
+			const FVector Ball = GetOwningComponent()->GetSocketLocation(BallBone[Side]);
+			// A falling body passes the edge it came from: only what is under it is a floor to land on.
+			bFloor = FindSoleFloor(*GetOwningComponent(), *Movement, Side, Floor) && (!bLanding || HeightAt(Floor, Ball) <= Movement->GetActorFeetLocation().Z);
 			if (bFloor)
 			{
 				// Last frame's plane, not its height: a slope is followed at once, only an edge is eased.
-				const FVector Ball = GetOwningComponent()->GetSocketLocation(BallBone[Side]);
 				const double Height = HeightAt(Floor, Ball);
 				const double Eased = Proxy.SoleAlpha[Side] > 0.f ? FMath::FInterpConstantTo(HeightAt(Proxy.SoleFloor[Side], Ball), Height, DeltaSeconds, CrouchedFloorSpeed) : Height;
 				Proxy.SoleFloor[Side] = FPlane(FVector(Ball.X, Ball.Y, Eased), Floor.GetNormal());

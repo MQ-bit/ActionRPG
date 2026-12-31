@@ -1377,7 +1377,9 @@ bool AARPlayerCharacter::TryTraversal()
 
 bool AARPlayerCharacter::TryLedgeHang()
 {
-	return !UsesAimView() && AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_LedgeHang.GetTag()));
+	const UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
+	return LedgeHang && !UsesAimView() && (!GetCharacterMovement()->IsFalling() || LedgeHang->IsInReachFrom(FallStartZ - GetCapsuleComponent()->GetScaledCapsuleHalfHeight()))
+		&& AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_LedgeHang.GetTag()));
 }
 
 bool AARPlayerCharacter::StandUpNow()
@@ -1527,6 +1529,10 @@ bool AARPlayerCharacter::ShouldRunUpToHang(const UARGA_LedgeHang& LedgeHang, dou
 		return true;
 	}
 
+	if (!LedgeHang.IsHeightInReach(Height, Speed))
+	{
+		return false;
+	}
 	const double ToGrab = Distance - LedgeHang.GetReach();
 	const auto Carry = [&](double MaxFallSpeed) { return ARLedgeHang::CatchCarry(Height, Speed, Movement->JumpZVelocity, -Movement->GetGravityZ(), MaxFallSpeed); };
 	const double Farthest = Carry(UE_BIG_NUMBER);

@@ -646,6 +646,19 @@ bool FARLedgeHangCatchTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a 300 cm wall within reach"), Catches(50.0, 100.0, 0.0));
 	TestFalse(TEXT("too far away"), Catches(50.0, 200.0, 0.0));
 	TestFalse(TEXT("jumped from a floor from which it can be climbed"), Catches(80.0, 100.0, 40.0));
+
+	// Feet at the top of the jump: over them the ledge is no higher than one that is grabbed from the floor.
+	constexpr double TopOfJump = 90.0;
+	TestFalse(TEXT("300 cm over raised feet, 390 over the floor"), Catches(TopOfJump, 100.0, -90.0));
+	TestFalse(TEXT("nor with another press in the air"), F.Ability()->IsInReachFrom(-90.0));
+	TestTrue(TEXT("350 over the floor, the way a jump did it so far"), Catches(TopOfJump, 100.0, -50.0) && F.Ability()->IsInReachFrom(-50.0));
+	IConsoleVariable* WallKick = IConsoleManager::Get().FindConsoleVariable(TEXT("ar.Parkour.WallKick"));
+	const bool bBefore = WallKick->GetBool();
+	ON_SCOPE_EXIT { WallKick->Set(bBefore); };
+	WallKick->Set(true);
+	TestFalse(TEXT("a body that can kick has to kick for that one"), Catches(TopOfJump, 100.0, -50.0) || F.Ability()->IsInReachFrom(-50.0) || F.Ability()->IsHeightInReach(350.0, 200.0));
+	TestTrue(TEXT("which takes a run"), F.Ability()->IsHeightInReach(350.0, 500.0) && !F.Ability()->IsHeightInReach(400.0, 500.0));
+	TestTrue(TEXT("310 cm: the jump alone"), Catches(TopOfJump, 100.0, -10.0));
 	return true;
 }
 
@@ -1481,8 +1494,8 @@ bool FARLedgeHangRunUpTest::RunTest(const FString& Parameters)
 		{TEXT("a kerb: jumps at once"), 190.f, 30.f, 1.f, false, false},
 		{TEXT("a ledge to hang from: runs up to it and grabs it"), 190.f, 300.f, 1.f, true, true},
 		{TEXT("the same with a gap before it: jumps at once"), 230.f, 120.f, 1.f, false, false, true},
-		{TEXT("a ledge that takes a jump: runs up to it and catches it"), 190.f, 390.f, 1.f, true, true},
-		{TEXT("a wall too high even for that: jumps at once"), 190.f, 450.f, 1.f, false, false},
+		{TEXT("a ledge that takes a jump: runs up to it and catches it"), 190.f, 350.f, 1.f, true, true},
+		{TEXT("a wall too high even for that: jumps at once"), 190.f, 390.f, 1.f, false, false},
 	};
 	for (const FCase& Case : Cases)
 	{

@@ -14,6 +14,12 @@
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "Types/TagTypes.h"
 
+namespace
+{
+	/** Slower than any step (cm/s): a body in the air that something has stopped. */
+	constexpr double BlockedSpeed = 20.0;
+}
+
 UARGaspAnimInstance::UARGaspAnimInstance()
 {
 	const auto Load = [](const TCHAR* Package) { return FPackageName::DoesPackageExist(Package) ? LoadObject<UPoseSearchDatabase>(nullptr, Package) : nullptr; };
@@ -83,6 +89,7 @@ void UARGaspAnimInstance::NativeInitializeAnimation()
 	{
 		return;
 	}
+	LegTurners.Reset();
 	// Set on the nodes of this instance, so the plugin's graph asset stays as it is.
 	for (const FStructProperty* NodeProperty : AnimClass->GetAnimNodeProperties())
 	{
@@ -92,6 +99,11 @@ void UARGaspAnimInstance::NativeInitializeAnimation()
 			Scale.bClampResult = true;
 			Scale.ClampMin = 0.f;
 			Scale.ClampMax = MaxStrideScale;
+		}
+		else if (NodeProperty->Struct->IsChildOf(FAnimNode_OrientationWarping::StaticStruct()))
+		{
+			FAnimNode_OrientationWarping* Node = NodeProperty->ContainerPtrToValuePtr<FAnimNode_OrientationWarping>(this);
+			LegTurners.Emplace(Node, NodeProperty->ContainerPtrToValuePtr<FAnimNode_OrientationWarping>(GetClass()->GetDefaultObject())->MinRootMotionSpeedThreshold);
 		}
 		else if (NodeProperty->Struct->IsChildOf(FAnimNode_FootPlacement::StaticStruct()))
 		{
@@ -184,6 +196,13 @@ void UARGaspAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 		// In a hang the feet stand on nothing: the node still moves the pelvis after them, and the hands leave the ledge with it.
 		const bool bHanging = bInAir && IsSlotActive(AnimNames.AnimationSlotName);
 		FootPlacement->PelvisSettings.MaxOffset = bHanging ? 0.f : AuthoredMaxPelvisOffset;
+	}
+
+	// A jump against a wall stops while its clip runs on. The direction of no speed is noise: turned after it, the legs cross.
+	const bool bBlocked = bInAir && CharacterInfo.Velocity.Size2D() < BlockedSpeed;
+	for (const auto& [Node, MinClipSpeed] : LegTurners)
+	{
+		Node->MinRootMotionSpeedThreshold = bBlocked ? UE_BIG_NUMBER : MinClipSpeed;
 	}
 
 	const bool bPivotClip = BlendStack.DatabaseTags.Contains(AnimNames.PivotsTag);

@@ -114,6 +114,9 @@ private:
 	FAnimNode_FootPlacement* FootPlacement = nullptr;
 	float AuthoredMaxPelvisOffset = 0.f;
 
+	/** The graph's nodes that turn the legs the way the body moves, each with the clip speed (cm/s) from which it does. */
+	TArray<TPair<FAnimNode_OrientationWarping*, float>> LegTurners;
+
 	/** How far (cm) the left foot is in front of the right one, the way the body faces, and how fast (cm/s) that grows. */
 	double LeftAheadCm = 0.0;
 	double LeftAheadSpeed = 0.0;
