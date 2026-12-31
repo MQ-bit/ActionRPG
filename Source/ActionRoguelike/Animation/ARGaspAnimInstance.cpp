@@ -53,6 +53,13 @@ EOffsetRootBoneMode UARGaspAnimInstance::GetOffsetRootRotationModeWithAimLock() 
 		: EOffsetRootBoneMode::Accumulate;
 }
 
+EOffsetRootBoneMode UARGaspAnimInstance::GetOffsetRootTranslationMode() const
+{
+	// The clip below a montage has not run: it brings no root motion on its first frame, and Interpolate would leave the body behind (ADR-79).
+	// The graph asks before this update, so bWasInMontage is the last one's.
+	return bWasInMontage ? EOffsetRootBoneMode::Release : Super::GetOffsetRootTranslationMode();
+}
+
 float UARGaspAnimInstance::GetOffsetRootMaxRotationError() const
 {
 	return RotationMode == RotationTags::Aim && !IsInPistolStance() ? AimMaxLegLag : -1.f;
@@ -157,6 +164,7 @@ void UARGaspAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeThreadSafeUpdateAnimation(DeltaSeconds);
 	RefreshMovingJump();
+	bWasInMontage = IsSlotActive(AnimNames.AnimationSlotName);
 	// The plugin never writes this field, so the struct default is its value outside the aim.
 	CharacterInfo.MaxTurnInPlaceAngle = RotationMode == RotationTags::Aim ? AimTurnInPlaceAngle : FCharacterInfo().MaxTurnInPlaceAngle;
 

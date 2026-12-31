@@ -42,6 +42,7 @@ protected:
 	virtual void NativeThreadSafeUpdateAnimation(float DeltaSeconds) override;
 	virtual void RefreshMotionMatchingMovement(const FAnimUpdateContext& Context, const FAnimNodeReference& Node) override;
 	virtual FFloatInterval GetMatchingPlayRate() const override;
+	virtual EOffsetRootBoneMode GetOffsetRootTranslationMode() const override;
 
 	/**
 	 * What a jump in motion is picked from while it rises: one take-off clip each, from where its foot has left the ground, with the left
@@ -123,6 +124,9 @@ private:
 
 	/** Whether the body moved up through the air at the last update. */
 	bool bWasRising = false;
+
+	/** Whether a montage had the body at the last update. */
+	bool bWasInMontage = false;
 
 	void RefreshMovingJump();
 
