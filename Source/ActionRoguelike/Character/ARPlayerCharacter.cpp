@@ -1285,7 +1285,7 @@ void AARPlayerCharacter::OnJumpInput()
 		ClearParkourBuffer();
 		return;
 	}
-	if (bWasCrouched)
+	if (bWasCrouched && !WaitsForTakeoff())
 	{
 		PlayCrouchTransition(false);
 		return;
@@ -1330,8 +1330,27 @@ bool AARPlayerCharacter::TryParkour()
 	return AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Parkour.GetTag()));
 }
 
+bool AARPlayerCharacter::WaitsForTakeoff() const
+{
+	if (!GetCharacterMovement()->IsMovingOnGround() || !ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector()))
+	{
+		return false;
+	}
+	const FTraversalCheckInputs Check = GetTraversalCheckInputs();
+	const FVector From = GetActorLocation() + Check.TraceOriginOffset;
+	const FVector To = From + Check.TraceForwardDirection * Check.TraceForwardDistance + Check.TraceEndOffset;
+	const double RunUp = ARParkourProbe::TakeoffRunUp(*this, From, To, Check.TraceRadius, Check.TraceHalfHeight);
+	return RunUp > 0.0 && ARParkourProbe::FloorAhead(*this, RunUp)
+		&& ARParkourProbe::TraversalEndFits(*this, From, To, Check.TraceRadius, Check.TraceHalfHeight)
+		&& ARParkourProbe::TraversalRunwayFits(*this, From, To, Check.TraceRadius, Check.TraceHalfHeight);
+}
+
 bool AARPlayerCharacter::TryTraversal()
 {
+	if (WaitsForTakeoff())
+	{
+		return false;
+	}
 	const FTraversalCheckInputs Check = GetTraversalCheckInputs();
 	const FVector From = GetActorLocation() + Check.TraceOriginOffset;
 	const FVector To = From + Check.TraceForwardDirection * Check.TraceForwardDistance + Check.TraceEndOffset;
@@ -1464,6 +1483,10 @@ FVector AARPlayerCharacter::GetHeldPush() const
 
 bool AARPlayerCharacter::ShouldRunUp() const
 {
+	if (WaitsForTakeoff())
+	{
+		return true;
+	}
 	if (!GetCharacterMovement()->IsMovingOnGround() || !ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector()))
 	{
 		return false;
@@ -1555,6 +1578,10 @@ void AARPlayerCharacter::ParkourBufferTick()
 		{
 			Jump();
 		}
+	}
+	else if (WaitsForTakeoff())
+	{
+		ParkourBufferEnd = FMath::Max(ParkourBufferEnd, ParkourJumpPressTime + ARParkour::MaxTakeoffWaitSeconds);
 	}
 }
 
