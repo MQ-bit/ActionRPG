@@ -121,6 +121,9 @@ private:
 	 */
 	void UpdateWallClearance(bool bParkourActive, float DeltaSeconds);
 
+	/** On the way out of the air to a hang the proxy spreads the unfolding of the body over that way; see ARCatch::UnfoldShift. */
+	void UpdateUnfold(const class UARParkourIKComponent* IK, const UAnimInstance* Main, float DeltaSeconds);
+
 	/** 0..1 weight of the smoothed legs while falling fast; see UpdateAirLegs. */
 	float AirLegAlpha = 0.f;
 

@@ -1399,4 +1399,31 @@ bool FARLedgeHangRunUpTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangUnfoldTest, "ActionRoguelike.LedgeHang.Unfold", AR_TEST_FLAGS)
+bool FARLedgeHangUnfoldTest::RunTest(const FString& Parameters)
+{
+	// As measured: the clip's blend lifts the pelvis from 66 to 98 cm over the feet in the first 9 of 21 frames.
+	constexpr double From = 66.0;
+	constexpr double To = 98.0;
+	constexpr double Speed = 40.0;
+	constexpr int32 Frames = 21;
+	const auto Raw = [](int32 Frame) { return FMath::Lerp(From, To, FMath::SmoothStep(0.0, 9.0, double(Frame))); };
+	const auto Shift = [&](int32 Frame) { return ARCatch::UnfoldShift(Raw(Frame), From, Speed, To, Frames / 60.0, double(Frame) / Frames); };
+	double FastestRaw = 0.0;
+	double Fastest = 0.0;
+	for (int32 Frame = 1; Frame <= Frames; ++Frame)
+	{
+		FastestRaw = FMath::Max(FastestRaw, (Raw(Frame) - Raw(Frame - 1)) * 60.0);
+		Fastest = FMath::Max(Fastest, (Raw(Frame) + Shift(Frame) - Raw(Frame - 1) - Shift(Frame - 1)) * 60.0);
+	}
+	TestTrue(TEXT("the pelvis starts where it was"), FMath::Abs(Shift(0)) < 0.01);
+	TestTrue(TEXT("and ends with the clip"), FMath::Abs(Shift(Frames)) < 0.01);
+	TestTrue(TEXT("it rises at half the speed"), Fastest < 0.5 * FastestRaw);
+	TestTrue(TEXT("a clip that ends elsewhere still takes over without a jump"), FMath::Abs(ARCatch::UnfoldShift(90.0, From, Speed, To, 0.35, 1.0)) < 0.01);
+
+	TestEqual(TEXT("all of it at the top of the jump"), ARCatch::UnfoldWeight(0.0), 1.0);
+	TestEqual(TEXT("none in a fast fall"), ARCatch::UnfoldWeight(-300.0), 0.0);
+	return true;
+}
+
 #endif

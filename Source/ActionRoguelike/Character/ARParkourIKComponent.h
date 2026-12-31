@@ -10,6 +10,19 @@ class UAnimInstance;
 class UAnimMontage;
 class UPrimitiveComponent;
 
+/** The way of a body in the air to a hang, in which it unfolds: from Start to End of the montage (s), which takes Seconds. */
+struct FARUnfold
+{
+	TWeakObjectPtr<UAnimMontage> Montage;
+	float Start = 0.f;
+	float End = 0.f;
+	float Seconds = 0.f;
+	float Weight = 0.f;
+
+	/** How much of the way is done, unset before and after it. */
+	TOptional<float> GetShare(const UAnimInstance* MainAnimInstance) const;
+};
+
 /**
  * Parkour IK targets for the length of a parkour montage: the hands' places on the ledge edge and the ledge itself for the feet.
  * Filled by the parkour ability or the GASP traversal; the post-process anim instance (UARParkourIKAnimInstance) reads them. A hand
@@ -52,6 +65,10 @@ public:
 	void SetMaxPushSpeed(float CmPerSecond) { MaxPushSpeed = CmPerSecond; }
 	float GetMaxPushSpeed() const { return MaxPushSpeed; }
 
+	/** Independent of Begin and End: a grab needs none of the ledge's targets. */
+	void SetUnfold(const FARUnfold& InUnfold) { Unfold = InUnfold; }
+	const FARUnfold& GetUnfold() const { return Unfold; }
+
 	/** True while the montage plays within its last WindowSeconds (not in its blend-out: it no longer counts as playing): the feet may be planted on the ledge then. */
 	bool InFinalPhase(const UAnimInstance* MainAnimInstance, float WindowSeconds) const;
 
@@ -69,6 +86,7 @@ private:
 	FVector WidenMax = FVector::ZeroVector;
 	FVector Inward = FVector::ZeroVector;
 	TWeakObjectPtr<UAnimMontage> Montage;
+	FARUnfold Unfold;
 	float Ramp = 0.15f;
 	FVector Targets[2] = {FVector::ZeroVector, FVector::ZeroVector};
 	float WindowStart[2] = {0.f, 0.f};

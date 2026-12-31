@@ -10,6 +10,7 @@ namespace ARLedgeHang
 	/** Where the clips are baked to have the body: the ledge above the bottom of the capsule, and the wall in front of its axis (ADR-33, ADR-39). */
 	constexpr double LedgeAboveFeet = 198.0;
 	constexpr double WallDistance = 33.0;
+	constexpr double PelvisAboveFeet = 98.0;
 	/** The climb first puts the feet on the wall here. */
 	constexpr double BraceBelowLedge = 150.0;
 	/** The legs hang lower than the capsule: nothing may be this far under it. */

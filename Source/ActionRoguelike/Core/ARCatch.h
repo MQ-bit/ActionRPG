@@ -39,4 +39,25 @@ namespace ARCatch
 	{
 		return FMath::CubicInterp(From, Velocity * Seconds, To, EndVelocity * Seconds, FMath::Clamp(Share, 0.0, 1.0));
 	}
+
+	/** A body that already falls this fast (cm/s) unfolds as the clip has it: spread out, it would shoot up at the end instead. */
+	constexpr double UnfoldFallSpeed = 100.0;
+	constexpr double NoUnfoldFallSpeed = 200.0;
+	/** From this share of the way on the clip takes over again. */
+	constexpr double UnfoldTail = 0.7;
+
+	/**
+	 * Upward shift of the pelvis on the way to a hang, so that the tucked body of a jump unfolds all the way there and not in the clip's short blend (ADR-81).
+	 * Heights of the pelvis over the feet: Raw as animated now, From and Speed as the way began, To in the hang.
+	 */
+	inline double UnfoldShift(double Raw, double From, double Speed, double To, double Seconds, double Share)
+	{
+		const double At = FMath::Clamp(Share, 0.0, 1.0);
+		return FMath::CubicInterp(From, Speed * Seconds, To, 0.0, At) - Raw + FMath::SmoothStep(UnfoldTail, 1.0, At) * (Raw - To);
+	}
+
+	inline double UnfoldWeight(double VelocityZ)
+	{
+		return FMath::GetMappedRangeValueClamped(FVector2d(-NoUnfoldFallSpeed, -UnfoldFallSpeed), FVector2d(0.0, 1.0), VelocityZ);
+	}
 }

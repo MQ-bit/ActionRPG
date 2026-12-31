@@ -13,6 +13,8 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ARCatch.h"
+#include "Core/ARLedgeHang.h"
 #include "Core/ARMovement.h"
 #include "Core/ARParkour.h"
 #include "Core/ARTurnSteps.h"
@@ -94,6 +96,11 @@ namespace
 	const FName LowerArmBone[2] = {TEXT("lowerarm_l"), TEXT("lowerarm_r")};
 	const FName HeadBone = TEXT("head");
 	const FName NeckBone[3] = {TEXT("neck_01"), TEXT("neck_02"), HeadBone};
+
+	TAutoConsoleVariable<bool> CVarUnfold(TEXT("ar.Parkour.Unfold"), true,
+		TEXT("1 spreads the unfolding of a jumping body over its way to a hang, 0 leaves it to the blend into the grab clip."));
+	/** How fast (cm/s) the pelvis goes back to the animation when a grab is broken off. */
+	constexpr float UnfoldReleaseSpeed = 150.f;
 
 	TAutoConsoleVariable<bool> CVarAirLegSmoothing(TEXT("ar.Movement.AirLegSmoothing"), true,
 		TEXT("Low-passes the legs while falling fast (0 = off, for A/B measurements)."));
@@ -262,6 +269,15 @@ namespace
 		FVector TouchElbow[2] = {FVector::ZeroVector, FVector::ZeroVector};
 		float HandAlpha[2] = {0.f, 0.f};
 		float LeanAngle = 0.f;
+		/** The way to a hang (set on the game thread; see UpdateUnfold), and the upward shift (cm) of the pelvis last frame. */
+		TOptional<float> UnfoldShare;
+		float UnfoldSeconds = 0.f;
+		float UnfoldWeight = 0.f;
+		/** Height (cm) of the pelvis over the feet in the last frame before that way, how fast it changed, and how long (s) that frame was. */
+		float PelvisHeight = 0.f;
+		float PelvisSpeed = 0.f;
+		float PoseSeconds = 0.f;
+		float UnfoldShift = 0.f;
 		/** Weight of the smoothed legs (set on the game thread), and the low-passed local rotations of AirLegBone. */
 		float AirLegAlpha = 0.f;
 		FQuat AirLeg[2][4];
@@ -291,13 +307,14 @@ namespace
 			{
 				const bool bClear = WallAlpha > 0.f && !WallNormal.IsNearlyZero();
 				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f && PistolTwistAlpha <= 0.f && TurnStepAlpha <= 0.f && SoleAlpha[0] <= 0.f && SoleAlpha[1] <= 0.f
-					&& HandTurn[0].IsIdentity(0.f) && HandTurn[1].IsIdentity(0.f))
+					&& HandTurn[0].IsIdentity(0.f) && HandTurn[1].IsIdentity(0.f) && !UnfoldShare && UnfoldShift == 0.f)
 				{
 					bHasAirLeg = false;
 					TurnSteps.Reset();
 					return false;
 				}
 				EvaluateAnimationNode_WithRoot(Output, InRootNode);
+				Unfold(Output.Pose);
 				SmoothAirLegs(Output.Pose);
 				LimitWaistTwists(Output.Pose);
 				StepFeet(Output.Pose);
@@ -313,6 +330,7 @@ namespace
 				return true;
 			}
 			EvaluateAnimationNode_WithRoot(Output, InRootNode);
+			Unfold(Output.Pose);
 			// A catch from the air: the smoothed legs ease out into it instead of snapping.
 			SmoothAirLegs(Output.Pose);
 			TurnSteps.Reset();
@@ -331,6 +349,22 @@ namespace
 			}
 			ClearFingers(Output.Pose);
 			return true;
+		}
+
+		void Unfold(FCompactPose& Local)
+		{
+			const FCompactPoseBoneIndex Pelvis = FindBone(Local, PelvisBone);
+			if ((!UnfoldShare && UnfoldShift == 0.f) || !Pelvis.IsValid() || Pelvis.GetInt() == 0)
+			{
+				return;
+			}
+			FCSPose<FCompactPose> Pose;
+			Pose.InitPose(Local);
+			UnfoldShift = UnfoldShare
+				? UnfoldWeight * ARCatch::UnfoldShift(Pose.GetComponentSpaceTransform(Pelvis).GetLocation().Z, PelvisHeight, PelvisSpeed, ARLedgeHang::PelvisAboveFeet, UnfoldSeconds, *UnfoldShare)
+				: FMath::FInterpConstantTo(UnfoldShift, 0.f, GetDeltaSeconds(), UnfoldReleaseSpeed);
+			const FTransform Parent = Pose.GetComponentSpaceTransform(Local.GetParentBoneIndex(Pelvis));
+			Local[Pelvis].AddToTranslation(Parent.InverseTransformVectorNoScale(FVector::UpVector * UnfoldShift));
 		}
 
 		void SmoothAirLegs(FCompactPose& Local)
@@ -868,6 +902,7 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		UpdateFoot(Side, bActive ? IK : nullptr, DeltaSeconds);
 		UpdateHandPush(Side, bActive ? IK : nullptr, DeltaSeconds);
 	}
+	UpdateUnfold(IK, Main, DeltaSeconds);
 	UpdateWallClearance(bActive, DeltaSeconds);
 	UpdateAirLegs(bActive, DeltaSeconds);
 	UpdateSoles(bActive, DeltaSeconds);
@@ -907,6 +942,22 @@ void UARParkourIKAnimInstance::UpdateWaistTwist(bool bParkourActive, float Delta
 		PistolTrim = FRotator(FMath::Clamp(PistolTrim.Pitch, -PistolTrimMaxDegrees, PistolTrimMaxDegrees), FMath::Clamp(PistolTrim.Yaw, -PistolTrimMaxDegrees, PistolTrimMaxDegrees), 0.f);
 	}
 	Proxy.PistolAim = GetSkelMeshComponent()->GetComponentTransform().InverseTransformVectorNoScale((Aim + PistolTrim).Vector());
+}
+
+void UARParkourIKAnimInstance::UpdateUnfold(const UARParkourIKComponent* IK, const UAnimInstance* Main, float DeltaSeconds)
+{
+	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
+	if (!Proxy.UnfoldShare)
+	{
+		// The mesh still has last frame's pose, not yet shifted in the first frame of a grab.
+		const float Height = GetOwningComponent()->GetSocketTransform(PelvisBone, RTS_Component).GetLocation().Z;
+		Proxy.PelvisSpeed = Proxy.PoseSeconds > 0.f ? (Height - Proxy.PelvisHeight) / Proxy.PoseSeconds : 0.f;
+		Proxy.PelvisHeight = Height;
+	}
+	Proxy.PoseSeconds = DeltaSeconds;
+	Proxy.UnfoldShare = IK && CVarUnfold.GetValueOnGameThread() ? IK->GetUnfold().GetShare(Main) : TOptional<float>();
+	Proxy.UnfoldSeconds = IK ? IK->GetUnfold().Seconds : 0.f;
+	Proxy.UnfoldWeight = IK ? IK->GetUnfold().Weight : 0.f;
 }
 
 void UARParkourIKAnimInstance::UpdateAirLegs(bool bParkourActive, float DeltaSeconds)
