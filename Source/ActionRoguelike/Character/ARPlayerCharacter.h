@@ -325,6 +325,7 @@ protected:
 
 	/** From the take-off of a jump until it lands or anything else takes over. */
 	bool bInJump = false;
+	bool bRunningJump = false;
 	double JumpFloorZ = 0.0;
 
 	FTimerHandle ParkourBufferTimer;

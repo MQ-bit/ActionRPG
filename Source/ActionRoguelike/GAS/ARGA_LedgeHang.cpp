@@ -41,12 +41,7 @@ namespace
 	constexpr float WallRunTouchTime = 0.833f;
 	/** A faster run plays the clip faster, up to this: beyond it the steps on the wall look rushed. */
 	constexpr float WallRunMaxRate = 1.2f;
-	TAutoConsoleVariable<bool> CVarWallKick(TEXT("ar.Parkour.WallKick"), false, TEXT("1 lets a jumping body kick the wall it reaches to get to a ledge it cannot jump to (trial)."));
-
-	double HighestCatch()
-	{
-		return ARLedgeHang::HighestCatch(CVarWallKick.GetValueOnGameThread());
-	}
+	TAutoConsoleVariable<bool> CVarWallKick(TEXT("ar.Parkour.WallKick"), true, TEXT("Allow a running jump to kick off the wall above normal grab height."));
 
 	const FName BallBone[2] = {TEXT("ball_l"), TEXT("ball_r")};
 	const FName PelvisBone(TEXT("pelvis"));
@@ -191,7 +186,7 @@ bool UARGA_LedgeHang::CanCatchInJump(double FloorZ) const
 	const ACharacter* Character = GetCharacter();
 	FARHangLedge Found;
 	if (!Character || !ARParkourProbe::FindHangLedge(*Character, Reach, Found) || Found.Edge.Z - FloorZ <= ARParkour::MantleMaxHeight
-		|| Found.Edge.Z - FloorZ > HighestCatch())
+		|| Found.Edge.Z - FloorZ > ARLedgeHang::MaxLedgeHeight)
 	{
 		return false;
 	}
@@ -204,12 +199,12 @@ bool UARGA_LedgeHang::IsInReachFrom(double FloorZ) const
 {
 	const ACharacter* Character = GetCharacter();
 	FARHangLedge Found;
-	return Character && ARParkourProbe::FindHangLedge(*Character, Reach, Found) && Found.Edge.Z - FloorZ <= HighestCatch();
+	return Character && ARParkourProbe::FindHangLedge(*Character, Reach, Found) && Found.Edge.Z - FloorZ <= ARLedgeHang::MaxLedgeHeight;
 }
 
 bool UARGA_LedgeHang::IsHeightInReach(double LedgeHeight, double Speed) const
 {
-	return LedgeHeight <= HighestCatch() || ARLedgeHang::IsWallRunHeight(LedgeHeight, Speed);
+	return LedgeHeight <= ARLedgeHang::MaxLedgeHeight || ARLedgeHang::IsWallRunHeight(LedgeHeight, Speed);
 }
 
 bool UARGA_LedgeHang::KickWall(double FloorZ)
