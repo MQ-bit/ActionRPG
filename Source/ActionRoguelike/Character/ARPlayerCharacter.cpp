@@ -888,7 +888,7 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
 	{
 		UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
-		LedgeHang->ClimbOn(Push);
+		LedgeHang->ClimbOn(Push, Y > FMath::Abs(X));
 		LedgeHang->Shimmy(Push);
 		if (bHangUpDownReady && FMath::Abs(Y) > FMath::Max(FMath::Abs(X), 0.5f))
 		{
@@ -1454,8 +1454,12 @@ void AARPlayerCharacter::OnJumped_Implementation()
 {
 	Super::OnJumped_Implementation();
 	bInJump = true;
+	// Steering in mid-air cannot turn a standing or walking jump into a wall kick.
+	bRunningJump = !bWalking && GetVelocity().Size2D() >= ARLedgeHang::MinWallRunSpeed;
 	// Off an edge the body has already dropped a little.
 	JumpFloorZ = FallStartZ - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	// Not only from the next tick on: in a long frame a run gets too near the wall to kick it.
+	CatchInJump();
 }
 
 bool AARPlayerCharacter::CanJumpWhileFalling() const
@@ -1472,7 +1476,9 @@ void AARPlayerCharacter::CatchInJump()
 	}
 	UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
 	const bool bSteersIntoIt = !UsesAimView() && !IsBodyBusy() && ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector());
-	if ((LedgeHang && !UsesAimView() && LedgeHang->KickWall(JumpFloorZ)) || (LedgeHang && LedgeHang->CanCatchInJump(JumpFloorZ) && TryLedgeHang()) || (bSteersIntoIt && TryTraversal()))
+	if ((bRunningJump && LedgeHang && !UsesAimView() && LedgeHang->KickWall(JumpFloorZ))
+		|| (LedgeHang && LedgeHang->CanCatchInJump(JumpFloorZ) && TryLedgeHang())
+		|| (bSteersIntoIt && TryTraversal()))
 	{
 		LockOn->Release();
 	}

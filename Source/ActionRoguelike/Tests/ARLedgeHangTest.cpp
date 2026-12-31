@@ -651,14 +651,12 @@ bool FARLedgeHangCatchTest::RunTest(const FString& Parameters)
 	constexpr double TopOfJump = 90.0;
 	TestFalse(TEXT("300 cm over raised feet, 390 over the floor"), Catches(TopOfJump, 100.0, -90.0));
 	TestFalse(TEXT("nor with another press in the air"), F.Ability()->IsInReachFrom(-90.0));
-	TestTrue(TEXT("350 over the floor, the way a jump did it so far"), Catches(TopOfJump, 100.0, -50.0) && F.Ability()->IsInReachFrom(-50.0));
-	IConsoleVariable* WallKick = IConsoleManager::Get().FindConsoleVariable(TEXT("ar.Parkour.WallKick"));
-	const bool bBefore = WallKick->GetBool();
-	ON_SCOPE_EXIT { WallKick->Set(bBefore); };
-	WallKick->Set(true);
-	TestFalse(TEXT("a body that can kick has to kick for that one"), Catches(TopOfJump, 100.0, -50.0) || F.Ability()->IsInReachFrom(-50.0) || F.Ability()->IsHeightInReach(350.0, 200.0));
-	TestTrue(TEXT("which takes a run"), F.Ability()->IsHeightInReach(350.0, 500.0) && !F.Ability()->IsHeightInReach(400.0, 500.0));
-	TestTrue(TEXT("310 cm: the jump alone"), Catches(TopOfJump, 100.0, -10.0));
+	TestTrue(TEXT("320 cm from take-off is still in reach"), Catches(TopOfJump, 100.0, -20.0) && F.Ability()->IsInReachFrom(-20.0));
+	TestFalse(TEXT("350 cm: no automatic grab even at running speed"), Catches(TopOfJump, 100.0, -50.0));
+	TestFalse(TEXT("a second press cannot replace the kick"), F.Ability()->IsInReachFrom(-50.0));
+	TestFalse(TEXT("no run-up from a stand or walk"), F.Ability()->IsHeightInReach(350.0, 0.0) || F.Ability()->IsHeightInReach(350.0, 200.0));
+	TestTrue(TEXT("a run can reach 350 cm"), F.Ability()->IsHeightInReach(350.0, 500.0));
+	TestFalse(TEXT("400 cm is too high even at a run"), F.Ability()->IsHeightInReach(400.0, 500.0));
 	return true;
 }
 
@@ -1045,6 +1043,23 @@ bool FARLedgeHangKeysTest::RunTest(const FString& Parameters)
 	F.Ability()->LetGo();
 	Wall->Destroy();
 
+	for (const float Yaw : {45.f, -45.f})
+	{
+		const FString Turned = FString::Printf(TEXT("a wall turned by %.0f degrees: "), Yaw);
+		const FRotator Facing(0.f, Yaw, 0.f);
+		AActor* Slanted = F.AddBox(Facing.Vector() * (FARLedgeHangFixture::WallX + 150.f) + FVector(0.f, 0.f, 150.f), FVector(150.f, 300.f, 150.f));
+		Slanted->SetActorRotation(Facing);
+		F.Actor->SetActorLocationAndRotation(FVector(0.f, 0.f, 98.f), Facing, false, nullptr, ETeleportType::ResetPhysics);
+		F.Tick(0.1f);
+		TestTrue(Turned + TEXT("grabs"), F.TryHang());
+		for (int32 Step = 0; Step < 125 && F.HasHangTags(); ++Step)
+		{
+			F.HoldKeys(0.f, 1.f, 0.02f);
+		}
+		TestTrue(Turned + TEXT("up held since before the hang climbs"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), 300.0, 4.0));
+		Slanted->Destroy();
+	}
+
 	// The same view with the wall on its right: up moves along it, right points into it.
 	F.AddBox(FVector(0.f, FARLedgeHangFixture::WallX + 150.f, 150.f), FVector(300.f, 150.f, 150.f));
 	F.Actor->SetActorLocationAndRotation(FVector(0.f, 0.f, 98.f), FRotator(0.f, 90.f, 0.f), false, nullptr, ETeleportType::ResetPhysics);
@@ -1426,9 +1441,10 @@ bool FARLedgeHangKickTest::RunTest(const FString& Parameters)
 {
 	FARLedgeHangFixture F;
 	if (!F.Init(*this)) { return false; }
-	const auto JumpAt = [&F](double Speed, double FeetZ = 85.0)
+	const auto JumpAt = [&F](double Speed, double Distance = 150.0)
 	{
-		F.Actor->SetActorLocationAndRotation(FVector(FARLedgeHangFixture::WallX - 150.0, 0.0, FeetZ + 96.0), FRotator::ZeroRotator, false, nullptr, ETeleportType::ResetPhysics);
+		const double Height = 85.0 + F.Actor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		F.Actor->SetActorLocationAndRotation(FVector(FARLedgeHangFixture::WallX - Distance, 0.0, Height), FRotator::ZeroRotator, false, nullptr, ETeleportType::ResetPhysics);
 		F.Actor->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 		F.Actor->GetCharacterMovement()->Velocity = FVector(Speed, 0.0, 80.0);
 	};
@@ -1456,12 +1472,18 @@ bool FARLedgeHangKickTest::RunTest(const FString& Parameters)
 
 	IConsoleVariable* Switch = IConsoleManager::Get().FindConsoleVariable(TEXT("ar.Parkour.WallKick"));
 	if (!TestNotNull(TEXT("the switch"), Switch) || !TestNotNull(TEXT("ledge hang ability instance"), F.Ability())) { return false; }
+	TestTrue(TEXT("the wall kick is enabled by default"), Switch->GetDefaultValue().ToBool());
 	const bool bWas = Switch->GetBool();
+	ON_SCOPE_EXIT { Switch->Set(bWas); };
 	// Without a skeleton the hips are read where the mesh is.
 	F.Actor->GetMesh()->SetRelativeLocation(FVector::ZeroVector);
 	JumpAt(515.0);
 	Switch->Set(false);
 	TestFalse(TEXT("switched off: no kick"), F.Ability()->KickWall(0.0));
+	JumpAt(515.0, 100.0);
+	TestTrue(TEXT("the ledge is within reach of the raised feet"), F.Finds());
+	TestFalse(TEXT("disabling the kick cannot restore a plain grab"), F.Ability()->CanCatchInJump(0.0) || F.Ability()->IsInReachFrom(0.0));
+	JumpAt(515.0);
 	Switch->Set(true);
 	const FObjectProperty* Clips = FindFProperty<FObjectProperty>(UARGA_LedgeHang::StaticClass(), TEXT("KickAnim"));
 	if (!TestNotNull(TEXT("the clips to kick with"), Clips)) { return false; }
@@ -1475,9 +1497,43 @@ bool FARLedgeHangKickTest::RunTest(const FString& Parameters)
 	SetClips(NewObject<UAnimSequence>());
 	TestTrue(TEXT("switched on: kicks"), F.Ability()->KickWall(0.0) && F.HasHangTags());
 	TestFalse(TEXT("only once"), F.Ability()->KickWall(0.0));
-	Switch->Set(bWas);
 	F.Tick(1.f);
 	TestEqual(TEXT("ends in the hang"), F.FeetZ(), 350.0 - ARLedgeHang::LedgeAboveFeet, 1.5);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangKickTakeOffTest, "ActionRoguelike.LedgeHang.KickAtTakeOff", AR_TEST_FLAGS)
+bool FARLedgeHangKickTakeOffTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
+	F.AddWall(350.f);
+	UCharacterMovementComponent* Movement = F.Actor->GetCharacterMovement();
+	FindFProperty<FBoolProperty>(Movement->GetClass(), TEXT("bGaspLocomotion"))->SetPropertyValue_InContainer(Movement, true);
+	F.Actor->GetMesh()->SetRelativeLocation(FVector::ZeroVector);
+	const FObjectProperty* Clips = FindFProperty<FObjectProperty>(UARGA_LedgeHang::StaticClass(), TEXT("KickAnim"));
+	if (!TestNotNull(TEXT("the clips to kick with"), Clips) || !TestNotNull(TEXT("ledge hang ability instance"), F.Ability())) { return false; }
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		Clips->SetObjectPropertyValue_InContainer(F.Ability(), NewObject<UAnimSequence>(), Side);
+	}
+	const auto TakeOffAt = [&F, Movement](double Speed)
+	{
+		F.Actor->SetActorLocationAndRotation(FVector(FARLedgeHangFixture::WallX - 120.0, 0.0, 98.0), FRotator::ZeroRotator, false, nullptr, ETeleportType::ResetPhysics);
+		Movement->SetMovementMode(MOVE_Falling);
+		Movement->Velocity = FVector(Speed, 0.0, 420.0);
+		F.Actor->OnJumped();
+	};
+
+	TakeOffAt(200.0);
+	Movement->Velocity.X = 515.0;
+	F.Tick(0.06f);
+	TestFalse(TEXT("a walking jump sped up in the air does not kick"), F.HasHangTags());
+
+	TakeOffAt(515.0);
+	TestTrue(TEXT("a run kicks from the take-off on, not a frame later"), F.HasHangTags());
+	F.Tick(1.f);
+	TestEqual(TEXT("and hangs from the ledge"), F.FeetZ(), 350.0 - ARLedgeHang::LedgeAboveFeet, 1.5);
 	return true;
 }
 
@@ -1494,7 +1550,8 @@ bool FARLedgeHangRunUpTest::RunTest(const FString& Parameters)
 		{TEXT("a kerb: jumps at once"), 190.f, 30.f, 1.f, false, false},
 		{TEXT("a ledge to hang from: runs up to it and grabs it"), 190.f, 300.f, 1.f, true, true},
 		{TEXT("the same with a gap before it: jumps at once"), 230.f, 120.f, 1.f, false, false, true},
-		{TEXT("a ledge that takes a jump: runs up to it and catches it"), 190.f, 350.f, 1.f, true, true},
+		{TEXT("standing at a 350 cm wall: jumps without a grab"), 70.f, 350.f, 0.f, false, false},
+		{TEXT("below running speed at a 350 cm wall: jumps at once"), 190.f, 350.f, 1.f, false, false},
 		{TEXT("a wall too high even for that: jumps at once"), 190.f, 390.f, 1.f, false, false},
 	};
 	for (const FCase& Case : Cases)
@@ -1525,7 +1582,11 @@ bool FARLedgeHangRunUpTest::RunTest(const FString& Parameters)
 			bJumped |= F.Mode() == MOVE_Falling;
 			bHung |= F.HasHangTags();
 		}
-		TestTrue(FString(Case.Name) + TEXT(" (the press is not lost)"), Case.bHangs ? bHung : bJumped);
+		TestEqual(FString(Case.Name) + TEXT(" (grabs the ledge)"), bHung, Case.bHangs);
+		if (!Case.bHangs)
+		{
+			TestTrue(FString(Case.Name) + TEXT(" (the press is not lost)"), bJumped);
+		}
 	}
 	return true;
 }

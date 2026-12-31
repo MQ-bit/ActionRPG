@@ -5,8 +5,8 @@ One press of the jump key, with the way forward held all the time (stand: from t
 PRESS = {"stand": (70,), "walk": (60, 150, 300), "jog": (100, 250, 450), "sprint": (150, 350, 600)}  # cm before the wall
 RUN_UP = {"stand": 0, "walk": 300, "jog": 380, "sprint": 480}  # cm before the press
 MOVING = ("walk", "jog", "sprint")
-# No one gets to a ledge higher than this over the floor, not even with steps on the wall (ARLedgeHang::MaxWallRunHeight).
-# Written here again on purpose: read from the game, a wrong limit would be right by definition.
+# Heights above the take-off floor (cm). Keep these independent of the game code.
+HIGHEST_PLAIN_GRAB = 320
 HIGHEST_LEDGE = 365
 
 
@@ -27,6 +27,7 @@ def situations():
                 if gait != "walk" or gap < 350:
                     for press in (100, 15, -25):  # below 0: just past the edge
                         add("gap", gait, press, height, 900, gap)
+    add("gap", "sprint", -50, 350, 900, 200)  # the kicking foot has the farthest to go
     for height in (-150, -300):
         for gait in MOVING:
             for press in (40, -25):
@@ -54,7 +55,8 @@ def boxes(case):
 
 def expected_end(case):
     """on top: stands on it. beyond: over it, on the floor behind. below: grabs nothing and comes down. goes on: lands and keeps going."""
-    if case["h"] > HIGHEST_LEDGE:
+    limit = HIGHEST_PLAIN_GRAB if case["gait"] in ("stand", "walk") else HIGHEST_LEDGE
+    if case["h"] > limit:
         return "below"
     if case["kind"] in ("flat", "drop"):
         return "goes on"

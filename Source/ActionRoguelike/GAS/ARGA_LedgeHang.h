@@ -67,7 +67,7 @@ public:
 	void Shimmy(const FVector& Direction);
 
 	/** The key held when the hands take the ledge out of a jump: into the wall climbs on without a stop. Push is in world space; call it as long as the key is held. */
-	void ClimbOn(const FVector& Push);
+	void ClimbOn(const FVector& Push, bool bForwardHeld);
 
 	/** In a jump from the floor at FloorZ: a ledge that is too high to climb from there is within reach. */
 	bool CanCatchInJump(double FloorZ) const;
