@@ -17,6 +17,17 @@ namespace
 	constexpr double SideReachCm = 300.0;
 }
 
+TOptional<float> FARUnfold::GetShare(const UAnimInstance* MainAnimInstance) const
+{
+	const UAnimMontage* Playing = Montage.Get();
+	if (!MainAnimInstance || !Playing || End <= Start || !MainAnimInstance->Montage_IsPlaying(Playing))
+	{
+		return {};
+	}
+	const float Share = (MainAnimInstance->Montage_GetPosition(Playing) - Start) / (End - Start);
+	return Share < 1.f ? TOptional<float>(Share) : TOptional<float>();
+}
+
 UARParkourIKComponent::UARParkourIKComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;

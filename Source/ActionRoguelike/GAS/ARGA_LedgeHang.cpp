@@ -11,6 +11,7 @@
 #include "Character/ARParkourIKComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "Core/ARCatch.h"
 #include "Core/ARLedgeHang.h"
 #include "Core/ARMovement.h"
 #include "Core/ARParkour.h"
@@ -270,6 +271,10 @@ void UARGA_LedgeHang::Grab()
 		{
 			PlayOnAt(GrabRateInAir, Seconds);
 			UARCatchWarp::Add(*Warping, *Montage, Start.Time, ContactTime, WarpTargetName, Velocity, Seconds);
+			if (UARParkourIKComponent* IK = Character->FindComponentByClass<UARParkourIKComponent>())
+			{
+				IK->SetUnfold({Montage, Start.Time, ContactTime, Seconds, static_cast<float>(ARCatch::UnfoldWeight(Velocity.Z))});
+			}
 		}
 		return;
 	}
