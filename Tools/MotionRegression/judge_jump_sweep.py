@@ -1,0 +1,151 @@
+"""Goes over the records of jump_sweep.py for moves that look wrong, and compares them with the accepted list (jump_sweep_known.txt).
+
+judge_jump_sweep.py <record.json...>           exit 0: nothing that is not in the list, 1: something new
+judge_jump_sweep.py --write <record.json...>   writes the list from these records
+
+It finds numbers no run, jump or landing on flat floor shows. It does not say that the rest looks natural: film what a change touches.
+"""
+import collections, json, math, os, sys, traceback
+
+KNOWN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jump_sweep_known.txt")
+BONES = ["pelvis", "spine_03", "head", "lowerarm_l", "lowerarm_r", "hand_l", "hand_r", "calf_l", "calf_r", "foot_l", "foot_r", "ball_l", "ball_r"]
+FPS, LANE_HALF = 60, 300
+TIME, MODE, MONTAGE, CLIP, FEET = range(5)
+AT = {bone: 6 + index for index, bone in enumerate(BONES)}
+HANDS, SOLES = ("hand_l", "hand_r"), ("foot_l", "foot_r", "ball_l", "ball_r")
+# The most of a joint's centre that may be in the wall (cm).
+IN_WALL = {"pelvis": ("body", 0), "spine_03": ("body", 0), "head": ("head", 0), "lowerarm_l": ("arm", 4), "lowerarm_r": ("arm", 4), "hand_l": ("hand", 5),
+           "hand_r": ("hand", 5), "calf_l": ("knee", 4), "calf_r": ("knee", 4), "foot_l": ("foot", 4), "foot_r": ("foot", 4)}
+JUMPS_OVER = {"stand": 0, "walk": 200, "jog": 400, "sprint": 500}  # cm of gap
+
+
+def depth_in(box, point, half_width):
+    """How deep the point is in the box, below 0: how far outside."""
+    y0, y1, z0, z1 = box
+    sides = min(point[1] - y0, y1 - point[1]), min(point[2] - z0, z1 - point[2]), half_width - abs(point[0])
+    return min(sides) if min(sides) > 0 else -math.hypot(*(min(side, 0) for side in sides))
+
+
+def longest(flags):
+    """Length and last index of the longest run of true flags."""
+    best, end, run = 0, -1, 0
+    for index, flag in enumerate(flags):
+        run = run + 1 if flag else 0
+        if run > best:
+            best, end = run, index
+    return best, end
+
+
+def judge(record):
+    """{what looks wrong: (how much, frames after the press, the clip)}"""
+    frames, pressed, found = record["frames"], record["pressed"], {}
+    if pressed is None:
+        return {"no press": (1, 0, "")}
+    count, half_width = len(frames), LANE_HALF * (8 / 3 if record["ang"] else 1)
+
+    def put(what, amount, index):
+        if what not in found or amount > found[what][0]:
+            found[what] = (round(amount, 1), index - pressed, frames[index][MONTAGE] or frames[index][CLIP])
+
+    def deepest(frame, bones):
+        return max(depth_in(box, frame[AT[bone]], half_width) for box in record["boxes"] for bone in bones)
+
+    def speed(index, column):
+        return [(frames[index][column][axis] - frames[index - 1][column][axis]) * FPS for axis in range(3)] if index else [0, 0, 0]
+
+    def floor_gap(frame):
+        _, y, z = frame[FEET]
+        return min([z - box[3] for box in record["boxes"] if box[0] - 25 <= y <= box[1] + 25 and z - box[3] > -40] or [999])
+
+    gaps, hands = [floor_gap(frame) for frame in frames], [deepest(frame, HANDS) for frame in frames]
+    touches_nothing = [gaps[i] > 15 and hands[i] < -20 and deepest(frame, SOLES) < -20 for i, frame in enumerate(frames)]
+    body = [speed(i, AT["pelvis"]) for i in range(count)]
+    across, capsule = [math.hypot(*v[:2]) for v in body], [math.hypot(*speed(i, FEET)[:2]) for i in range(count)]
+
+    # The feet pass each other twice, well apart each time.
+    ahead = math.sin(math.radians(record["ang"])), math.cos(math.radians(record["ang"]))
+    side = passes = 0
+    for i, frame in enumerate(frames):
+        if not touches_nothing[i]:
+            side = passes = 0
+            continue
+        apart = sum((frame[AT["foot_l"]][axis] - frame[AT["foot_r"]][axis]) * ahead[axis] for axis in range(2))
+        now = 1 if apart > 20 else -1 if apart < -20 else 0
+        if now and side and now != side:
+            passes += 1
+            if passes >= 2:
+                put("legs run in the air", passes, i)
+        side = now or side
+
+    length, end = longest(i > 0 and gaps[i] > 15 and hands[i] < -20 and abs(speed(i, FEET)[2]) < 36 for i in range(count))
+    if length >= 9:
+        put("floats in the air", length, end)
+
+    # Two frames in a row faster than anyone runs (a sprint is 720), or far faster than it came.
+    limit = 900 if max(across[max(0, pressed - 12):pressed + 1]) > 300 else 600
+    for i in range(pressed + 1, count):
+        if frames[i][MONTAGE] or frames[i][MODE] == "FALLING":
+            if min(across[i], across[i - 1]) > limit:
+                put("body is dragged", min(across[i], across[i - 1]), i)
+
+    for i in range(pressed + 2, count - 1):
+        if capsule[i] > 250 and across[i] < 0.35 * capsule[i] and all(across[k] > 0.7 * capsule[k] for k in (i - 1, i + 1)):
+            put("body stops for a frame", capsule[i] - across[i], i)
+
+    for i in range(max(1, pressed - 5), count):
+        for bone in HANDS + SOLES[:2]:
+            moved = math.dist(*([a - b for a, b in zip(frames[k][AT[bone]], frames[k][AT["pelvis"]])] for k in (i, i - 1)))
+            if moved > 30:
+                put(bone[:4] + " jumps", moved, i)
+
+    for bone, (part, allowed) in IN_WALL.items():
+        depths = [deepest(frame, (bone,)) for frame in frames]
+        length, end = longest(depth > allowed for depth in depths)
+        if length >= 3:
+            worst = max(range(end - length + 1, end + 1), key=depths.__getitem__)
+            put(part + " in the wall", depths[worst], worst)
+
+    for i in range(pressed + 6, count):
+        if all(touches_nothing[i - 4:i + 1]) and body[i][2] - body[i - 4][2] > 150:
+            put("pulled up by nothing", body[i][2] - body[i - 4][2], i)
+
+    _, y, z = frames[-1][FEET]
+    beyond = record["gap"] + (record["depth"] if record["depth"] < 100 else 0)
+    if record["kind"] == "wall" or record["kind"] == "gap" and record["gap"] <= JUMPS_OVER[record["gait"]]:
+        if z < -20 or (z < record["h"] - 20 and y < beyond):
+            put("does not get there", 1, count - 1)
+
+    length, end = longest(i > pressed and record["gait"] != "stand" and frames[i][MODE] == "WALKING" and not frames[i][MONTAGE] and across[i] < 60 for i in range(count))
+    if length >= 15:
+        put("stops with the key held", length, end)
+    return found
+
+
+def main(arguments):
+    write = "--write" in arguments
+    records = [record for path in arguments if path != "--write" for record in json.load(open(path))]
+    found = {(record["name"], what): amount for record in records for what, amount in judge(record).items()}
+    print("%d situations, %d look right" % (len(records), len(records) - len({name for name, _ in found})))
+    for what, number in collections.Counter(what for _, what in found).most_common():
+        print("  %3d %s" % (number, what))
+    if write:
+        with open(KNOWN, "w", encoding="utf-8", newline="\n") as file:
+            file.writelines("%s: %s\n" % key for key in sorted(found))
+        return 0
+    known = {tuple(line.rstrip("\n").split(": ")) for line in open(KNOWN, encoding="utf-8")}
+    new = sorted(set(found) - known)
+    gone = sorted(key for key in known - set(found) if key[0] in {record["name"] for record in records})
+    for key in gone:
+        print("GONE %s: %s" % key)
+    for key in new:
+        print("NEW %s: %s (%s at %+d, %s)" % (*key, *found[key]))
+    print("SUMMARY new %d gone %d known %d" % (len(new), len(gone), len(known)))
+    return 1 if new else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception:
+        traceback.print_exc()
+        sys.exit(2)  # Python's own code for this is 1, which means something new here.
