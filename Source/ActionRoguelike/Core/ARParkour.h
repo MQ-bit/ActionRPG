@@ -500,6 +500,8 @@ namespace ARParkour
 	constexpr float MaxRunUpSeconds = 0.45f;
 	/** Counts for a body that has only just started to move (cm/s). */
 	constexpr float RunUpMinSpeed = 250.f;
+	/** GASP's grounded traversal clips take their last step up to this far (cm) from the obstacle. */
+	constexpr float TraversalLastStepCm = 90.f;
 
 	enum class EBufferedJump : uint8 { Keep, Extend, Drop };
 

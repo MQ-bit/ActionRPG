@@ -191,6 +191,38 @@ bool FARParkourTraversalEndTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourTraversalRunwayTest, "ActionRoguelike.Parkour.TraversalRunway", AR_TEST_FLAGS)
+bool FARParkourTraversalRunwayTest::RunTest(const FString& Parameters)
+{
+	// The body stands on a roof that ends EdgeX in front of it, 300 cm from the wall.
+	struct FCase { const TCHAR* Name; float EdgeX; bool bFits; float StepDown = 0.f; };
+	const FCase Cases[] = {
+		{TEXT("a roof up to the wall"), 300.f, true},
+		{TEXT("a gap the last step reaches over"), 190.f, true},
+		{TEXT("a gap the clip would run across in the air"), 120.f, false},
+		{TEXT("nothing in front of the feet"), 20.f, false},
+		{TEXT("two steps down to the wall"), 100.f, true, 40.f},
+		{TEXT("a drop on the way to the wall"), 100.f, false, 150.f},
+	};
+	for (const FCase& Case : Cases)
+	{
+		FARLedgeHangFixture F;
+		if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
+		const auto AddFloor = [&F](float FromX, float ToX, float TopZ) { F.AddBox(FVector((FromX + ToX) * 0.5f, 0.f, TopZ - 5.f), FVector((ToX - FromX) * 0.5f, 300.f, 5.f)); };
+		AddFloor(-300.f, Case.EdgeX, 300.f);
+		if (Case.StepDown > 0.f)
+		{
+			AddFloor(Case.EdgeX, Case.EdgeX + 100.f, 300.f - Case.StepDown);
+			AddFloor(Case.EdgeX + 100.f, 300.f, 300.f - Case.StepDown * 2.f);
+		}
+		F.AddBox(FVector(400.f, 0.f, 225.f), FVector(100.f, 300.f, 225.f));
+		F.Actor->SetActorLocation(FVector(0.0, 0.0, 398.0), false, nullptr, ETeleportType::ResetPhysics);
+		const FVector From = F.Actor->GetActorLocation();
+		TestEqual(Case.Name, ARParkourProbe::TraversalRunwayFits(*F.Actor, From, From + FVector(380.0, 0.0, 0.0), 30.f, 60.f), Case.bFits);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourWindowTest, "ActionRoguelike.Parkour.Window", AR_TEST_FLAGS)
 bool FARParkourWindowTest::RunTest(const FString& Parameters)
 {

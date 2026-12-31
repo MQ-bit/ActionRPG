@@ -694,7 +694,7 @@ bool ARParkourProbe::FloorAhead(const ACharacter& Character, float DistanceCm)
 	const FVector Forward = Character.GetActorForwardVector().GetSafeNormal2D();
 	const float Radius = Character.GetCapsuleComponent()->GetScaledCapsuleRadius();
 	const float Step = Radius * 0.5f;
-	const double FeetZ = Character.GetActorLocation().Z - Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	double FeetZ = Character.GetActorLocation().Z - Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const float Drop = Character.GetCharacterMovement()->MaxStepHeight;
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARParkourFloorAhead), false, &Character);
 	for (float Along = Step; Along < DistanceCm + Step; Along += Step)
@@ -706,6 +706,7 @@ bool ARParkourProbe::FloorAhead(const ACharacter& Character, float DistanceCm)
 		{
 			return false;
 		}
+		FeetZ = FMath::Min(FeetZ, Support.Location.Z - Radius);
 	}
 	return true;
 }
@@ -780,6 +781,13 @@ bool ARParkourProbe::TraversalEndFits(const ACharacter& Character, const FVector
 	return !World.SweepSingleByChannel(Behind, Top.FrontEdge - Clear + Lift, Top.FarEdge + Clear + Lift, FQuat::Identity, ECC_Visibility,
 			   FCollisionShape::MakeCapsule(Radius, HalfHeight), Params)
 		|| FVector::DotProduct(Behind.Location - Top.FarEdge, Top.Inward) <= Radius * 0.6;
+}
+
+bool ARParkourProbe::TraversalRunwayFits(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight)
+{
+	FTraversalTop Top;
+	return !FindTraversalTop(Character, From, To, SweepRadius, SweepHalfHeight, Top)
+		|| FloorAhead(Character, FVector::DotProduct(Top.FrontEdge - Character.GetActorLocation(), Character.GetActorForwardVector()) - ARParkour::TraversalLastStepCm);
 }
 
 UPrimitiveComponent* ARParkourProbe::FindWindowLintel(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight)

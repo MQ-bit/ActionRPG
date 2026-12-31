@@ -121,6 +121,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UPoseSearchDatabase> MovingJump;
 
+	/** Whether the body moved up through the air at the last update. */
+	bool bWasRising = false;
+
 	void RefreshMovingJump();
 
 	bool IsInPistolStance() const;
