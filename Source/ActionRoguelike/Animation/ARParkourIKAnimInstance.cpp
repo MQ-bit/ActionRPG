@@ -308,7 +308,8 @@ namespace
 				return true;
 			}
 			EvaluateAnimationNode_WithRoot(Output, InRootNode);
-			bHasAirLeg = false;
+			// A catch from the air: the smoothed legs ease out into it instead of snapping.
+			SmoothAirLegs(Output.Pose);
 			TurnSteps.Reset();
 			PutSolesOnFloor(Output.Pose);
 			// A move started holding a prop or a pistol: the twist limit eases out instead of snapping off.

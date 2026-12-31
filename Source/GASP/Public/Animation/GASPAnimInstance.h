@@ -207,7 +207,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BlendStack", meta = (BlueprintThreadSafe))
 	EOffsetRootBoneMode GetOffsetRootRotationMode() const;
 	UFUNCTION(BlueprintPure, Category = "BlendStack", meta = (BlueprintThreadSafe))
-	EOffsetRootBoneMode GetOffsetRootTranslationMode() const;
+	virtual EOffsetRootBoneMode GetOffsetRootTranslationMode() const;
 	UFUNCTION(BlueprintPure, Category = "BlendStack", meta = (BlueprintThreadSafe))
 	float GetOffsetRootTranslationHalfLife() const;
 	UFUNCTION(BlueprintPure, Category = "BlendStack", meta = (BlueprintThreadSafe))

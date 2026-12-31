@@ -1,6 +1,6 @@
 # Runs the jump sweep (jump_sweep.py) in headless editors and judges the records against jump_sweep_known.txt.
 # Exit code: 0 = nothing new looks wrong, 1 = something new, 2 = could not run (editor open, timeout, no summary).
-# Two editors share the work when the memory allows it (about 7 GB each): 4 minutes instead of 7.
+# Two editors share the work, at once when the memory allows it (about 7 GB each): 4 minutes instead of 7.
 # -Only "wall h90 jog 100;gap h120 gap200 sprint 100" runs just those, -Film saves pictures of them, -Write makes the records the accepted list.
 param([int]$TimeoutSeconds = 1200, [string]$Only = "", [switch]$Film, [switch]$Write)
 
@@ -20,7 +20,10 @@ if ($Write -and $Only) {
     Write-Output "could-not-run: -Write needs all situations, not -Only"
     exit 2
 }
-$Parts = if (-not $Only -and (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB -gt 16) { 2 } else { 1 }
+# Always the same two halves: the pose left from one jump shows in the first frames of the next, so the order must not depend on the memory.
+$Parts = if ($Only) { 1 } else { 2 }
+$AtOnce = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB -gt 16
+$Deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 New-Item -ItemType Directory -Force $Out | Out-Null
 $env:SWEEP_ONLY = $Only
 $env:SWEEP_FILM = if ($Film) { "1" } else { "" }
@@ -33,9 +36,10 @@ $Runs = foreach ($Part in 0..($Parts - 1)) {
     $env:SWEEP_PART = "$Part/$Parts"
     $Arguments = @("`"$Project`"", "/Game/Maps/L_Parkour", "-RenderOffScreen", "-ResX=640", "-ResY=360", "-nosound", "-unattended", "-nosplash", "-benchmark", "-fps=60",
         "-ExecCmds=`"py $PSScriptRoot\jump_sweep.py`"", "-ABSLOG=`"$Name.log`"") + $Cheap
-    @{ Name = $Name; Process = Start-Process -FilePath $Editor -ArgumentList $Arguments -PassThru -WindowStyle Hidden }
+    $Process = Start-Process -FilePath $Editor -ArgumentList $Arguments -PassThru -WindowStyle Hidden
+    if (-not $AtOnce) { [void]$Process.WaitForExit([int][Math]::Max(1, ($Deadline - (Get-Date)).TotalMilliseconds)) }
+    @{ Name = $Name; Process = $Process }
 }
-$Deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $Failed = $false
 foreach ($Run in $Runs) {
     if (-not $Run.Process.WaitForExit([int][Math]::Max(1, ($Deadline - (Get-Date)).TotalMilliseconds))) {
