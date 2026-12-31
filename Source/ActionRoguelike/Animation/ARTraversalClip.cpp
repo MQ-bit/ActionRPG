@@ -229,6 +229,7 @@ FARTraversalClip ARTraversalClip::Read(const ACharacter& Character, const UAnimM
 	Clip.WarpEnd = LedgeWindow->EndTime;
 	Clip.LedgeAheadAtWarpEnd = LedgeAhead(AtLedge);
 	Clip.WarpBone = BoneNames[WarpPoint];
+	Clip.bWarpTurns = BoneWarp(*LedgeWindow)->bWarpRotation;
 	Clip.LedgeAboveRootAtWarpEnd = AtLedge[WarpPoint].GetLocation().Z - AtLedge[Root].GetLocation().Z;
 
 	int32 RunFrames[2] = {0, 0};

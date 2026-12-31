@@ -40,7 +40,7 @@ public:
 	/** Stops the traversal only inside a MontageBlendOut notify window (ADR-21). */
 	bool LeaveEarly();
 
-	/** Runs only while a sprint eases into a move. */
+	/** Runs only while a sprint eases into a move or a body in the air is on its way to a ledge. */
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
@@ -57,6 +57,9 @@ private:
 	void WarpRiseOntoLedge(UAnimMontage* Montage, const FARTraversalClip& Clip);
 	/** Lifts the body before the hands reach a ledge much higher than the clip's, so they land on top of it instead of in its face (ADR-24). */
 	void WarpReachOntoLedge(UAnimMontage* Montage, const FARTraversalClip& Clip);
+	/** A body in the air goes to the ledge from its own speed, and the clip slows down until it is there (ADR-78). False: the clip starts outside its warp window. */
+	bool CatchLedge(UAnimMontage* Montage, const FARTraversalClip& Clip);
+	void UpdateCatchRate();
 	/** The reach warp waits for the clip's own FrontLedge warp: added after it, it overrides it where they overlap. */
 	UFUNCTION()
 	void AddPendingReachWarp(UMotionWarpingComponent* WarpingComponent);
@@ -64,6 +67,7 @@ private:
 	/** A sprint keeps its speed into the move and eases to the clip's own (ADR-47). */
 	void BeginSprintEase(UAnimMontage* Montage, const FARTraversalClip& Clip);
 	void UpdateSprintEase();
+	void UpdatePlayRate();
 
 	double FloorZ() const;
 	UAnimInstance* GetAnimInstance() const;
@@ -81,6 +85,9 @@ private:
 	float PendingReachEnd = 0.f;
 	FName PendingReachBone;
 	bool bPendingReachRiseOnly = false;
+	TWeakObjectPtr<UAnimMontage> CatchMontage;
+	float CatchEnd = 0.f;
+	float CatchRate = 1.f;
 	TWeakObjectPtr<UAnimMontage> EaseMontage;
 	float EaseEntrySpeed = 0.f;
 	float EaseClipSpeed = 0.f;

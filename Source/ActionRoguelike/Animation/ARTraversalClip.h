@@ -17,10 +17,11 @@ struct FARTraversalClip
 	FVector HandOffset[2] = {FVector::ZeroVector, FVector::ZeroVector};
 	/** When the first hand passes over the front edge, before WarpEnd; 0: never. */
 	float HandOverEdge = 0.f;
-	/** The FrontLedge warp window, its warp point bone, and how high above and how far ahead of the root the ledge is at its end (cm). */
+	/** The FrontLedge warp window, its warp point bone, whether it turns the body too, and how high above and how far ahead of the root the ledge is at its end (cm). */
 	float WarpStart = 0.f;
 	float WarpEnd = 0.f;
 	FName WarpBone;
+	bool bWarpTurns = false;
 	float LedgeAboveRootAtWarpEnd = 0.f;
 	float LedgeAheadAtWarpEnd = 0.f;
 	/** When the root has finished rising onto the ledge; 0 for a clip that comes down again behind it. */
