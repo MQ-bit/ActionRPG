@@ -10,7 +10,7 @@ It finds numbers no run, jump or landing on flat floor shows. It does not say th
 import collections, json, math, os, sys, traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from jump_situations import expected_end, is_demo, situations
+from jump_situations import HIGHEST_PLAIN_GRAB, expected_end, is_demo, situations
 
 KNOWN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jump_sweep_known.txt")
 BONES = ["pelvis", "spine_03", "head", "lowerarm_l", "lowerarm_r", "hand_l", "hand_r", "calf_l", "calf_r", "foot_l", "foot_r", "ball_l", "ball_r"]
@@ -21,7 +21,7 @@ HANDS, SOLES = ("hand_l", "hand_r"), ("foot_l", "foot_r", "ball_l", "ball_r")
 # The most of a joint's centre that may be in the wall (cm).
 IN_WALL = {"pelvis": ("body", 0), "spine_03": ("body", 0), "head": ("head", 0), "lowerarm_l": ("arm", 4), "lowerarm_r": ("arm", 4), "hand_l": ("hand", 5),
            "hand_r": ("hand", 5), "calf_l": ("knee", 4), "calf_r": ("knee", 4), "foot_l": ("foot", 4), "foot_r": ("foot", 4)}
-NEVER = ("no press", "the press is lost", "grabs what is out of reach", "climbs what is out of reach")
+NEVER = ("no press", "the press is lost", "grabs what is out of reach", "climbs what is out of reach", "climbs without a wall step")
 
 
 def depth_in(box, point, half_width):
@@ -41,6 +41,24 @@ def longest(flags):
     return best, end
 
 
+def steps_on_wall(frames, wall_y, height):
+    """One foot stays against the wall as the body rises, before it can hang by its hands."""
+    for bone in ("ball_l", "ball_r"):
+        planted = 0
+        for previous, frame in zip(frames, frames[1:]):
+            ball = frame[AT[bone]]
+            # The ball joint is about 6 cm off the face. A passing toe slides rapidly, a planted one stays for at least 0.05 s.
+            rising = previous[FEET][2] < frame[FEET][2] < height - 200
+            on_wall = 0 <= wall_y - ball[1] <= 12 and ball[2] > 20
+            if rising and on_wall and math.dist(ball, previous[AT[bone]]) <= 2:
+                planted += 1
+                if planted >= 3:
+                    return True
+            else:
+                planted = 0
+    return False
+
+
 def wrong_end(record):
     """What is wrong with where the jump ended, None: nothing."""
     frames, end = record["frames"][record["pressed"]:], expected_end(record)
@@ -53,7 +71,11 @@ def wrong_end(record):
     past = {"on top": record["gap"], "beyond": record["depth"], "goes on": frames[0][FEET][1] + 50}[end]
     height = 0 if end == "beyond" else record["h"]
     stands = frames[-1][MODE] == "WALKING" and not frames[-1][MONTAGE]
-    return None if stands and y > past and abs(z - height) < 10 else "does not get there"
+    if not (stands and y > past and abs(z - height) < 10):
+        return "does not get there"
+    if end == "on top" and height > HIGHEST_PLAIN_GRAB and not steps_on_wall(frames, record["gap"], height):
+        return "climbs without a wall step"
+    return None
 
 
 def judge(record):

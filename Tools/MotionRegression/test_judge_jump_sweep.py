@@ -53,6 +53,28 @@ class WrongEnd(unittest.TestCase):
         self.assertEqual(self.ends("wall h400 jog 100", walk(-100, 2), (0, 200, "FLYING", "Grab"), walk(200, 402)), "climbs what is out of reach")
         self.assertEqual(self.ends("wall h370 jog 100", walk(-100, 2), (-33, 172, "FLYING", "Grab"), walk(-42, 2)), "grabs what is out of reach")
 
+    def test_a_jump_from_a_stand_or_walk_cannot_grab_350(self):
+        for name in ("wall h350 stand 70", "wall h350 walk 150", "gap h350 gap200 walk 15"):
+            with self.subTest(name=name):
+                self.assertIsNone(self.ends(name, walk(-70, 2), fall(-42, 92), walk(-42, 2)))
+                self.assertEqual(self.ends(name, walk(-70, 2), (-33, 152, "FLYING", "Grab"), walk(-42, 2)), "grabs what is out of reach")
+                self.assertEqual(self.ends(name, walk(-70, 2), fall(-42, 92), walk(300, 352)), "climbs what is out of reach")
+        self.assertIsNone(self.ends("wall h300 walk 150", walk(-150, 2), (-33, 102, "FLYING", "Grab"), walk(100, 302)))
+
+    def test_running_to_350_needs_a_foot_planted_on_the_wall(self):
+        for name in ("wall h350 jog 250", "gap h350 gap200 sprint 15"):
+            with self.subTest(name=name):
+                wall = CASES[name]["gap"]
+                rise = [(wall - 50, z, "FLYING", "Grab") for z in range(60, 100, 5)]
+                jump = record(name, walk(-100, 2), *rise, walk(wall + 100, 352))
+                self.assertEqual(judge.wrong_end(jump), "climbs without a wall step")
+                for frame in jump["frames"][1:-1]:
+                    frame[judge.AT["ball_l"]] = [10, wall - 6, frame[judge.FEET][2] + 30]
+                self.assertEqual(judge.wrong_end(jump), "climbs without a wall step")
+                for frame in jump["frames"][1:-1]:
+                    frame[judge.AT["ball_l"]] = [10, wall - 6, 110]
+                self.assertIsNone(judge.wrong_end(jump))
+
 
 class HipsJump(unittest.TestCase):
     def found(self, *hips):

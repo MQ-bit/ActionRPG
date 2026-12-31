@@ -9,26 +9,10 @@ gap h180 gap350 jog 15: pulled up by nothing
 gap h250 gap200 sprint -25: hand jumps
 gap h300 gap200 jog 15: hand jumps
 gap h300 gap200 walk 15: floats in the air
-gap h350 gap200 jog 100: pulled up by nothing
-gap h350 gap200 jog 15: pulled up by nothing
-gap h350 gap200 sprint 100: pulled up by nothing
-gap h350 gap200 walk -25: pulled up by nothing
-gap h350 gap200 walk 100: pulled up by nothing
-gap h350 gap200 walk 15: pulled up by nothing
-gap h350 gap350 jog -25: pulled up by nothing
-gap h350 gap350 jog 100: pulled up by nothing
-gap h350 gap350 jog 15: pulled up by nothing
-gap h350 gap350 sprint -25: pulled up by nothing
-gap h350 gap350 sprint 100: pulled up by nothing
-gap h350 gap350 sprint 15: pulled up by nothing
 gap h60 gap200 walk 100: pulled up by nothing
 wall h120 thin sprint 150: foot jumps
 wall h150 sprint 350: pulled up by nothing
 wall h180 walk 300: pulled up by nothing
-wall h300 ang45 jog 220: does not get there
 wall h300 ang45 walk 120: body is dragged
-wall h300 ang45 walk 120: does not get there
-wall h350 walk 150: pulled up by nothing
-wall h350 walk 300: pulled up by nothing
 wall h60 thin walk 300: foot jumps
 wall h60 walk 300: foot jumps
