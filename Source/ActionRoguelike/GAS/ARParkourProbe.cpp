@@ -464,6 +464,85 @@ bool ARParkourProbe::FindHangLedge(const ACharacter& Character, float ReachCm, F
 		&& Ctx.PathClear(Ctx.Origin, Out.HangCenter);
 }
 
+namespace
+{
+	/** The wall under Ledge at Z, seen from where a run up it takes off. */
+	bool IsWallFlatAt(const FProbeContext& Ctx, const FARHangLedge& Ledge, double Z)
+	{
+		FVector From = Ledge.Edge - Ledge.Inward * ARLedgeHang::WallRunTakeoffDistance;
+		From.Z = Z;
+		FHitResult Face;
+		return Ctx.Trace(Face, From, From + Ledge.Inward * (ARLedgeHang::WallRunTakeoffDistance + 10.0)) && FMath::Abs(Face.ImpactNormal.Z) <= 0.1f
+			&& Face.Distance >= ARLedgeHang::WallRunTakeoffDistance - 10.0;
+	}
+
+	/** Flat where the feet step, with floor for the run-up and nothing in the way up to the hang. */
+	bool WallRunClear(const FProbeContext& Ctx, const ACharacter& Character, double FloorZ, const FARHangLedge& Ledge)
+	{
+		for (const double Height : ARLedgeHang::WallRunSteps)
+		{
+			if (!IsWallFlatAt(Ctx, Ledge, FloorZ + Height))
+			{
+				return false;
+			}
+		}
+		FVector Takeoff = Ledge.Edge - Ledge.Inward * ARLedgeHang::WallRunTakeoffDistance;
+		Takeoff.Z = Ctx.Origin.Z;
+		for (const double Fraction : {0.5, 1.0})
+		{
+			FHitResult Support;
+			if (!ARParkourProbe::FloorUnder(Character, Ctx.HalfHeight, FMath::Lerp(Ctx.Origin, Takeoff, Fraction), Support))
+			{
+				return false;
+			}
+		}
+		const FVector AtWall(Ledge.HangCenter.X, Ledge.HangCenter.Y, Ctx.Origin.Z);
+		return Ctx.PathClear(Ctx.Origin, AtWall) && Ctx.PathClear(AtWall, Ledge.HangCenter);
+	}
+
+	/** A wall ahead that goes on above the highest ledge a body from the floor at FloorZ gets to, and that the body pushes against. Ledge is where its hands miss. */
+	bool MeasureMiss(const FProbeContext& Ctx, const ACharacter& Character, double Reach, double FloorZ, FARHangLedge& Ledge)
+	{
+		const FVector Low(Ctx.Origin.X, Ctx.Origin.Y, FloorZ + ARLedgeHang::WallRunSteps[0]);
+		FHitResult Wall;
+		if (!Ctx.Trace(Wall, Low, Low + Ctx.Forward * Reach))
+		{
+			return false;
+		}
+		Ledge = FARHangLedge();
+		Ledge.Inward = (-Wall.ImpactNormal).GetSafeNormal2D();
+		Ledge.Edge = FVector(Wall.ImpactPoint.X, Wall.ImpactPoint.Y, FloorZ + ARLedgeHang::MissedLedgeHeight);
+		Ledge.HangCenter = Ledge.Edge - Ledge.Inward * (Ctx.Radius + 2.0);
+		Ledge.HangCenter.Z = ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward).Z + Ctx.HalfHeight;
+		Ledge.Component = Wall.GetComponent();
+		// A top or a window up there is a ledge that something keeps the hands from: no wall to slip off.
+		return ARLedgeHang::PushesIn(Character.GetCharacterMovement()->GetCurrentAcceleration(), Ledge.Inward)
+			&& IsWallFlatAt(Ctx, Ledge, FloorZ + ARLedgeHang::MissedLedgeHeight - ARLedgeHang::BraceBelowLedge)
+			&& IsWallFlatAt(Ctx, Ledge, FloorZ + ARLedgeHang::MissedLedgeHeight) && IsWallFlatAt(Ctx, Ledge, FloorZ + ARLedgeHang::MaxWallRunHeight + 1.0);
+	}
+
+	bool MovesToKick(const ACharacter& Character)
+	{
+		return Character.GetCharacterMovement()->IsFalling() && Character.GetVelocity().Size2D() >= ARLedgeHang::MinWallRunSpeed;
+	}
+
+	double WallKickReach(const ACharacter& Character)
+	{
+		return (ARWallKick::ContactDistance + Character.GetVelocity().Size2D() * ARWallKick::LeadSeconds) / ARLedgeHang::WallRunFacing;
+	}
+
+	/** The body flies at the wall under Ledge, which is flat where its foot steps, and nothing is in the way up. FeetZ is where its feet are now. */
+	bool WallKickClear(const FProbeContext& Ctx, const ACharacter& Character, double FeetZ, const FARHangLedge& Ledge)
+	{
+		const double Distance = FVector::DotProduct(Ledge.Edge - Ctx.Origin, Ledge.Inward);
+		const FVector From(Ctx.Origin.X, Ctx.Origin.Y, FeetZ + ARWallKick::StepHeight(Ledge.Edge.Z, FeetZ));
+		FHitResult Step;
+		return FVector::DotProduct(Character.GetVelocity().GetSafeNormal2D(), Ledge.Inward) >= ARLedgeHang::WallRunFacing
+			&& Ctx.Trace(Step, From, From + Ledge.Inward * (Distance + 10.0)) && FMath::Abs(Step.ImpactNormal.Z) <= 0.1f && Step.Distance >= Distance - 10.0
+			&& Ctx.PathClear(Ctx.Origin, Ledge.HangCenter);
+	}
+}
+
 bool ARParkourProbe::FindWallRunLedge(const ACharacter& Character, FARHangLedge& Out)
 {
 	UWorld* World = Character.GetWorld();
@@ -481,35 +560,32 @@ bool ARParkourProbe::FindWallRunLedge(const ACharacter& Character, FARHangLedge&
 		return false;
 	}
 
-	const FVector Takeoff = Out.Edge - Out.Inward * ARLedgeHang::WallRunTakeoffDistance;
-	for (const double Height : ARLedgeHang::WallRunSteps)
+	return WallRunClear(Ctx, Character, FloorZ, Out) && ClimbPathClear(Character, Out);
+}
+
+bool ARParkourProbe::FindWallRunMiss(const ACharacter& Character, double RunUp, FARHangLedge& Out)
+{
+	UWorld* World = Character.GetWorld();
+	const FVector Velocity = Character.GetVelocity();
+	if (!World || !Character.GetCharacterMovement()->IsMovingOnGround() || Velocity.Size2D() < ARLedgeHang::MinWallRunSpeed)
 	{
-		const FVector From(Takeoff.X, Takeoff.Y, FloorZ + Height);
-		FHitResult Step;
-		if (!Ctx.Trace(Step, From, From + Out.Inward * (ARLedgeHang::WallRunTakeoffDistance + 10.0)) || FMath::Abs(Step.ImpactNormal.Z) > 0.1f
-			|| Step.Distance < ARLedgeHang::WallRunTakeoffDistance - 10.0)
-		{
-			return false;
-		}
+		return false;
 	}
-	const FVector TakeoffCenter(Takeoff.X, Takeoff.Y, Ctx.Origin.Z);
-	for (const double Fraction : {0.5, 1.0})
+	const FProbeContext Ctx(Character, *World);
+	const double Farthest = ARLedgeHang::MaxWallRunDistance + RunUp;
+	if (!MeasureMiss(Ctx, Character, Farthest / ARLedgeHang::WallRunFacing, Ctx.FeetZ, Out))
 	{
-		FHitResult Support;
-		if (!FloorUnder(Character, Ctx.HalfHeight, FMath::Lerp(Ctx.Origin, TakeoffCenter, Fraction), Support))
-		{
-			return false;
-		}
+		return false;
 	}
-	const FVector AtWall(Out.HangCenter.X, Out.HangCenter.Y, Ctx.Origin.Z);
-	return Ctx.PathClear(Ctx.Origin, AtWall) && Ctx.PathClear(AtWall, Out.HangCenter) && ClimbPathClear(Character, Out);
+	const double Distance = FVector::DotProduct(Out.Edge - Ctx.Origin, Out.Inward);
+	return Distance <= Farthest && ARLedgeHang::CanWallRun(ARLedgeHang::MissedLedgeHeight, FMath::Min(Distance, ARLedgeHang::MaxWallRunDistance), Velocity, Out.Inward)
+		&& WallRunClear(Ctx, Character, Ctx.FeetZ, Out);
 }
 
 bool ARParkourProbe::FindWallKickLedge(const ACharacter& Character, double FloorZ, FARHangLedge& Out)
 {
 	UWorld* World = Character.GetWorld();
-	const FVector Velocity = Character.GetVelocity();
-	if (!World || !Character.GetCharacterMovement()->IsFalling() || Velocity.Size2D() < ARLedgeHang::MinWallRunSpeed)
+	if (!World || !MovesToKick(Character))
 	{
 		return false;
 	}
@@ -517,17 +593,19 @@ bool ARParkourProbe::FindWallKickLedge(const ACharacter& Character, double Floor
 	const double FeetZ = Ctx.FeetZ;
 	// Measured as for the run up the wall: the same ledges count, wherever the body is in its jump.
 	Ctx.FeetZ = FloorZ + ARLedgeHang::MaxWallRunHeight - ARLedgeHang::MaxLedgeHeight;
-	const double Reach = ARWallKick::ContactDistance + Velocity.Size2D() * ARWallKick::LeadSeconds;
-	if (!MeasureHangLedge(Ctx, Reach / ARLedgeHang::WallRunFacing, Out) || !ARWallKick::IsKickHeight(Out.Edge.Z - FloorZ)
-		|| FVector::DotProduct(Velocity.GetSafeNormal2D(), Out.Inward) < ARLedgeHang::WallRunFacing)
+	return MeasureHangLedge(Ctx, WallKickReach(Character), Out) && ARWallKick::IsKickHeight(Out.Edge.Z - FloorZ)
+		&& WallKickClear(Ctx, Character, FeetZ, Out) && ClimbPathClear(Character, Out);
+}
+
+bool ARParkourProbe::FindWallKickMiss(const ACharacter& Character, double FloorZ, FARHangLedge& Out)
+{
+	UWorld* World = Character.GetWorld();
+	if (!World || !MovesToKick(Character))
 	{
 		return false;
 	}
-	const double Distance = FVector::DotProduct(Out.Edge - Ctx.Origin, Out.Inward);
-	const FVector From(Ctx.Origin.X, Ctx.Origin.Y, FeetZ + ARWallKick::StepHeight(Out.Edge.Z, FeetZ));
-	FHitResult Step;
-	return Ctx.Trace(Step, From, From + Out.Inward * (Distance + 10.0)) && FMath::Abs(Step.ImpactNormal.Z) <= 0.1f && Step.Distance >= Distance - 10.0
-		&& Ctx.PathClear(Ctx.Origin, Out.HangCenter) && ClimbPathClear(Character, Out);
+	const FProbeContext Ctx(Character, *World);
+	return MeasureMiss(Ctx, Character, WallKickReach(Character), FloorZ, Out) && WallKickClear(Ctx, Character, Ctx.FeetZ, Out);
 }
 
 bool ARParkourProbe::FindHangLedgeBeside(const ACharacter& Character, const FARHangLedge& From, int32 Side, double Step, FARHangLedge& Out)

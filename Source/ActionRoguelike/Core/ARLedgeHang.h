@@ -163,6 +163,9 @@ namespace ARLedgeHang
 			&& FVector::DotProduct(Velocity.GetSafeNormal2D(), Inward) >= WallRunFacing;
 	}
 
+	/** On a wall too high to run up the hands get as high as at a ledge here, and slip off. */
+	constexpr double MissedLedgeHeight = 350.0;
+
 	/** Time (s) in the clip at which its body is Distance from the wall: the run-up has an even speed. */
 	inline double WallRunStartTime(double Distance)
 	{
