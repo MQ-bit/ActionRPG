@@ -23,6 +23,21 @@ struct FARUnfold
 	TOptional<float> GetShare(const UAnimInstance* MainAnimInstance) const;
 };
 
+/** A foot that stays on one point of a wall while the body moves on: it gets there from Start to Contact of the montage (s) and leaves at End. */
+struct FARFootPin
+{
+	TWeakObjectPtr<UAnimMontage> Montage;
+	float Start = 0.f;
+	float Contact = 0.f;
+	float End = 0.f;
+	/** 0 = left foot, 1 = right foot. */
+	int32 Side = 0;
+	/** Where the ball of the foot is (world). */
+	FVector Point = FVector::ZeroVector;
+
+	float GetWeight(const UAnimInstance* MainAnimInstance) const;
+};
+
 /**
  * Parkour IK targets for the length of a parkour montage: the hands' places on the ledge edge and the ledge itself for the feet.
  * Filled by the parkour ability or the GASP traversal; the post-process anim instance (UARParkourIKAnimInstance) reads them. A hand
@@ -69,6 +84,10 @@ public:
 	void SetUnfold(const FARUnfold& InUnfold) { Unfold = InUnfold; }
 	const FARUnfold& GetUnfold() const { return Unfold; }
 
+	/** Independent of Begin and End too. */
+	void SetFootPin(const FARFootPin& InFootPin) { FootPin = InFootPin; }
+	const FARFootPin& GetFootPin() const { return FootPin; }
+
 	/** True while the montage plays within its last WindowSeconds (not in its blend-out: it no longer counts as playing): the feet may be planted on the ledge then. */
 	bool InFinalPhase(const UAnimInstance* MainAnimInstance, float WindowSeconds) const;
 
@@ -87,6 +106,7 @@ private:
 	FVector Inward = FVector::ZeroVector;
 	TWeakObjectPtr<UAnimMontage> Montage;
 	FARUnfold Unfold;
+	FARFootPin FootPin;
 	float Ramp = 0.15f;
 	FVector Targets[2] = {FVector::ZeroVector, FVector::ZeroVector};
 	float WindowStart[2] = {0.f, 0.f};
