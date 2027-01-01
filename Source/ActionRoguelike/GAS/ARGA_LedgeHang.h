@@ -63,7 +63,10 @@ public:
 	/** Drops from the ledge, on the way to one as soon as the hands hold it. Ignored during the climb. */
 	void LetGo();
 
-	/** Moves one step along the ledge towards Direction (world), or around its corner, up to where the ledge goes on. Ignored during any other move: call it as long as the key is held. */
+	/**
+	 * Moves one step along the ledge towards Direction (world), or around its corner, up to where the ledge goes on. Where it ends at a gap that can be leapt, the body gets ready for
+	 * the leap. Ignored during any other move: call it as long as the key is held.
+	 */
 	void Shimmy(const FVector& Direction);
 
 	/** The key held when the hands take the ledge out of a jump: into the wall climbs on without a stop. Push is in world space; call it as long as the key is held. */
@@ -91,6 +94,9 @@ public:
 
 	/** Hangs or moves along the ledge: not on the way to it or onto it. */
 	bool IsOnLedge() const { return Phase == EPhase::Shimmying || CanMoveOn(); }
+
+	/** Waits at the end of the ledge, pulled back for the leap from there. */
+	bool IsReadyToLeap() const { return Phase == EPhase::Readying; }
 
 	/** The view turns with the body, but not on the way to the first ledge or onto it. */
 	bool TurnsView() const { return IsOnLedge() || Phase == EPhase::Leaping; }
@@ -169,6 +175,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
 	float SideLeapHeldCuts = 0.f;
 
+	/** At the end of the ledge, before a leap to the left [0] and to the right [1]: pulled back under one hand. Without these the body just hangs there. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> ReadyAnim[2];
+
+	/** From when on those clips wait in that pose (s); they start over from here. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
+	float ReadyWaits = 0.f;
+
+	/** The leap out of that pose. The times of the leaps to a side hold for it too: it starts at ReadyLeapStart (s) instead of 0. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
+	TObjectPtr<UAnimSequenceBase> ReadyLeapAnim[2];
+
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
+	float ReadyLeapStart = 0.f;
+
 	/** Time (s) in GrabAnim at which the hands are on the ledge and the body has stopped rising. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
 	float GrabContactTime = 0.73f;
@@ -197,6 +218,8 @@ private:
 		Dropping,
 		Hanging,
 		Shimmying,
+		/** At the end of the ledge, about to leap. */
+		Readying,
 		Leaping,
 		Climbing
 	};
@@ -238,7 +261,7 @@ private:
 	/** When this Misses: lets go after Seconds. */
 	void MissAfter(float Seconds);
 	void Drop();
-	void Hang();
+	void Hang(float BlendIn = BlendSeconds);
 	/** Moves Ledge one step to Side, or around the corner there, and picks StepClip; false when there is no way on. */
 	bool TakeNextLedge(int32 Side);
 	/** Lets the capsule overlap the pieces of wall it hangs on and climbs over at Ledge, or Aside (cm) to the right of it, until the ability ends. */
@@ -264,6 +287,15 @@ private:
 	/** Steps to the end of the ledge when a leap goes on from there. */
 	bool StepToLeap(ARLedgeHang::EWay Way);
 	void PlayStep(int32 Side);
+	/** Pulls the body back for a leap to Side, if there is one from here. */
+	void GetReady(int32 Side);
+	void PlayReady(float StartTime, float BlendIn);
+	/** Hangs from both hands again once the key is up. */
+	void StayReady();
+	/** How long (s) the direction of the last Shimmy has been held; 0 once it is not. */
+	double GetPushedSeconds() const;
+	/** How far (s) the clip that plays is; unset without one. */
+	TOptional<float> GetClipTime() const;
 	void GoAfterMove(ARLedgeHang::EWay Way);
 	void GoWhenReady();
 	void FinishClimb();
@@ -282,9 +314,11 @@ private:
 	EPhase Phase = EPhase::None;
 	/** Where in the clip (s) of a grab, a step or a leap CanMoveOn starts. 0 in a leap: nowhere. */
 	float MoveOnTime = 0.f;
-	/** When Shimmy was last called (s), and whether a direction key went down since the leap began. */
-	double LastShimmyTime = 0.0;
-	bool bPushedInLeap = false;
+	/** Of the direction key: to which side, since when and until when (s) it is held. */
+	int32 PushSide = 0;
+	double PushStartTime = 0.0;
+	double LastPushTime = 0.0;
+	double LeapStartTime = 0.0;
 	/** Pressed during a move. */
 	TOptional<ARLedgeHang::EWay> PressedWay;
 	/** From a grab until the first push while the hands hold the ledge. */
