@@ -294,8 +294,6 @@ private:
 	void StayReady();
 	/** How long (s) the direction of the last Shimmy has been held; 0 once it is not. */
 	double GetPushedSeconds() const;
-	/** How far (s) the clip that plays is; unset without one. */
-	TOptional<float> GetClipTime() const;
 	void GoAfterMove(ARLedgeHang::EWay Way);
 	void GoWhenReady();
 	void FinishClimb();

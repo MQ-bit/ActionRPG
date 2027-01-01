@@ -51,6 +51,22 @@ UAnimMontage* UARGA_ClipMove::PlayClip(UAnimSequenceBase* Clip, float StartTime,
 	return Montage;
 }
 
+void UARGA_ClipMove::PlayLoop(UAnimSequenceBase* Clip, float BlendIn)
+{
+	if (UAnimMontage* Montage = PlayClip(Clip, 0.f, BlendIn))
+	{
+		const FName Section = Montage->GetSectionName(0);
+		CurrentActorInfo->GetAnimInstance()->Montage_SetNextSection(Section, Section, Montage);
+	}
+}
+
+TOptional<float> UARGA_ClipMove::GetClipTime() const
+{
+	const UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	const UAnimMontage* Clip = GetCurrentMontage();
+	return Anim && Clip ? Anim->Montage_GetPosition(Clip) : TOptional<float>();
+}
+
 void UARGA_ClipMove::WarpFeetTo(FName TargetName, const FVector& Feet, const FVector& Facing, UAnimMontage* Montage, float StartTime, float EndTime)
 {
 	UMotionWarpingComponent* Warping = GetCharacter()->FindComponentByClass<UMotionWarpingComponent>();
