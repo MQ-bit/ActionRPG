@@ -59,6 +59,9 @@ namespace ARParkourProbe
 	/** A flat wall higher than that for a character that runs and pushes straight at it, at most RunUp (cm) before the run up the wall starts. Out is where the hands miss (ARLedgeHang::MissedLedgeHeight), not an edge. */
 	bool FindWallRunMiss(const ACharacter& Character, double RunUp, FARHangLedge& Out);
 
+	/** What FindWallRunMiss is to a run up the wall, for a slower character within ReachCm that reaches up from the floor and does not push away: a flat wall higher than it holds (ARLedgeHang::MissedReachHeight). */
+	bool FindReachMiss(const ACharacter& Character, double ReachCm, FARHangLedge& Out);
+
 	/** The same for a character in a jump from the floor at FloorZ that is about to reach its wall (ARWallKick), with a flat wall where its foot steps. */
 	bool FindWallKickLedge(const ACharacter& Character, double FloorZ, FARHangLedge& Out);
 

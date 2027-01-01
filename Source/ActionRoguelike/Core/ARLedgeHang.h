@@ -165,6 +165,10 @@ namespace ARLedgeHang
 
 	/** On a wall too high to run up the hands get as high as at a ledge here, and slip off. */
 	constexpr double MissedLedgeHeight = 350.0;
+	/** A body too slow to run up a wall reaches for a ledge here instead: under the highest one it holds, so that it clearly falls short. */
+	constexpr double MissedReachHeight = 300.0;
+	/** The hands of the grab clips hook over an edge: at a flat wall they stay this far (cm) out. */
+	constexpr double MissedReachOut = 15.0;
 
 	/** Time (s) in the clip at which its body is Distance from the wall: the run-up has an even speed. */
 	inline double WallRunStartTime(double Distance)
