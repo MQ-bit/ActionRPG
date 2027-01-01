@@ -109,8 +109,10 @@ FRigUnit_ARObstaclePush_Execute()
 		{
 			double& Push = BodyApplied[Axis];
 			const double Before = Push;
+			// As a knee passes the edge the nearest face turns from the front to the top: still pushed back, the body is not thrown up as well.
+			const bool bTurnsUp = Axis == 2 && BodyApplied.SizeSquared2D() > 1.0;
 			// Deeper in: out at once, or the arms are in the wall too.
-			if (Push * BodyWanted[Axis] >= 0.0 && FMath::Abs(BodyWanted[Axis]) > FMath::Abs(Push))
+			if (!bTurnsUp && Push * BodyWanted[Axis] >= 0.0 && FMath::Abs(BodyWanted[Axis]) > FMath::Abs(Push))
 			{
 				Push = FMath::FInterpConstantTo(Push, BodyWanted[Axis], DeltaTime, Speed);
 				BodyRate[Axis] = DeltaTime > 0.f ? (Push - Before) / DeltaTime : 0.0;
