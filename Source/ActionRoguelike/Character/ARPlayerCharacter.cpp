@@ -1524,7 +1524,7 @@ bool AARPlayerCharacter::ShouldRunUp() const
 	{
 		return false;
 	}
-	// The trial's table climbs as high as the hands hold.
+	// The traversal table climbs as high as the hands hold, for a body that moves.
 	const double HighestClimb = bTriesShort ? ARMoveNeeds::Hang.MaxHeight : ARMoveNeeds::Climb.MaxHeight;
 	float RunUp = Distance - TraversalReach;
 	// Not before a gap: the body would jump later, over the edge.

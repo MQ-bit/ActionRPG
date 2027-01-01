@@ -31,7 +31,8 @@ namespace
 	/** A floor (top at z 0) and a character at the origin facing +X. It has no anim instance, so the ability moves the capsule without clips. */
 	struct FARLedgeHangFixture
 	{
-		static constexpr float WallX = 80.f;
+		/** Near enough for a body that stands still to grab from the floor (ARMoveNeeds::GetHangDistance). */
+		static constexpr float WallX = 70.f;
 
 		FTestWorldWrapper WorldWrapper;
 		AARCharacterBase* Actor = nullptr;
@@ -105,11 +106,18 @@ namespace
 			return Actor->GetCapsuleComponent()->GetMoveIgnoreComponents().ContainsByPredicate([](const UPrimitiveComponent* Wall) { return IsValid(Wall); });
 		}
 
+		/** Stands still there: a body that let go still moves away from the wall. */
+		void StandAtOrigin()
+		{
+			Actor->SetActorLocationAndRotation(FVector(0.f, 0.f, 98.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::ResetPhysics);
+			Actor->GetCharacterMovement()->StopMovementImmediately();
+		}
+
 		/** Grabs and hangs from the ledge in front of the origin. */
 		bool HangAtOrigin()
 		{
 			Ability() ? Ability()->LetGo() : void();
-			Actor->SetActorLocationAndRotation(FVector(0.f, 0.f, 98.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::ResetPhysics);
+			StandAtOrigin();
 			Tick(0.1f);
 			const bool bGrabbed = TryHang();
 			Tick(1.f);
@@ -539,7 +547,7 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 	const bool bWasOn = Switch->GetBool();
 	const bool bKicked = Kick->GetBool();
 	ON_SCOPE_EXIT { Switch->Set(bWasOn); Kick->Set(bKicked); };
-	TestFalse(TEXT("off by default"), Switch->GetDefaultValue().ToBool());
+	TestTrue(TEXT("on by default"), Switch->GetDefaultValue().ToBool());
 
 	enum class EEnd { Jumps, Hangs, Catches, Falls };
 	struct FCase { const TCHAR* Name; float Height; float Distance; EEnd End; bool bOn = true; bool bLetsGo = false; bool bWindow = false; bool bKicks = false; float Speed = 500.f; float Nearest = -1000.f; float Hold = 0.f; };
@@ -681,7 +689,7 @@ bool FARLedgeHangClimbTest::RunTest(const FString& Parameters)
 
 	for (const ARLedgeHang::EWay Last : {ARLedgeHang::EWay::Up, ARLedgeHang::EWay::Down})
 	{
-		F.Actor->SetActorLocation(FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::ResetPhysics);
+		F.StandAtOrigin();
 		F.Tick(0.1f);
 		TestTrue(TEXT("grabs again"), F.TryHang());
 		F.Ability()->Go(Last == ARLedgeHang::EWay::Up ? ARLedgeHang::EWay::Down : ARLedgeHang::EWay::Up);
@@ -692,7 +700,7 @@ bool FARLedgeHangClimbTest::RunTest(const FString& Parameters)
 		F.Tick(2.5f);
 		TestTrue(TEXT("the last one is done after it"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), Last == ARLedgeHang::EWay::Up ? 300.0 : 0.0, 4.0));
 	}
-	F.Actor->SetActorLocation(FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::ResetPhysics);
+	F.StandAtOrigin();
 	F.Tick(0.1f);
 	TestTrue(TEXT("grabs once more"), F.TryHang());
 	F.Ability()->Go(ARLedgeHang::EWay::Up);
@@ -714,7 +722,7 @@ bool FARLedgeHangLeaveTest::RunTest(const FString& Parameters)
 	for (const bool bStagger : {false, true})
 	{
 		const FString Case = bStagger ? TEXT("stagger: ") : TEXT("let go: ");
-		F.Actor->SetActorLocation(FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::ResetPhysics);
+		F.StandAtOrigin();
 		F.Tick(0.1f);
 		if (!TestTrue(Case + TEXT("grabs"), F.TryHang())) { return false; }
 		F.Tick(1.f);
@@ -1105,7 +1113,7 @@ bool FARLedgeHangKeysTest::RunTest(const FString& Parameters)
 		const FString Key = Up > 0.f ? TEXT("up: ") : TEXT("down: ");
 		if (!TestTrue(Key + TEXT("hangs"), F.HangAtOrigin())) { return false; }
 		F.Ability()->LetGo();
-		F.Actor->SetActorLocation(FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::ResetPhysics);
+		F.StandAtOrigin();
 		F.Tick(0.1f);
 		TestTrue(Key + TEXT("grabs again"), F.TryHang());
 		for (int32 Step = 0; Step < 125 && F.HasHangTags(); ++Step)
@@ -1128,7 +1136,7 @@ bool FARLedgeHangKeysTest::RunTest(const FString& Parameters)
 		TestFalse(Key + TEXT("tags off"), F.HasHangTags());
 		TestEqual(Key + TEXT("ends on the top or on the floor"), F.FeetZ(), Up > 0.f ? 300.0 : 0.0, 4.0);
 
-		F.Actor->SetActorLocation(FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::ResetPhysics);
+		F.StandAtOrigin();
 		F.Tick(0.1f);
 		TestTrue(Key + TEXT("grabs once more"), F.TryHang());
 		F.Tick(0.1f);

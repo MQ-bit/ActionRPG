@@ -44,7 +44,7 @@ namespace
 	/** A faster run plays the clip faster, up to this: beyond it the steps on the wall look rushed. */
 	constexpr float WallRunMaxRate = 1.2f;
 	TAutoConsoleVariable<bool> CVarWallKick(TEXT("ar.Parkour.WallKick"), true, TEXT("Allow a running jump to kick off the wall above normal grab height."));
-	TAutoConsoleVariable<bool> CVarMoveNeeds(TEXT("ar.Parkour.MoveNeeds"), false, TEXT("A parkour press that falls short of what a move needs goes on a little, takes an easier move, or reaches for a wall that is too high and falls."));
+	TAutoConsoleVariable<bool> CVarMoveNeeds(TEXT("ar.Parkour.MoveNeeds"), true, TEXT("A parkour press that falls short of what a move needs goes on a little, takes an easier move, or reaches for a wall that is too high and falls."));
 
 	const FName BallBone[2] = {TEXT("ball_l"), TEXT("ball_r")};
 	const FName PelvisBone(TEXT("pelvis"));
