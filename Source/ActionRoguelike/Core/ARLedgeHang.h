@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Core/ARMoveNeeds.h"
 #include "CoreMinimal.h"
 
 /** Where a hang by the hands, with the legs straight down, puts the body. Centimetres; heights are measured from the character's feet. */
@@ -20,16 +21,12 @@ namespace ARLedgeHang
 	/** How far behind the edge the climb clip ends; stretched further, the body goes through the edge. */
 	constexpr double StandInside = 34.0;
 
-	/** Lower than this the grab would pull a jumping body down. */
-	constexpr double MinLedgeHeight = LedgeAboveFeet + 10.0;
 	/** The grab clip jumps to GrabClipHeight; higher ledges stretch the jump. */
 	constexpr double GrabClipHeight = 283.0;
-	/** Also the limit from the take-off floor. Anything higher needs a step on the wall. */
-	constexpr double MaxLedgeHeight = 320.0;
 
 	inline bool CanGrab(double LedgeHeight)
 	{
-		return LedgeHeight >= MinLedgeHeight && LedgeHeight <= MaxLedgeHeight;
+		return LedgeHeight >= ARMoveNeeds::Hang.MinHeight && LedgeHeight <= ARMoveNeeds::Hang.MaxHeight;
 	}
 
 	/** One step sideways along the ledge, as long as its clips. */
@@ -125,22 +122,15 @@ namespace ARLedgeHang
 	{
 		// The catch is looked for once a frame.
 		constexpr double Margin = 0.05;
-		const double FallSpeedSquared = JumpSpeed * JumpSpeed - 2.0 * Gravity * FMath::Max(LedgeHeight - MaxLedgeHeight, 0.0);
+		const double FallSpeedSquared = JumpSpeed * JumpSpeed - 2.0 * Gravity * FMath::Max(LedgeHeight - ARMoveNeeds::Hang.MaxHeight, 0.0);
 		return FallSpeedSquared < 0.0 ? -1.0 : Speed * ((JumpSpeed + FMath::Min(FMath::Sqrt(FallSpeedSquared), MaxFallSpeed)) / Gravity - Margin);
 	}
 
 	/**
-	 * A run up the wall in two steps to a high ledge. The clip's own ledge is at 335 cm, its run-up starts 256 cm from the wall.
-	 * A walking body floats about 2 cm, so a 300 cm wall measures a little less.
+	 * The clip that runs up the wall in two steps (ARMoveNeeds::WallRun): its own ledge is at 335 cm, its run-up starts this far from the wall.
 	 */
-	constexpr double MinWallRunHeight = 295.0;
-	constexpr double MaxWallRunHeight = 365.0;
 	constexpr double WallRunClipDistance = 256.0;
 	constexpr double WallRunClipSpeed = 427.0;
-	/** Nearer than this the last foot is already past the take-off; farther, the run-up would stretch too much. */
-	constexpr double MinWallRunDistance = 128.0;
-	constexpr double MaxWallRunDistance = 300.0;
-	constexpr double MinWallRunSpeed = 350.0;
 	/** Cosine of how far (about 25 degrees) the run may be turned from the wall. */
 	constexpr double WallRunFacing = 0.906;
 	/** Where the feet step on the wall, above the floor. */
@@ -153,13 +143,13 @@ namespace ARLedgeHang
 
 	inline bool IsWallRunHeight(double LedgeHeight, double Speed)
 	{
-		return LedgeHeight >= MinWallRunHeight && LedgeHeight <= MaxWallRunHeight && Speed >= MinWallRunSpeed;
+		return LedgeHeight >= ARMoveNeeds::WallRun.MinHeight && LedgeHeight <= ARMoveNeeds::WallRun.MaxHeight && Speed >= ARMoveNeeds::WallRun.MinSpeed;
 	}
 
 	/** Velocity is that of a body on the floor, Distance from its middle to the wall. */
 	inline bool CanWallRun(double LedgeHeight, double Distance, const FVector& Velocity, const FVector& Inward)
 	{
-		return IsWallRunHeight(LedgeHeight, Velocity.Size2D()) && Distance >= MinWallRunDistance && Distance <= MaxWallRunDistance
+		return IsWallRunHeight(LedgeHeight, Velocity.Size2D()) && Distance >= ARMoveNeeds::WallRun.MinDistance && Distance <= ARMoveNeeds::WallRun.MaxDistance
 			&& FVector::DotProduct(Velocity.GetSafeNormal2D(), Inward) >= WallRunFacing;
 	}
 

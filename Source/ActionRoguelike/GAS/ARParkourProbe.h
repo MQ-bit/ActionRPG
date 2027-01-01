@@ -101,7 +101,7 @@ namespace ARParkourProbe
 	 */
 	bool TraversalEndFits(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight);
 
-	/** ARParkour::TakeoffRunUp for the obstacle this sweep meets; 0 without one. */
+	/** ARMoveNeeds::TakeoffRunUp for the obstacle this sweep meets; 0 without one. */
 	double TakeoffRunUp(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight);
 
 	/** False when the floor ends so far from the obstacle this sweep meets that the steps of a grounded traversal would run on air. */

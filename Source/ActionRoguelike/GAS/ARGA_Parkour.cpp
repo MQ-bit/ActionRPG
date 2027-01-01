@@ -351,7 +351,7 @@ int32 UARGA_Parkour::BestMatchedClip(const FProbeResult& Result, const ACharacte
 	float BestCost = MAX_flt;
 	const float Speed = Character->GetVelocity().Size2D();
 	// Over a low obstacle a clip of the character's own pace wins and a slower one is only the fallback; a tall wall is a climb at any pace (ADR-9).
-	const bool bKeepPace = Result.Height < ARParkour::TallMantleMinHeight;
+	const bool bKeepPace = Result.Height < ARMoveNeeds::Climb.MinHeight;
 	bool bBestOwnPace = false;
 	for (int32 Other = 0; Other < Clips.Num(); ++Other)
 	{

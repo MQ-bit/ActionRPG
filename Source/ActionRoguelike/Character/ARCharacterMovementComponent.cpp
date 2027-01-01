@@ -115,7 +115,7 @@ void UARCharacterMovementComponent::UpdateWallApproachCap()
 	}
 	FHitResult Above;
 	const float FloorZ = Center.Z - Capsule->GetScaledCapsuleHalfHeight();
-	const bool bClimbable = !Trace(FloorZ + ARParkour::MantleMaxHeight + 5.f, Above);
+	const bool bClimbable = !Trace(FloorZ + ARMoveNeeds::Climb.MaxHeight + 5.f, Above);
 	const float Gap = static_cast<float>(FVector::DotProduct(Center - Wall.ImpactPoint, Normal)) - Radius;
 	if (Gap <= ARMovement::WallStopMarginCm + 1.f)
 	{

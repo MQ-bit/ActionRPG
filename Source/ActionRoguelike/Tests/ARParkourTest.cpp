@@ -162,20 +162,39 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourWindowSillTest, "ActionRoguelike.Park
 bool FARParkourWindowSillTest::RunTest(const FString& Parameters)
 {
 	using namespace ARParkour;
-	TestTrue(TEXT("a wall that is vaulted"), IsWindowSill(100.0, 20.0));
-	TestTrue(TEXT("the deepest and highest of them"), IsWindowSill(145.0, 59.0));
-	TestFalse(TEXT("too deep: climbed onto"), IsWindowSill(100.0, 60.0));
-	TestFalse(TEXT("too high: climbed onto"), IsWindowSill(146.0, 20.0));
-	TestFalse(TEXT("a step"), IsWindowSill(49.0, 20.0));
+	TestTrue(TEXT("a wall that is vaulted"), ARMoveNeeds::IsVault(100.0, 20.0));
+	TestTrue(TEXT("the deepest and highest of them"), ARMoveNeeds::IsVault(145.0, 59.0));
+	TestFalse(TEXT("too deep: climbed onto"), ARMoveNeeds::IsVault(100.0, 60.0));
+	TestFalse(TEXT("too high: climbed onto"), ARMoveNeeds::IsVault(146.0, 20.0));
+	TestFalse(TEXT("a step"), ARMoveNeeds::IsVault(49.0, 20.0));
 	TestTrue(TEXT("a crouched body's window is enough at 100 cm"), WindowMinOpening(100.0) <= 130.f);
 	TestTrue(TEXT("the high vault raises a hand"), WindowMinOpening(140.0) > 135.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMoveNeedsTest, "ActionRoguelike.Parkour.MoveNeeds", AR_TEST_FLAGS)
+bool FARMoveNeedsTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMoveNeeds;
+	TestTrue(TEXT("every move ends where the next higher one starts, or later"), Mantle.MaxHeight >= Climb.MinHeight && Climb.MaxHeight >= Hang.MinHeight && Hang.MaxHeight >= WallRun.MinHeight);
+
+	TestTrue(TEXT("a run that has only just begun climbs as a walk does"), GetClipSpeed(300.0, 100.0, 300.0) < RunUpMinSpeed && GetClipSpeed(449.0, 300.0, 300.0) < RunUpMinSpeed);
+	TestTrue(TEXT("so it vaults a low fence"), GetClipSpeed(300.0, 80.0, 45.0) < RunUpMinSpeed);
+	TestEqual(TEXT("but not a higher one: a walk has only the standing vault there"), GetClipSpeed(300.0, 120.0, 45.0), 300.0);
+	TestEqual(TEXT("a thin wall too high to vault is climbed"), GetClipSpeed(300.0, 180.0, 45.0), RunUpMinSpeed - 1.0);
+	TestEqual(TEXT("a jog keeps its clip"), GetClipSpeed(RunClipMinSpeed, 100.0, 300.0), RunClipMinSpeed);
+	TestEqual(TEXT("so does a walk"), GetClipSpeed(200.0, 100.0, 300.0), 200.0);
+
+	TestEqual(TEXT("a walk goes up close before it reaches up"), GetHangDistance(200.0), GetHangDistance(0.0));
+	TestTrue(TEXT("a faster body reaches from farther"), GetHangDistance(200.0) < GetHangDistance(300.0) && GetHangDistance(300.0) < Hang.MaxDistance);
+	TestEqual(TEXT("a run from the whole distance"), GetHangDistance(WallRun.MinSpeed), Hang.MaxDistance);
 	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourTakeoffRunUpTest, "ActionRoguelike.Parkour.TakeoffRunUp", AR_TEST_FLAGS)
 bool FARParkourTakeoffRunUpTest::RunTest(const FString& Parameters)
 {
-	using ARParkour::TakeoffRunUp;
+	using ARMoveNeeds::TakeoffRunUp;
 	TestEqual(TEXT("a walk stops short of the standing vault"), TakeoffRunUp(200.0, 120.0, 20.0, 150.0), 55.0);
 	TestEqual(TEXT("close enough for it"), TakeoffRunUp(200.0, 120.0, 20.0, 95.0), 0.0);
 	TestEqual(TEXT("a low wall has a walking clip"), TakeoffRunUp(200.0, 100.0, 20.0, 150.0), 0.0);

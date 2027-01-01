@@ -1455,7 +1455,7 @@ void AARPlayerCharacter::OnJumped_Implementation()
 	Super::OnJumped_Implementation();
 	bInJump = true;
 	// Steering in mid-air cannot turn a standing or walking jump into a wall kick.
-	bRunningJump = !bWalking && GetVelocity().Size2D() >= ARLedgeHang::MinWallRunSpeed;
+	bRunningJump = !bWalking && GetVelocity().Size2D() >= ARMoveNeeds::WallRun.MinSpeed;
 	// Off an edge the body has already dropped a little.
 	JumpFloorZ = FallStartZ - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	// Not only from the next tick on: in a long frame a run gets too near the wall to kick it.
@@ -1466,6 +1466,12 @@ bool AARPlayerCharacter::CanJumpWhileFalling() const
 {
 	// A launch leaves the floor too, but upwards.
 	return GetVelocity().Z <= 0.0 && GetWorld()->TimeSince(LeftFloorTime) <= ARMovement::JumpPastEdgeSeconds;
+}
+
+float AARPlayerCharacter::GetTraversalClipSpeed(float ObstacleHeight, float ObstacleDepth) const
+{
+	const float Speed = Super::GetTraversalClipSpeed(ObstacleHeight, ObstacleDepth);
+	return UARGA_LedgeHang::TriesShortOfNeeds() && GetCharacterMovement()->IsMovingOnGround() ? ARMoveNeeds::GetClipSpeed(Speed, ObstacleHeight, ObstacleDepth) : Speed;
 }
 
 void AARPlayerCharacter::CatchInJump()
@@ -1503,41 +1509,60 @@ bool AARPlayerCharacter::ShouldRunUp() const
 	const FTraversalCheckInputs Check = GetTraversalCheckInputs();
 	const float TraversalReach = Check.TraceForwardDistance + Check.TraceRadius;
 	const float Speed = GetVelocity().Size2D();
-	const float MaxRunUp = FMath::Max(Speed, ARParkour::RunUpMinSpeed) * ARParkour::MaxRunUpSeconds;
+	const float MaxRunUp = FMath::Max(Speed, ARMoveNeeds::RunUpMinSpeed) * ARMoveNeeds::MaxRunUpSeconds;
 	const float HangReach = LedgeHang ? LedgeHang->GetReach() + ARLedgeHang::CatchCarry(0.0, Speed, GetCharacterMovement()->JumpZVelocity, -GetCharacterMovement()->GetGravityZ()) : 0.f;
-	if (LedgeHang && LedgeHang->WillMissWall(RunUpLeft()))
+	if (LedgeHang && LedgeHang->WillMissWall(RunUpLeft(), WalkUpLeft()))
 	{
 		return true;
 	}
 	float Distance = 0.f;
 	float Height = 0.f;
-	if (!ARParkourProbe::FindWallAhead(*this, FMath::Max(TraversalReach, HangReach) + MaxRunUp, Distance, Height) || Height < ARParkour::VaultMinHeight)
+	if (!ARParkourProbe::FindWallAhead(*this, FMath::Max(TraversalReach, HangReach) + MaxRunUp, Distance, Height) || Height < ARMoveNeeds::Vault.MinHeight)
 	{
 		return false;
 	}
-	if (Height > ARParkour::MantleMaxHeight)
+	const bool bTriesShort = UARGA_LedgeHang::TriesShortOfNeeds();
+	// The trial's table climbs as high as the hands hold.
+	const double HighestClimb = bTriesShort ? ARMoveNeeds::Hang.MaxHeight : ARMoveNeeds::Climb.MaxHeight;
+	float RunUp = Distance - TraversalReach;
+	// Not before a gap: the body would jump later, over the edge.
+	if (bTriesShort && ARParkourProbe::FloorAhead(*this, Distance - GetCapsuleComponent()->GetScaledCapsuleRadius()))
 	{
-		return LedgeHang && ShouldRunUpToHang(*LedgeHang, Distance, Height);
+		RunUp += ARMoveNeeds::RunUpMarginCm;
 	}
-	const float RunUp = Distance - TraversalReach;
-	return RunUp > 0.f && RunUp <= MaxRunUp && ARParkourProbe::FloorAhead(*this, RunUp);
+	if (Height <= HighestClimb && RunUp > 0.f && RunUp <= MaxRunUp && ARParkourProbe::FloorAhead(*this, RunUp))
+	{
+		return true;
+	}
+	return Height > ARMoveNeeds::Climb.MaxHeight && LedgeHang && ShouldRunUpToHang(*LedgeHang, Distance, Height);
+}
+
+double AARPlayerCharacter::GetPressWaited() const
+{
+	return GetWorldTimerManager().IsTimerActive(ParkourBufferTimer) ? GetWorld()->GetTimeSeconds() - ParkourJumpPressTime : 0.0;
 }
 
 double AARPlayerCharacter::RunUpLeft() const
 {
-	const double Waited = GetWorldTimerManager().IsTimerActive(ParkourBufferTimer) ? GetWorld()->GetTimeSeconds() - ParkourJumpPressTime : 0.0;
-	return FMath::Max<double>(GetVelocity().Size2D(), ARParkour::RunUpMinSpeed) * (ARParkour::MaxRunUpSeconds - Waited);
+	return FMath::Max<double>(GetVelocity().Size2D(), ARMoveNeeds::RunUpMinSpeed) * (ARMoveNeeds::MaxRunUpSeconds - GetPressWaited());
+}
+
+double AARPlayerCharacter::WalkUpLeft() const
+{
+	const UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const double Speed = FMath::Min<double>(Movement->GetMaxSpeed() * Movement->GetAnalogInputModifier(), ARMoveNeeds::RunUpMinSpeed);
+	return Speed * (ARMoveNeeds::MaxTakeoffWaitSeconds - GetPressWaited());
 }
 
 bool AARPlayerCharacter::ShouldRunUpToHang(const UARGA_LedgeHang& LedgeHang, double Distance, double Height) const
 {
 	const UCharacterMovementComponent* Movement = GetCharacterMovement();
 	const double Speed = GetVelocity().Size2D();
-	const double RunSpeed = FMath::Max<double>(Speed, ARParkour::RunUpMinSpeed);
+	const double RunSpeed = FMath::Max<double>(Speed, ARMoveNeeds::RunUpMinSpeed);
 	// What is only better, not needed, has to fit in what is left of the wait.
 	const double Left = RunUpLeft();
 
-	const double ToWallRun = Distance - ARLedgeHang::MaxWallRunDistance;
+	const double ToWallRun = Distance - ARMoveNeeds::WallRun.MaxDistance;
 	if (LedgeHang.RunsUpWalls() && ARLedgeHang::IsWallRunHeight(Height, Speed) && ToWallRun > 0.0 && ToWallRun <= Left
 		&& ARParkourProbe::FloorAhead(*this, Distance - ARLedgeHang::WallRunTakeoffDistance))
 	{
@@ -1551,7 +1576,7 @@ bool AARPlayerCharacter::ShouldRunUpToHang(const UARGA_LedgeHang& LedgeHang, dou
 	const double ToGrab = Distance - LedgeHang.GetReach();
 	const auto Carry = [&](double MaxFallSpeed) { return ARLedgeHang::CatchCarry(Height, Speed, Movement->JumpZVelocity, -Movement->GetGravityZ(), MaxFallSpeed); };
 	const double Farthest = Carry(UE_BIG_NUMBER);
-	if (Farthest < 0.0 || ToGrab - Farthest > RunSpeed * ARParkour::MaxRunUpSeconds)
+	if (Farthest < 0.0 || ToGrab - Farthest > RunSpeed * ARMoveNeeds::MaxRunUpSeconds)
 	{
 		return false;
 	}
@@ -1626,9 +1651,9 @@ void AARPlayerCharacter::ParkourBufferTick()
 			Jump();
 		}
 	}
-	else if (WaitsForTakeoff())
+	else if (UARGA_LedgeHang::TriesShortOfNeeds() || WaitsForTakeoff())
 	{
-		ParkourBufferEnd = FMath::Max(ParkourBufferEnd, ParkourJumpPressTime + ARParkour::MaxTakeoffWaitSeconds);
+		ParkourBufferEnd = FMath::Max(ParkourBufferEnd, ParkourJumpPressTime + ARMoveNeeds::MaxTakeoffWaitSeconds);
 	}
 }
 

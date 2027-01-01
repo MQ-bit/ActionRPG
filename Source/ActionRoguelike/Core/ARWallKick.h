@@ -33,7 +33,7 @@ namespace ARWallKick
 	/** LedgeHeight is from the floor the body jumped from: a lower ledge needs no kick. */
 	inline bool IsKickHeight(double LedgeHeight)
 	{
-		return LedgeHeight > ARLedgeHang::MaxLedgeHeight && LedgeHeight <= ARLedgeHang::MaxWallRunHeight;
+		return LedgeHeight > ARMoveNeeds::Hang.MaxHeight && LedgeHeight <= ARMoveNeeds::WallRun.MaxHeight;
 	}
 
 	/** The way of the feet of a body from the air over the wall to where its first hand takes the edge. It is planned for the hips: in a jump the legs are drawn up and ahead of them. */
@@ -96,7 +96,7 @@ namespace ARWallKick
 	{
 		const double Closing = FVector::DotProduct(Velocity, Inward);
 		const double Distance = FVector::DotProduct(To - From, Inward) + ARLedgeHang::WallDistance + ARLedgeHang::WallRunInAfterTouch + Lag;
-		if (Closing < ARLedgeHang::MinWallRunSpeed * ARLedgeHang::WallRunFacing || Distance < MinContactDistance + Closing * MinLeadSeconds
+		if (Closing < ARMoveNeeds::WallRun.MinSpeed * ARLedgeHang::WallRunFacing || Distance < MinContactDistance + Closing * MinLeadSeconds
 			|| Distance > ContactDistance + Closing * LeadSeconds)
 		{
 			return {};
