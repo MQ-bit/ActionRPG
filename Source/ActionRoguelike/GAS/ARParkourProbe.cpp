@@ -903,9 +903,11 @@ namespace
 		const FVector Inside = Face.ImpactPoint + Out.Inward * 2.0;
 		const double Span = Out.Obstacle->Bounds.SphereRadius * 2.0;
 		const FVector Under(0.0, 0.0, 5.0);
+		// Flat against a wall, the sweep may name a point above the wall's top.
+		const double Feet = FMath::Min(Face.Location.Z - SweepHalfHeight, Inside.Z - Under.Z);
 		FHitResult Top;
 		FHitResult Back;
-		if (!Out.Obstacle->LineTraceComponent(Top, Inside + FVector(0.0, 0.0, Span), Inside - Under, Params)
+		if (!Out.Obstacle->LineTraceComponent(Top, FVector(Inside.X, Inside.Y, Inside.Z + Span), FVector(Inside.X, Inside.Y, Feet), Params)
 			|| !Out.Obstacle->LineTraceComponent(Back, Top.ImpactPoint - Under + Out.Inward * Span, Top.ImpactPoint - Under, Params))
 		{
 			return false;
