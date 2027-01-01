@@ -123,7 +123,7 @@ bool FARHoldWallPickHoldTest::RunTest(const FString& Parameters)
 			Grid.Add(FVector2D(X * 52.0, Y * 67.0));
 		}
 	}
-	Grid.Append({FVector2D(0.0, 134.0), FVector2D(180.0, 0.0), FVector2D(-180.0, 0.0), FVector2D(0.0, 260.0)});
+	Grid.Append({FVector2D(0.0, 134.0), FVector2D(180.0, 0.0), FVector2D(-180.0, 0.0), FVector2D(0.0, 260.0), FVector2D(120.0, 100.0)});
 	const auto Picked = [&Grid](const FVector2D& Way, bool bLeap) { const int32 Index = PickHold(Grid, Way.GetSafeNormal(), bLeap); return Index == INDEX_NONE ? FVector2D::ZeroVector : Grid[Index]; };
 	for (const FVector2D& Way : {FVector2D(0, 1), FVector2D(0, -1), FVector2D(1, 0), FVector2D(-1, 0), FVector2D(1, 1), FVector2D(-1, 1), FVector2D(1, -1), FVector2D(-1, -1)})
 	{
@@ -132,7 +132,7 @@ bool FARHoldWallPickHoldTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("leap up"), Picked(FVector2D(0, 1), true), FVector2D(0.0, 134.0));
 	TestEqual(TEXT("leap right"), Picked(FVector2D(1, 0), true), FVector2D(180.0, 0.0));
 	TestEqual(TEXT("leap left"), Picked(FVector2D(-1, 0), true), FVector2D(-180.0, 0.0));
-	TestEqual(TEXT("nothing to leap to that way"), Picked(FVector2D(1, 1), true), FVector2D::ZeroVector);
+	TestEqual(TEXT("no leap on a slant"), Picked(FVector2D(1, 1), true), FVector2D::ZeroVector);
 
 	TestEqual(TEXT("up takes a hold off to the side when there is none straight up"), PickHold({FVector2D(52.0, 67.0)}, FVector2D(0, 1), false), 0);
 	TestEqual(TEXT("up does not go aside"), PickHold({FVector2D(104.0, 0.0), FVector2D(104.0, 30.0)}, FVector2D(0, 1), false), static_cast<int32>(INDEX_NONE));
@@ -192,13 +192,54 @@ bool FARHoldWallClimbTest::RunTest(const FString& Parameters)
 	F.Tick(0.1f);
 	F.Player->ARMove(0, -1);
 	F.Ability()->Leap(FVector2D(0, 1));
-	F.Tick(1.6f);
+	F.Tick(0.7f);
+	TestEqual(TEXT("the end of the step leaves the leap alone"), F.Mode(), MOVE_Custom);
+	F.Tick(0.9f);
 	TestTrue(TEXT("leaps to the nearest hold up there"), F.HoldsAt(0, 267));
 	F.Leap(0, 1);
 	TestTrue(TEXT("leaps up"), F.HoldsAt(0, 401));
 	F.Push(0, 1);
 	TestFalse(TEXT("lets go of the last hold on top"), F.IsOn());
 	TestTrue(TEXT("stands on the wall"), F.Mode() == MOVE_Walking && FMath::IsNearlyEqual(F.FeetZ(), FARHoldWallFixture::WallTop, 5.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARHoldWallBlockedTest, "ActionRoguelike.HoldWall.Blocked", AR_TEST_FLAGS)
+bool FARHoldWallBlockedTest::RunTest(const FString& Parameters)
+{
+	FARHoldWallFixture F;
+	if (!F.Init(*this))
+	{
+		return false;
+	}
+	F.AddHold(0, 200);
+	F.AddHold(0, 267);
+	F.AddHold(45, 255);
+	// Over the head of the body that hangs from the second one.
+	ARTest::AddBox(F.WorldWrapper.GetTestWorld(), FVector(40.0, 0.0, 262.0), FVector(10.0, 10.0, 6.0));
+	TestTrue(TEXT("grabs"), F.Grab());
+	F.Push(0, 1);
+	TestTrue(TEXT("with something over the nearest hold, the next one that way"), F.HoldsAt(45, 255));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARHoldWallFirstHoldTest, "ActionRoguelike.HoldWall.FirstHold", AR_TEST_FLAGS)
+bool FARHoldWallFirstHoldTest::RunTest(const FString& Parameters)
+{
+	const auto Grabs = [this](double Y, double TopZ)
+	{
+		FARHoldWallFixture F;
+		if (!F.Init(*this))
+		{
+			return false;
+		}
+		F.AddHold(Y, TopZ);
+		return F.Grab() && F.HoldsAt(Y, TopZ);
+	};
+	TestTrue(TEXT("the lowest"), Grabs(0, 199));
+	TestFalse(TEXT("lower, the feet would be in the floor"), Grabs(0, 190));
+	TestTrue(TEXT("aside"), Grabs(55, 200));
+	TestFalse(TEXT("too far aside, though its end is in reach"), Grabs(70, 200));
 	return true;
 }
 

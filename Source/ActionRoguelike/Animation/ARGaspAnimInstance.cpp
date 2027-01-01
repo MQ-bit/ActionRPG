@@ -111,6 +111,7 @@ void UARGaspAnimInstance::NativeInitializeAnimation()
 		{
 			FootPlacement = NodeProperty->ContainerPtrToValuePtr<FAnimNode_FootPlacement>(this);
 			AuthoredMaxPelvisOffset = FootPlacement->PelvisSettings.MaxOffset;
+			bAuthoredFootTrace = FootPlacement->TraceSettings.bEnabled;
 		}
 		else if (NodeProperty->Struct->IsChildOf(FAnimNode_PoseSearchHistoryCollector_Base::StaticStruct()))
 		{
@@ -138,7 +139,7 @@ void UARGaspAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	{
 		// The node looks for the floor from above the foot: a hold over it would count, and the foot would be pulled up to it.
 		const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Mesh->GetOwner());
-		FootPlacement->TraceSettings.bEnabled = !ASC || !ASC->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag());
+		FootPlacement->TraceSettings.bEnabled = bAuthoredFootTrace && (!ASC || !ASC->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag()));
 	}
 }
 
