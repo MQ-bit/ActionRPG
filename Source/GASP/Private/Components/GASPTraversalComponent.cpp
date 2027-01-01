@@ -348,7 +348,7 @@ FTraversalResult UGASPTraversalComponent::TryTraversalAction(FTraversalCheckInpu
 	ChooserParameters.bHasBackFloor = NewTraversalCheckResult.bHasBackFloor;
 	ChooserParameters.bHasBackLedge = NewTraversalCheckResult.bHasBackLedge;
 	ChooserParameters.bHasFrontLedge = NewTraversalCheckResult.bHasFrontLedge;
-	ChooserParameters.ObstacleHeight = NewTraversalCheckResult.ObstacleHeight;
+	ChooserParameters.ObstacleHeight = CharacterOwner->GetTraversalClipHeight(NewTraversalCheckResult.ObstacleHeight, NewTraversalCheckResult.ObstacleDepth);
 	ChooserParameters.ObstacleDepth = NewTraversalCheckResult.ObstacleDepth;
 	ChooserParameters.BackLedgeHeight = NewTraversalCheckResult.BackLedgeHeight;
 
@@ -591,6 +591,19 @@ FComputeLedgeData UGASPTraversalComponent::ComputeLedgeData(FHitResult& HitResul
 
 void UGASPTraversalComponent::TryAndCalculateLedges(FHitResult& HitResult, FTraversalCheckResult& TraversalData)
 {
+	// In the air the round bottom of the sweep meets a low top at its edge, and from that slant the search up the face finds no ledge.
+	const FVector Inward = (-HitResult.ImpactNormal).GetSafeNormal2D();
+	if (MovementComponent->IsFalling() && !Inward.IsZero())
+	{
+		const FVector UnderEdge = HitResult.ImpactPoint - FVector(0.0, 0.0, 3.0);
+		FHitResult Face;
+		if (HitResult.GetComponent()->LineTraceComponent(Face, UnderEdge - Inward * 10.0, UnderEdge + Inward * 10.0, GetQueryParams())
+			&& FMath::Abs(Face.ImpactNormal.Z) < 0.1)
+		{
+			HitResult = Face;
+		}
+	}
+
 	auto [bFoundFrontLedge, bFoundBackLedge, StartLedgeLocation, StartLedgeNormal, EndLedgeLocation, EndLedgeNormal] =
 		ComputeLedgeData(HitResult);
 

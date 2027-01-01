@@ -38,8 +38,9 @@ ELSEWHERE = [
     (ALL, (365, 400), (RUN,), "ledge hang: runs up and misses"), (ALL, (365, 400), (STAND, WALK), "ledge hang: reaches and misses"),
 ]
 SPEEDS = (STAND, WALK, RUN)
-# In the air only a jump from a stand got this clip, and its trailing knee throws the hips 11 cm up at the edge; without it a stand catches as a walk and a run do.
-OFF = ("Catch_Hurdle_high_stand",)
+# Caught in the air: how far (cm) the top is above the feet, for a thin wall after its thickness. The low clip is made for 15 and the next
+# for 65, and the body is pulled up or down the rest.
+AIR = {"Catch_Mantle_low_stand": [(0, 35)], "Catch_Mantle_med_stand": [(35, 100)], "Catch_Hurdle_high_stand": [(0, 60), (100, 200)]}
 
 
 def join(rects):
@@ -108,7 +109,8 @@ def write():
                 # Rows the grid does not need stay, switched off by a range that no wall has.
                 for row in mine[len(rects):]: assert lib.set_chooser_float_range(table, name, 0, row, 1000.0, 1000.0), "off"
         for r in range(api.get_num_rows(nested)):
-            if asset(r).endswith(OFF): assert lib.set_chooser_float_range(table, name, 0, r, 1000.0, 1000.0), "off"
+            for column, span in enumerate(next((spans for clip, spans in AIR.items() if asset(r).endswith(clip)), [])):
+                assert lib.set_chooser_float_range(table, name, column, r, float(span[0]), float(span[1])), "air"
         for r in range(api.get_num_rows(nested)): log("%s %2d %s <- %s" % (name, r, asset(r), " ; ".join(api.get_cell_value(nested, c, r)[:42] for c in range(4))))
     assert u.EditorAssetLibrary.save_asset(CHOOSER), "save"
     log("ALL DONE")

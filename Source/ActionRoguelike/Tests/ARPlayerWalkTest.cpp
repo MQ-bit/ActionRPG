@@ -62,6 +62,25 @@ bool FARMovementCrouchSolesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementJumpLiftTest, "ActionRoguelike.Movement.JumpLift", AR_TEST_FLAGS)
+bool FARMovementJumpLiftTest::RunTest(const FString& Parameters)
+{
+	constexpr double TakeoffSpeed = 425.0;
+	constexpr double Gravity = 980.0;
+	constexpr double Seconds = 0.33;
+	const auto FeetAt = [=](double Lift) { return (TakeoffSpeed + Lift - Gravity * Seconds / 2.0) * Seconds; };
+	const double Reach = FeetAt(0.0);
+	const auto Lift = [=](double Height) { return ARMovement::JumpLift(Height, Seconds, TakeoffSpeed, Gravity); };
+	TestEqual(TEXT("a jump that clears the top stays as it is"), Lift(Reach - 10.0), 0.0);
+	TestTrue(TEXT("a little short: the feet come in over the top"), FeetAt(Lift(Reach + 20.0)) > Reach + 20.0);
+	TestEqual(TEXT("far short: the hands catch it"), Lift(Reach + 45.0), 0.0);
+	TestEqual(TEXT("a rising body is caught where it is"), ARMovement::CatchHeight(20.0, 150.0), 20.0);
+	TestEqual(TEXT("a falling one lower down"), ARMovement::CatchHeight(20.0, -150.0), 50.0);
+	TestEqual(TEXT("a high top stays what it is"), ARMovement::CatchHeight(90.0, -400.0), 90.0);
+	TestEqual(TEXT("too near to rise that fast"), ARMovement::JumpLift(60.0, 0.1, TakeoffSpeed, Gravity), 0.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementGroundSpeedTest, "ActionRoguelike.Movement.GroundSpeed", AR_TEST_FLAGS)
 bool FARMovementGroundSpeedTest::RunTest(const FString& Parameters)
 {

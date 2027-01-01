@@ -6,11 +6,13 @@
 #include "Algo/Sort.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Core/ARMovement.h"
 #include "Core/ARWallKick.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
 
 namespace
 {
@@ -870,6 +872,12 @@ namespace
 		FVector FarEdge = FVector::ZeroVector;
 	};
 
+	/** Until the edge Distance ahead is half under the body: from there on the round bottom is low enough over it for the feet to count. */
+	double SecondsToEdge(double Distance, double Radius, double Speed)
+	{
+		return FMath::Max(Distance - Radius * 0.5, 0.0) / FMath::Max(Speed, 1.0);
+	}
+
 	/** False without a top; Obstacle is set all the same when there is one. */
 	bool FindTraversalTop(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight, FTraversalTop& Out)
 	{
@@ -929,6 +937,61 @@ bool ARParkourProbe::TraversalEndFits(const ACharacter& Character, const FVector
 	return !World.SweepSingleByChannel(Behind, Top.FrontEdge - Clear + Lift, Top.FarEdge + Clear + Lift, FQuat::Identity, ECC_Visibility,
 			   FCollisionShape::MakeCapsule(Radius, HalfHeight), Params)
 		|| FVector::DotProduct(Behind.Location - Top.FarEdge, Top.Inward) <= Radius * 0.6;
+}
+
+bool ARParkourProbe::FindEdgeInFlight(const ACharacter& Character, double& OutHeight, double& OutSeconds)
+{
+	constexpr float LongestFlightSeconds = 1.2f;
+	constexpr double HighestEdgeCm = 60.0;
+	const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
+	const float Radius = Character.GetCapsuleComponent()->GetScaledCapsuleRadius();
+	const FVector Feet = Character.GetActorLocation() - FVector(0.0, 0.0, Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const double Speed = Movement->Velocity.Size2D();
+	FPredictProjectilePathParams Flight(Radius, Feet + FVector(0.0, 0.0, Radius), Movement->Velocity, LongestFlightSeconds, ECC_Visibility, const_cast<ACharacter*>(&Character));
+	Flight.OverrideGravityZ = Movement->GetGravityZ();
+	FPredictProjectilePathResult Path;
+	// Flat on the floor. An edge under the round bottom is less than that, whatever ImpactNormal says: there it may be the top's.
+	constexpr double LandsZ = 0.98;
+	if (Speed < 1.0 || !UGameplayStatics::PredictProjectilePath(&Character, Flight, Path) || Path.HitResult.Normal.Z >= LandsZ)
+	{
+		return false;
+	}
+	const FVector Inward = -Path.HitResult.Normal.GetSafeNormal2D();
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(AREdgeInFlight), true, &Character);
+	FHitResult Top;
+	const auto HasTopAt = [&](double Depth)
+	{
+		const FVector At = Path.HitResult.ImpactPoint + Inward * Depth;
+		return Character.GetWorld()->LineTraceSingleByChannel(Top, At + FVector(0.0, 0.0, HighestEdgeCm), At - FVector(0.0, 0.0, 5.0), ECC_Visibility, Params) && !Top.bStartPenetrating;
+	};
+	// Only onto a top with room to stand: behind a thin wall the body may drop into a gap it does not fit in.
+	if (!HasTopAt(ARParkour::MantleMinTopDepthRadii * Radius) || !HasTopAt(2.0))
+	{
+		return false;
+	}
+	OutHeight = Top.ImpactPoint.Z - Feet.Z;
+	OutSeconds = SecondsToEdge(FVector::DotProduct(Path.HitResult.ImpactPoint - Feet, Movement->Velocity.GetSafeNormal2D()), Radius, Speed);
+	return OutSeconds > 0.0;
+}
+
+bool ARParkourProbe::MeetsObstacle(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight)
+{
+	FTraversalTop Top;
+	FindTraversalTop(Character, From, To, SweepRadius, SweepHalfHeight, Top);
+	return Top.Obstacle != nullptr;
+}
+
+bool ARParkourProbe::FlightClearsTop(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight)
+{
+	FTraversalTop Top;
+	if (!FindTraversalTop(Character, From, To, SweepRadius, SweepHalfHeight, Top))
+	{
+		return false;
+	}
+	const UCapsuleComponent* Capsule = Character.GetCapsuleComponent();
+	const FVector Way = Top.FrontEdge - Character.GetActorLocation();
+	const double Seconds = SecondsToEdge(FVector::DotProduct(Way, Top.Inward), Capsule->GetScaledCapsuleRadius(), FVector::DotProduct(Character.GetVelocity(), Top.Inward));
+	return ARMovement::FlightClears(Way.Z + Capsule->GetScaledCapsuleHalfHeight(), Seconds, Character.GetVelocity().Z, -Character.GetCharacterMovement()->GetGravityZ());
 }
 
 double ARParkourProbe::TakeoffRunUp(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight)

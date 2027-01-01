@@ -95,6 +95,15 @@ namespace ARParkourProbe
 	/** The same for a hold on the wall (ARLedgeHang::HoldTag) that the hands get to, whatever the wall's own height. */
 	bool FindHoldAhead(const ACharacter& Character, float ReachCm, float& OutDistance, float& OutHeight);
 
+	/** The edge that a body leaving the ground now runs into with its feet: how high it is over them (cm) and after how long (s). False when it lands, or meets a higher or a thin wall. */
+	bool FindEdgeInFlight(const ACharacter& Character, double& OutHeight, double& OutSeconds);
+
+	/** Whether GASP's sweep meets anything at all. */
+	bool MeetsObstacle(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight);
+
+	/** Whether the body in the air gets over the top that GASP's sweep meets by itself: nothing to catch then. */
+	bool FlightClearsTop(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight);
+
 	/** Floor all the way for DistanceCm ahead, slopes and steps included; a gap the capsule rests across still counts as floor. */
 	bool FloorAhead(const ACharacter& Character, float DistanceCm);
 
