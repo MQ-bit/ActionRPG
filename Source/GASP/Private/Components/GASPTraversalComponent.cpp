@@ -478,10 +478,7 @@ void UGASPTraversalComponent::OnCompleteTraversal()
 			? MOVE_Falling
 			: MOVE_Walking};
 	MovementComponent->SetMovementMode(MovementMode);
-	GetWorld()->GetTimerManager().SetTimer(TraversalEndHandle, [&, this]()
-	{
-		OnTraversalEnd();
-	}, IgnoreCorrectionDelay, false);
+	GetWorld()->GetTimerManager().SetTimer(TraversalEndHandle, this, &ThisClass::OnTraversalEnd, IgnoreCorrectionDelay, false);
 }
 
 void UGASPTraversalComponent::PerformTraversalAction_Implementation()
