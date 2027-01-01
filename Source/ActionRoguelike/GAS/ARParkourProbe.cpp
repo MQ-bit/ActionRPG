@@ -16,9 +16,9 @@ namespace
 	/** Trace height for the wall in front; anything lower is a step the capsule walks over. */
 	constexpr float KneeHeight = 40.f;
 	/** The top surface is looked for from this height above the feet; taller things are not climbable anyway. */
-	constexpr float TopProbeHeight = ARParkour::MantleMaxHeight + 100.f;
+	constexpr float TopProbeHeight = ARMoveNeeds::Climb.MaxHeight + 100.f;
 	/** A wall is followed up to here: as high as a jump lifts the hands. */
-	constexpr float TallestWall = ARLedgeHang::MaxLedgeHeight + 100.f;
+	constexpr float TallestWall = ARMoveNeeds::Hang.MaxHeight + 100.f;
 	/** How finely a wall is followed up before its edge is narrowed down, and how far back a wall may step and still go on (cm). */
 	constexpr float WallScanStepCm = 25.f;
 	constexpr float WallStepBackCm = 10.f;
@@ -240,7 +240,7 @@ namespace
 		const FVector Spot = Wall.ImpactPoint + Forward * Inset;
 		FHitResult Support;
 		if (!Probe.TraceDown(Support, Spot) || !IsTop(Support)
-			|| Support.ImpactPoint.Z - Probe.FeetZ > ARParkour::MantleMaxHeight + 50.f)
+			|| Support.ImpactPoint.Z - Probe.FeetZ > ARMoveNeeds::Climb.MaxHeight + 50.f)
 		{
 			return false;
 		}
@@ -460,7 +460,7 @@ bool ARParkourProbe::FindHangLedge(const ACharacter& Character, float ReachCm, F
 	}
 	const FProbeContext Ctx(Character, *World);
 	const bool bTop = MeasureHangLedge(Ctx, ReachCm, Out) && ARLedgeHang::CanGrab(Out.Edge.Z - Ctx.FeetZ) && ClimbPathClear(Character, Out);
-	return (bTop || MeasureHold(Ctx, ReachCm, Ctx.FeetZ + ARLedgeHang::MinLedgeHeight, Ctx.FeetZ + ARLedgeHang::MaxLedgeHeight, Out))
+	return (bTop || MeasureHold(Ctx, ReachCm, Ctx.FeetZ + ARMoveNeeds::Hang.MinHeight, Ctx.FeetZ + ARMoveNeeds::Hang.MaxHeight, Out))
 		&& Ctx.PathClear(Ctx.Origin, Out.HangCenter);
 }
 
@@ -506,8 +506,8 @@ namespace
 		double Hands;
 		double HighestLedge;
 	};
-	constexpr FMissHeights WallRunMissHeights{ARLedgeHang::MissedLedgeHeight, ARLedgeHang::MaxWallRunHeight};
-	constexpr FMissHeights ReachMissHeights{ARLedgeHang::MissedReachHeight, ARLedgeHang::MaxLedgeHeight};
+	constexpr FMissHeights WallRunMissHeights{ARLedgeHang::MissedLedgeHeight, ARMoveNeeds::WallRun.MaxHeight};
+	constexpr FMissHeights ReachMissHeights{ARLedgeHang::MissedReachHeight, ARMoveNeeds::Hang.MaxHeight};
 
 	/** A wall ahead that goes on above the highest ledge a body from the floor at FloorZ gets to, and that Push goes into. Ledge is where its hands miss. */
 	bool MeasureMiss(const FProbeContext& Ctx, const FVector& Push, double Reach, double FloorZ, const FMissHeights& Heights, FARHangLedge& Ledge)
@@ -532,7 +532,7 @@ namespace
 
 	bool MovesToKick(const ACharacter& Character)
 	{
-		return Character.GetCharacterMovement()->IsFalling() && Character.GetVelocity().Size2D() >= ARLedgeHang::MinWallRunSpeed;
+		return Character.GetCharacterMovement()->IsFalling() && Character.GetVelocity().Size2D() >= ARMoveNeeds::WallRun.MinSpeed;
 	}
 
 	double WallKickReach(const ACharacter& Character)
@@ -555,15 +555,15 @@ namespace
 bool ARParkourProbe::FindWallRunLedge(const ACharacter& Character, FARHangLedge& Out)
 {
 	UWorld* World = Character.GetWorld();
-	if (!World || !Character.GetCharacterMovement()->IsMovingOnGround() || Character.GetVelocity().Size2D() < ARLedgeHang::MinWallRunSpeed)
+	if (!World || !Character.GetCharacterMovement()->IsMovingOnGround() || Character.GetVelocity().Size2D() < ARMoveNeeds::WallRun.MinSpeed)
 	{
 		return false;
 	}
 	FProbeContext Ctx(Character, *World);
 	const double FloorZ = Ctx.FeetZ;
 	// Measured from higher up: from the floor the probe does not see a top this high.
-	Ctx.FeetZ += ARLedgeHang::MaxWallRunHeight - ARLedgeHang::MaxLedgeHeight;
-	if (!MeasureHangLedge(Ctx, ARLedgeHang::MaxWallRunDistance / ARLedgeHang::WallRunFacing, Out)
+	Ctx.FeetZ += ARMoveNeeds::WallRun.MaxHeight - ARMoveNeeds::Hang.MaxHeight;
+	if (!MeasureHangLedge(Ctx, ARMoveNeeds::WallRun.MaxDistance / ARLedgeHang::WallRunFacing, Out)
 		|| !ARLedgeHang::CanWallRun(Out.Edge.Z - FloorZ, FVector::DotProduct(Out.Edge - Ctx.Origin, Out.Inward), Character.GetVelocity(), Out.Inward))
 	{
 		return false;
@@ -576,25 +576,25 @@ bool ARParkourProbe::FindWallRunMiss(const ACharacter& Character, double RunUp, 
 {
 	UWorld* World = Character.GetWorld();
 	const FVector Velocity = Character.GetVelocity();
-	if (!World || !Character.GetCharacterMovement()->IsMovingOnGround() || Velocity.Size2D() < ARLedgeHang::MinWallRunSpeed)
+	if (!World || !Character.GetCharacterMovement()->IsMovingOnGround() || Velocity.Size2D() < ARMoveNeeds::WallRun.MinSpeed)
 	{
 		return false;
 	}
 	const FProbeContext Ctx(Character, *World);
-	const double Farthest = ARLedgeHang::MaxWallRunDistance + RunUp;
+	const double Farthest = ARMoveNeeds::WallRun.MaxDistance + RunUp;
 	if (!MeasureMiss(Ctx, Character.GetCharacterMovement()->GetCurrentAcceleration(), Farthest / ARLedgeHang::WallRunFacing, Ctx.FeetZ, WallRunMissHeights, Out))
 	{
 		return false;
 	}
 	const double Distance = FVector::DotProduct(Out.Edge - Ctx.Origin, Out.Inward);
-	return Distance <= Farthest && ARLedgeHang::CanWallRun(ARLedgeHang::MissedLedgeHeight, FMath::Min(Distance, ARLedgeHang::MaxWallRunDistance), Velocity, Out.Inward)
+	return Distance <= Farthest && ARLedgeHang::CanWallRun(ARLedgeHang::MissedLedgeHeight, FMath::Min(Distance, ARMoveNeeds::WallRun.MaxDistance), Velocity, Out.Inward)
 		&& WallRunClear(Ctx, Character, Ctx.FeetZ, Out);
 }
 
 bool ARParkourProbe::FindReachMiss(const ACharacter& Character, double ReachCm, FARHangLedge& Out)
 {
 	UWorld* World = Character.GetWorld();
-	if (!World || !Character.GetCharacterMovement()->IsMovingOnGround() || Character.GetVelocity().Size2D() >= ARLedgeHang::MinWallRunSpeed)
+	if (!World || !Character.GetCharacterMovement()->IsMovingOnGround() || Character.GetVelocity().Size2D() >= ARMoveNeeds::WallRun.MinSpeed)
 	{
 		return false;
 	}
@@ -620,7 +620,7 @@ bool ARParkourProbe::FindWallKickLedge(const ACharacter& Character, double Floor
 	FProbeContext Ctx(Character, *World);
 	const double FeetZ = Ctx.FeetZ;
 	// Measured as for the run up the wall: the same ledges count, wherever the body is in its jump.
-	Ctx.FeetZ = FloorZ + ARLedgeHang::MaxWallRunHeight - ARLedgeHang::MaxLedgeHeight;
+	Ctx.FeetZ = FloorZ + ARMoveNeeds::WallRun.MaxHeight - ARMoveNeeds::Hang.MaxHeight;
 	return MeasureHangLedge(Ctx, WallKickReach(Character), Out) && ARWallKick::IsKickHeight(Out.Edge.Z - FloorZ)
 		&& WallKickClear(Ctx, Character, FeetZ, Out) && ClimbPathClear(Character, Out);
 }
@@ -923,7 +923,7 @@ double ARParkourProbe::TakeoffRunUp(const ACharacter& Character, const FVector& 
 		return 0.0;
 	}
 	const double FeetZ = Character.GetActorLocation().Z - Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	return ARParkour::TakeoffRunUp(Character.GetVelocity().Size2D(), Top.FrontEdge.Z - FeetZ, FVector::DotProduct(Top.FarEdge - Top.FrontEdge, Top.Inward),
+	return ARMoveNeeds::TakeoffRunUp(Character.GetVelocity().Size2D(), Top.FrontEdge.Z - FeetZ, FVector::DotProduct(Top.FarEdge - Top.FrontEdge, Top.Inward),
 		FVector::DotProduct(Top.FrontEdge - Character.GetActorLocation(), Character.GetActorForwardVector()));
 }
 
@@ -945,7 +945,7 @@ UPrimitiveComponent* ARParkourProbe::FindWindowLintel(const ACharacter& Characte
 		return nullptr;
 	}
 	const double Height = Sill.FrontEdge.Z - (Character.GetActorLocation().Z - HalfHeight);
-	if (!ARParkour::IsWindowSill(Height, FVector::DotProduct(Sill.FarEdge - Sill.FrontEdge, Sill.Inward)))
+	if (!ARMoveNeeds::IsVault(Height, FVector::DotProduct(Sill.FarEdge - Sill.FrontEdge, Sill.Inward)))
 	{
 		return nullptr;
 	}

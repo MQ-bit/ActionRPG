@@ -181,10 +181,10 @@ bool UARGA_LedgeHang::WillMissWall(double RunUp) const
 	}
 	if (ARParkourProbe::FindWallRunMiss(*Character, RunUp, Found))
 	{
-		return FVector::DotProduct(Found.Edge - Character->GetActorLocation(), Found.Inward) > ARLedgeHang::MaxWallRunDistance;
+		return FVector::DotProduct(Found.Edge - Character->GetActorLocation(), Found.Inward) > ARMoveNeeds::WallRun.MaxDistance;
 	}
 	// RunUp is that of a run: a walk does not get as far in that time.
-	const double WalkUp = RunUp * FMath::Min(Character->GetVelocity().Size2D() / ARParkour::RunUpMinSpeed, 1.0);
+	const double WalkUp = RunUp * FMath::Min(Character->GetVelocity().Size2D() / ARMoveNeeds::RunUpMinSpeed, 1.0);
 	return ARParkourProbe::FindReachMiss(*Character, Reach + WalkUp, Found) && !ARParkourProbe::FindReachMiss(*Character, Reach, Found)
 		&& ARParkourProbe::FloorAhead(*Character, WalkUp);
 }
@@ -224,8 +224,8 @@ bool UARGA_LedgeHang::CanCatchInJump(double FloorZ) const
 {
 	const ACharacter* Character = GetCharacter();
 	FARHangLedge Found;
-	if (!Character || !ARParkourProbe::FindHangLedge(*Character, Reach, Found) || Found.Edge.Z - FloorZ <= ARParkour::MantleMaxHeight
-		|| Found.Edge.Z - FloorZ > ARLedgeHang::MaxLedgeHeight)
+	if (!Character || !ARParkourProbe::FindHangLedge(*Character, Reach, Found) || Found.Edge.Z - FloorZ <= ARMoveNeeds::Climb.MaxHeight
+		|| Found.Edge.Z - FloorZ > ARMoveNeeds::Hang.MaxHeight)
 	{
 		return false;
 	}
@@ -238,12 +238,12 @@ bool UARGA_LedgeHang::IsInReachFrom(double FloorZ) const
 {
 	const ACharacter* Character = GetCharacter();
 	FARHangLedge Found;
-	return Character && ARParkourProbe::FindHangLedge(*Character, Reach, Found) && Found.Edge.Z - FloorZ <= ARLedgeHang::MaxLedgeHeight;
+	return Character && ARParkourProbe::FindHangLedge(*Character, Reach, Found) && Found.Edge.Z - FloorZ <= ARMoveNeeds::Hang.MaxHeight;
 }
 
 bool UARGA_LedgeHang::IsHeightInReach(double LedgeHeight, double Speed) const
 {
-	return LedgeHeight <= ARLedgeHang::MaxLedgeHeight || ARLedgeHang::IsWallRunHeight(LedgeHeight, Speed);
+	return LedgeHeight <= ARMoveNeeds::Hang.MaxHeight || ARLedgeHang::IsWallRunHeight(LedgeHeight, Speed);
 }
 
 bool UARGA_LedgeHang::KickWall(double FloorZ)

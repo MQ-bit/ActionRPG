@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Core/ARMoveNeeds.h"
 #include "CoreMinimal.h"
 
 /** Parkour move rules as plain numbers (cm, degrees), so they can be unit tested without a world. */
@@ -91,29 +92,14 @@ namespace ARParkour
 		bool bLandingBehind = false;
 	};
 
-	constexpr float VaultMinHeight = 50.f;
 	/** The vault clip (Hurdle_1_0) is made for 100 cm; stretched higher the legs go through the top (ADR-10). */
 	constexpr float VaultMaxHeight = 95.f;
-	/** The vault clip (Hurdle_1_0) crosses about this much; a thicker obstacle is climbed onto instead. */
-	constexpr float VaultMaxThickness = 59.f;
-	/** GASP's table vaults walls up to this high (ADR-46). */
-	constexpr float WindowMaxSill = 145.f;
 	/** Open height a vault through a window needs (ADR-74): the clips up to 125 cm carry the head 122 cm over the wall, the one above it a raised hand 135 cm. */
 	inline float WindowMinOpening(double SillHeight)
 	{
 		return SillHeight <= 125.0 ? 128.f : 140.f;
 	}
-	/** A sill that is vaulted. Any other is climbed onto, which would end with the body standing in the wall above. */
-	inline bool IsWindowSill(double Height, double Depth)
-	{
-		return Height >= VaultMinHeight && Height <= WindowMaxSill && Depth <= VaultMaxThickness;
-	}
-	/**
-	 * The tallest mantle; a taller wall is a plain jump. The clips' height ranges are set per clip (FARParkourClip::MinHeight/MaxHeight).
-	 */
-	constexpr float MantleMaxHeight = 275.f;
-	/** A mantle of at least this height needs the wall this far away, closer the body ends up inside it (ADR-6). */
-	constexpr float TallMantleMinHeight = 150.f;
+	/** A climb (ARMoveNeeds::Climb) needs the wall this far away, closer the body ends up inside it (ADR-6). */
 	constexpr float TallMantleMinWallDistance = 80.f;
 	/** A mantle needs a top at least this many capsule radii deep, or the capsule would hang over the far edge. */
 	constexpr float MantleMinTopDepthRadii = 1.25f;
@@ -131,12 +117,12 @@ namespace ARParkour
 			return EMove::None;
 		}
 
-		if (Obstacle.Height >= VaultMinHeight && Obstacle.Height <= VaultMaxHeight)
+		if (Obstacle.Height >= ARMoveNeeds::Vault.MinHeight && Obstacle.Height <= VaultMaxHeight)
 		{
-			return (Obstacle.Thickness <= VaultMaxThickness && Obstacle.bLandingBehind) ? EMove::Vault : EMove::Mantle;
+			return (Obstacle.Thickness <= ARMoveNeeds::VaultMaxDepth && Obstacle.bLandingBehind) ? EMove::Vault : EMove::Mantle;
 		}
 
-		if (Obstacle.Height > VaultMaxHeight && Obstacle.Height <= MantleMaxHeight)
+		if (Obstacle.Height > VaultMaxHeight && Obstacle.Height <= ARMoveNeeds::Climb.MaxHeight)
 		{
 			return EMove::Mantle;
 		}
@@ -147,7 +133,7 @@ namespace ARParkour
 	/** True when a tall mantle starts closer to the wall than the clips' approach; ar.Parkour.CloseWall decides what then (late start, step back or no move). */
 	inline bool MantleTooClose(EMove Move, float Height, float WallDistance)
 	{
-		return Move == EMove::Mantle && Height >= TallMantleMinHeight && WallDistance < TallMantleMinWallDistance;
+		return Move == EMove::Mantle && Height >= ARMoveNeeds::Climb.MinHeight && WallDistance < TallMantleMinWallDistance;
 	}
 
 	/** Signed distance from a point to an axis-aligned box: positive outside, negative inside. OutNormal points out of the box (at a point inside: out of the nearest face). */
@@ -494,32 +480,6 @@ namespace ARParkour
 			}
 		}
 		return Best;
-	}
-
-	/** A jump pressed too far from an obstacle for GASP's moves runs on to it first when that takes no longer than this (s); farther away the jump comes at once. */
-	constexpr float MaxRunUpSeconds = 0.45f;
-	/** Counts for a body that has only just started to move (cm/s). */
-	constexpr float RunUpMinSpeed = 250.f;
-	/** Below this speed (cm/s) the player's traversal table has only the standing vault for thin walls higher than this (cm, ADR-46). */
-	constexpr float StandingVaultMaxSpeed = 250.f;
-	constexpr float StandingVaultMinHeight = 100.f;
-	constexpr float StandingVaultReachCm = 95.f;
-	constexpr float RunMantleReachCm = 340.f;
-	/** From the press (s): the longest walk to a takeoff takes 1.0. Longer means something holds the body back. */
-	constexpr double MaxTakeoffWaitSeconds = 1.2;
-
-	/**
-	 * How much farther (cm) the body has to go before GASP's clip for this wall takes off. Started from farther away than the clip was
-	 * made for, its warp drags the body to the wall: at up to 1560 cm/s for the standing vault and 1240 for the running mantle.
-	 */
-	inline double TakeoffRunUp(double Speed, double Height, double Depth, double Distance)
-	{
-		const bool bVaults = IsWindowSill(Height, Depth);
-		if (Speed < StandingVaultMaxSpeed)
-		{
-			return bVaults && Height > StandingVaultMinHeight ? FMath::Max(Distance - StandingVaultReachCm, 0.0) : 0.0;
-		}
-		return !bVaults && Height <= TallMantleMinHeight ? FMath::Max(Distance - RunMantleReachCm, 0.0) : 0.0;
 	}
 
 	/** GASP's grounded traversal clips take their last step up to this far (cm) from the obstacle. */

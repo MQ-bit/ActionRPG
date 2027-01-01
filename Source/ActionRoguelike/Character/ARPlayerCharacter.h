@@ -309,7 +309,7 @@ protected:
 
 	/** A running character pressed jump with a wall ahead that is still too far for the parkour clip. */
 	bool ShouldBufferParkour() const;
-	/** GASP could start now, but the held key first brings the body to where the clip takes off (ARParkour::TakeoffRunUp). */
+	/** GASP could start now, but the held key first brings the body to where the clip takes off (ARMoveNeeds::TakeoffRunUp). */
 	bool WaitsForTakeoff() const;
 	/** The same on the GASP pawn: the character runs at something it can vault, climb or grab a few steps from here. */
 	bool ShouldRunUp() const;

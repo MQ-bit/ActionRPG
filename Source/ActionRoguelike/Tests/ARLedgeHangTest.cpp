@@ -381,10 +381,10 @@ bool FARParkourLedgeBoxTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangRuleTest, "ActionRoguelike.LedgeHang.Rules", AR_TEST_FLAGS)
 bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 {
-	TestFalse(TEXT("too low: the grab would pull a jumping body down"), ARLedgeHang::CanGrab(ARLedgeHang::MinLedgeHeight - 1.0));
-	TestTrue(TEXT("lowest"), ARLedgeHang::CanGrab(ARLedgeHang::MinLedgeHeight));
-	TestTrue(TEXT("highest"), ARLedgeHang::CanGrab(ARLedgeHang::MaxLedgeHeight));
-	TestFalse(TEXT("too high"), ARLedgeHang::CanGrab(ARLedgeHang::MaxLedgeHeight + 1.0));
+	TestFalse(TEXT("too low: the grab would pull a jumping body down"), ARLedgeHang::CanGrab(ARMoveNeeds::Hang.MinHeight - 1.0));
+	TestTrue(TEXT("lowest"), ARLedgeHang::CanGrab(ARMoveNeeds::Hang.MinHeight));
+	TestTrue(TEXT("highest"), ARLedgeHang::CanGrab(ARMoveNeeds::Hang.MaxHeight));
+	TestFalse(TEXT("too high"), ARLedgeHang::CanGrab(ARMoveNeeds::Hang.MaxHeight + 1.0));
 
 	const FVector Feet = ARLedgeHang::HangFeet(FVector(100.0, 50.0, 300.0), FVector(0.0, 1.0, 0.0));
 	TestEqual(TEXT("in front of the wall and below the ledge"), Feet,
@@ -432,11 +432,11 @@ bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 	};
 	TestTrue(TEXT("jogs and sprints at a high wall"), Runs(335.0, 256.0, 450.0) && Runs(335.0, 256.0, 650.0) && Runs(335.0, 256.0, 450.0, 20.0));
 	TestFalse(TEXT("walks, or runs past the wall"), Runs(335.0, 256.0, 300.0) || Runs(335.0, 256.0, 450.0, 40.0));
-	TestFalse(TEXT("too near or too far to run up"), Runs(335.0, ARLedgeHang::MinWallRunDistance - 1.0, 450.0) || Runs(335.0, ARLedgeHang::MaxWallRunDistance + 1.0, 450.0));
-	TestFalse(TEXT("too low or too high"), Runs(ARLedgeHang::MinWallRunHeight - 1.0, 256.0, 450.0) || Runs(ARLedgeHang::MaxWallRunHeight + 1.0, 256.0, 450.0));
-	TestEqual(TEXT("the whole run-up, also from farther away"), ARLedgeHang::WallRunStartTime(ARLedgeHang::MaxWallRunDistance), 0.0);
+	TestFalse(TEXT("too near or too far to run up"), Runs(335.0, ARMoveNeeds::WallRun.MinDistance - 1.0, 450.0) || Runs(335.0, ARMoveNeeds::WallRun.MaxDistance + 1.0, 450.0));
+	TestFalse(TEXT("too low or too high"), Runs(ARMoveNeeds::WallRun.MinHeight - 1.0, 256.0, 450.0) || Runs(ARMoveNeeds::WallRun.MaxHeight + 1.0, 256.0, 450.0));
+	TestEqual(TEXT("the whole run-up, also from farther away"), ARLedgeHang::WallRunStartTime(ARMoveNeeds::WallRun.MaxDistance), 0.0);
 	TestEqual(TEXT("nearer: starts later"), ARLedgeHang::WallRunStartTime(170.8), 0.2, 0.005);
-	TestTrue(TEXT("never after the take-off"), ARLedgeHang::WallRunStartTime(ARLedgeHang::MinWallRunDistance) < 0.4);
+	TestTrue(TEXT("never after the take-off"), ARLedgeHang::WallRunStartTime(ARMoveNeeds::WallRun.MinDistance) < 0.4);
 	return true;
 }
 
@@ -609,7 +609,7 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 		TestEqual(FString(Case.Name) + TEXT(" (up the wall)"), bHung, Case.End != EEnd::Jumps);
 		if (Case.End == EEnd::Falls)
 		{
-			const double Hands = Case.Speed < ARLedgeHang::MinWallRunSpeed ? ARLedgeHang::MissedReachHeight : ARLedgeHang::MissedLedgeHeight;
+			const double Hands = Case.Speed < ARMoveNeeds::WallRun.MinSpeed ? ARLedgeHang::MissedReachHeight : ARLedgeHang::MissedLedgeHeight;
 			TestTrue(FString(Case.Name) + TEXT(" (gets as high as at a ledge there)"), FMath::IsNearlyEqual(Highest, Hands - ARLedgeHang::LedgeAboveFeet, 30.0));
 			TestTrue(FString(Case.Name) + TEXT(" (back on the floor, free to go on)"), Movement->IsMovingOnGround() && !F.HasHangTags() && !F.IgnoresAnything());
 		}

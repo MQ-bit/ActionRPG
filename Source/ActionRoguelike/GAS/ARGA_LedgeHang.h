@@ -105,7 +105,7 @@ public:
 protected:
 	/** Distance (cm) to the wall from which a ledge can be grabbed. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
-	float Reach = 120.f;
+	float Reach = ARMoveNeeds::Hang.MaxDistance;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> GrabAnim;
