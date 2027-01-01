@@ -210,10 +210,10 @@ def leap(role, idle):
     write(role, role, leap_frames(role, LEAPS[role], idle))
 
 
-def leap_frames(role, how, idle, settle=None, pulls=None):
+def leap_frames(role, how, idle, settle=None, pulls=None, out_of=None):
     """The root stands still while a hand holds, and that hand stays where the idle has it. how: see LEAPS.
     settle(body, landing): what the body does from the catch on instead of mixing to the idle, and for how many frames the other hand stays off. body(s) is the clip so long
-    after the catch, landing the speed (cm/s) of the hips at the catch. pulls: for how many frames the hand that catches still pulls at the old hold, if it does."""
+    after the catch, landing the speed (cm/s) of the hips at the catch. pulls: for how many frames the hand that catches still pulls at the old hold, if it does. out_of: the pose it starts in, if not the idle."""
     (start, off, on, end), before, after, way, turn, air, mix_in, mix_out = how
     first, last = read_frames(role), read_frames(role)
     hold_root(first, first[0]["root"])
@@ -239,7 +239,7 @@ def leap_frames(role, how, idle, settle=None, pulls=None):
         count = round(played * FPS)
         return [next(at for when, at in out if when >= min(frame / count * played, played) - 1e-9) for frame in range(count + 1)] if count else [b]
 
-    from_idle = lambda time, frame: mix(idle, sample(first, time), smooth(frame / mix_in))
+    from_idle = lambda time, frame: mix(out_of or idle, sample(first, time), smooth(frame / mix_in))
     begin = times(start, off, take_off.length())
     out = [held(from_idle(time, index), before, idle) for index, time in enumerate(begin)]
     hand_off = 0

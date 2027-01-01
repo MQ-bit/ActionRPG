@@ -1461,6 +1461,62 @@ bool FARLedgeHangLeapTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangReadyTest, "ActionRoguelike.LedgeHang.ReadyToLeap", AR_TEST_FLAGS)
+bool FARLedgeHangReadyTest::RunTest(const FString& Parameters)
+{
+	using ARLedgeHang::EWay;
+	FARLedgeHangFixture F;
+	if (!F.Init(*this)) { return false; }
+	const auto AddPiece = [&F](float FromY, float ToY) { return F.AddBox(FVector(FARLedgeHangFixture::WallX + 150.f, (FromY + ToY) * 0.5f, 150.f), FVector(150.f, (ToY - FromY) * 0.5f, 150.f)); };
+	AddPiece(-40.f, 40.f);
+	AActor* Left = AddPiece(-400.f, -110.f);
+	AddPiece(110.f, 400.f);
+	if (!TestTrue(TEXT("hangs between two gaps"), F.HangAtOrigin())) { return false; }
+	const FVector Start = F.Actor->GetActorLocation();
+	const auto IsAtStart = [&F, Start] { return F.Ability()->IsOnLedge() && F.Actor->GetActorLocation().Equals(Start, 1.0); };
+
+	F.HoldShimmy(1, 1.f);
+	TestFalse(TEXT("no clip for it: just hangs there"), F.Ability()->IsReadyToLeap());
+	F.Tick(0.1f);
+	const FObjectProperty* Clips = FindFProperty<FObjectProperty>(UARGA_LedgeHang::StaticClass(), TEXT("ReadyAnim"));
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		Clips->SetObjectPropertyValue_InContainer(F.Ability(), NewObject<UAnimSequence>(), Index);
+	}
+
+	F.HoldShimmy(1, 0.1f);
+	TestFalse(TEXT("a tap: not yet"), F.Ability()->IsReadyToLeap());
+	F.HoldShimmy(1, 0.2f);
+	TestTrue(TEXT("held: ready, where it hung"), F.Ability()->IsReadyToLeap() && IsAtStart());
+	F.Tick(0.1f);
+	TestTrue(TEXT("key up: hangs again"), !F.Ability()->IsReadyToLeap() && IsAtStart());
+	F.HoldShimmy(1, 0.3f);
+	F.HoldShimmy(-1, 0.1f);
+	TestFalse(TEXT("the other key: not for that side yet"), F.Ability()->IsReadyToLeap());
+	F.HoldShimmy(-1, 0.2f);
+	TestTrue(TEXT("then ready for the other side"), F.Ability()->IsReadyToLeap() && IsAtStart());
+	F.Ability()->Go(EWay::Right);
+	F.Tick(1.5f);
+	TestTrue(TEXT("leaps out of it, also to the other side"), F.Ability()->IsOnLedge() && FMath::IsNearlyEqual(F.Actor->GetActorLocation().Y, Start.Y + ARLedgeHang::LeapAside.Clip, 1.0));
+
+	Left->Destroy();
+	TestTrue(TEXT("hangs there again"), F.HangAtOrigin());
+	F.HoldShimmy(-1, 0.5f);
+	TestFalse(TEXT("nothing to leap to: not ready"), F.Ability()->IsReadyToLeap());
+	TestTrue(TEXT("and once more"), F.HangAtOrigin());
+	F.HoldShimmy(1, 0.3f);
+	TestTrue(TEXT("ready"), F.Ability()->IsReadyToLeap());
+	F.Ability()->LetGo();
+	F.Tick(0.1f);
+	TestFalse(TEXT("lets go out of it"), F.HasHangTags() || F.Ability()->IsReadyToLeap());
+	TestTrue(TEXT("and a last time"), F.HangAtOrigin());
+	F.HoldShimmy(1, 0.3f);
+	F.Ability()->Go(EWay::Up);
+	F.Tick(1.5f);
+	TestTrue(TEXT("climbs out of it"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), 300.0, 4.0));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangLeapKeysTest, "ActionRoguelike.LedgeHang.LeapKeys", AR_TEST_FLAGS)
 bool FARLedgeHangLeapKeysTest::RunTest(const FString& Parameters)
 {
