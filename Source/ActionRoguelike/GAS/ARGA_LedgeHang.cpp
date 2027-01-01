@@ -546,11 +546,7 @@ void UARGA_LedgeHang::Hang(float BlendIn)
 	// The move without a clip ends walking.
 	Movement->SetMovementMode(MOVE_Flying);
 	Movement->StopMovementImmediately();
-	if (UAnimMontage* Montage = PlayClip(HangAnim, 0.f, BlendIn))
-	{
-		const FName Section = Montage->GetSectionName(0);
-		CurrentActorInfo->GetAnimInstance()->Montage_SetNextSection(Section, Section, Montage);
-	}
+	PlayLoop(HangAnim, BlendIn);
 }
 
 void UARGA_LedgeHang::Shimmy(const FVector& Direction)
@@ -894,13 +890,6 @@ float UARGA_LedgeHang::GetViewRise() const
 float UARGA_LedgeHang::GetLeapTime() const
 {
 	return GetClipTime().Get(LeapViewTurned);
-}
-
-TOptional<float> UARGA_LedgeHang::GetClipTime() const
-{
-	const UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
-	const UAnimMontage* Clip = GetCurrentMontage();
-	return Anim && Clip ? Anim->Montage_GetPosition(Clip) : TOptional<float>();
 }
 
 bool UARGA_LedgeHang::Climb()

@@ -19,6 +19,7 @@
 #include "GAS/ARAbilitySystemComponent.h"
 #include "GAS/ARGA_Parkour.h"
 #include "GAS/ARAttributeSet.h"
+#include "GAS/ARGA_HoldWall.h"
 #include "GAS/ARGA_LedgeHang.h"
 #include "GAS/ARGA_NarrowPath.h"
 #include "GAS/ARGA_StunGun.h"
@@ -203,7 +204,7 @@ void AARPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, u
 	AirPressTime = TNumericLimits<double>::Lowest();
 	if (GetCharacterMovement()->MovementMode == MOVE_Falling)
 	{
-		bFellFromHang = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag());
+		bFellFromHang = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()) || AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag());
 		FallStartZ = GetActorLocation().Z;
 		LeftFloorTime = PrevMovementMode == MOVE_Walking ? GetWorld()->GetTimeSeconds() : TNumericLimits<double>::Lowest();
 		if (!bEndedSlide && IsSliding())
@@ -439,7 +440,8 @@ void AARPlayerCharacter::UpdateHangCamera(float DeltaSeconds)
 	}
 	const bool bHanging = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag());
 	const UARGA_NarrowPath* NarrowPath = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()) ? FindAbility<UARGA_NarrowPath>() : nullptr;
-	const FVector Back = bHanging ? -GetActorForwardVector() : NarrowPath ? NarrowPath->GetAwayFromWall() : FVector::ZeroVector;
+	const bool bOnWall = bHanging || AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag());
+	const FVector Back = bOnWall ? -GetActorForwardVector() : NarrowPath ? NarrowPath->GetAwayFromWall() : FVector::ZeroVector;
 	const UARGA_LedgeHang* LedgeHang = bHanging ? FindAbility<UARGA_LedgeHang>() : nullptr;
 	const FVector Up = LedgeHang ? FVector::UpVector * LedgeHang->GetViewRise() : FVector::ZeroVector;
 	CameraBoom->TargetOffset = FMath::VInterpTo(CameraBoom->TargetOffset, FollowTargetOffset + Back * HangCameraBackCm + Up, DeltaSeconds, AimCameraInterpSpeed);
@@ -711,6 +713,10 @@ void AARPlayerCharacter::BeginPlay()
 	{
 		AbilitySystemComponent->GiveStartupAbility(NarrowPathAbilityClass);
 	}
+	if (HoldWallAbilityClass)
+	{
+		AbilitySystemComponent->GiveStartupAbility(HoldWallAbilityClass);
+	}
 
 	if (ParkourIKAnimClass)
 	{
@@ -892,6 +898,11 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 		FindAbility<UARGA_NarrowPath>()->Walk(Push);
 		return;
 	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag()))
+	{
+		FindAbility<UARGA_HoldWall>()->Climb(FVector2D(X, Y));
+		return;
+	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
 	{
 		UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
@@ -978,6 +989,11 @@ void AARPlayerCharacter::ARCrouch()
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
 	{
 		FindAbility<UARGA_LedgeHang>()->LetGo();
+		return;
+	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag()))
+	{
+		FindAbility<UARGA_HoldWall>()->LetGo();
 		return;
 	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()))
@@ -1259,6 +1275,11 @@ void AARPlayerCharacter::OnJumpInput()
 		LedgeHang->Go(GetHangWay(*LedgeHang));
 		return;
 	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag()))
+	{
+		FindAbility<UARGA_HoldWall>()->Leap(IsMoveInputHeld() ? LastMoveInput : FVector2D(0.0, 1.0));
+		return;
+	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()))
 	{
 		return;
@@ -1336,7 +1357,7 @@ bool AARPlayerCharacter::TryParkour()
 	if (UsesGaspLocomotion())
 	{
 		// GASP's own traversal as it is (Docs/features/parkour/decisions.md, ADR-16): the parkour ability is not used on this pawn.
-		return TryTraversal() || TryLedgeHang();
+		return TryHoldWall() || (!RunsToHoldWall() && (TryTraversal() || TryLedgeHang()));
 	}
 	return AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_Parkour.GetTag()));
 }
@@ -1404,6 +1425,18 @@ bool AARPlayerCharacter::TryLedgeHang()
 	const UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
 	return LedgeHang && !UsesAimView() && (!GetCharacterMovement()->IsFalling() || LedgeHang->IsInReachFrom(FallStartZ - GetCapsuleComponent()->GetScaledCapsuleHalfHeight()))
 		&& AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_LedgeHang.GetTag()));
+}
+
+bool AARPlayerCharacter::TryHoldWall()
+{
+	return FindAbility<UARGA_HoldWall>() && !UsesAimView() && AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_HoldWall.GetTag()));
+}
+
+bool AARPlayerCharacter::RunsToHoldWall() const
+{
+	const UARGA_HoldWall* HoldWall = UsesAimView() ? nullptr : FindAbility<UARGA_HoldWall>();
+	// However long the press has waited, not less than where a run up a wall starts: it would begin just before the hands reach the hold.
+	return HoldWall && ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector()) && HoldWall->IsAhead(FMath::Max(RunUpLeft(), ARMoveNeeds::WallRun.MaxDistance));
 }
 
 bool AARPlayerCharacter::StandUpNow()
@@ -1537,7 +1570,8 @@ void AARPlayerCharacter::CatchInAir()
 bool AARPlayerCharacter::TryCatchInJump(bool bSteersIntoIt)
 {
 	UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
-	return (bRunningJump && LedgeHang && !UsesAimView() && LedgeHang->KickWall(JumpFloorZ))
+	return (bSteersIntoIt && TryHoldWall())
+		|| (bRunningJump && LedgeHang && !UsesAimView() && LedgeHang->KickWall(JumpFloorZ))
 		|| (LedgeHang && LedgeHang->CanCatchInJump(JumpFloorZ) && TryLedgeHang())
 		|| (bSteersIntoIt && TryTraversal());
 }
@@ -1556,6 +1590,10 @@ FVector AARPlayerCharacter::GetHeldPush() const
 bool AARPlayerCharacter::ShouldRunUp() const
 {
 	if (WaitsForTakeoff())
+	{
+		return true;
+	}
+	if (RunsToHoldWall())
 	{
 		return true;
 	}

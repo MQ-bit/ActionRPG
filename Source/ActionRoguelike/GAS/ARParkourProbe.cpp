@@ -6,6 +6,7 @@
 #include "Algo/Sort.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Core/ARHoldWall.h"
 #include "Core/ARMovement.h"
 #include "Core/ARWallKick.h"
 #include "Engine/OverlapResult.h"
@@ -754,6 +755,65 @@ bool ARParkourProbe::FindHangLedgeBelow(const ACharacter& Character, float Reach
 	FARHangLedge Floor;
 	Floor.Edge = FVector(Face.ImpactPoint.X, Face.ImpactPoint.Y, Ctx.FeetZ);
 	return MeasureNextLedge(Ctx, Floor, Floor.Edge, (-Face.ImpactNormal).GetSafeNormal2D(), Out) && ClimbPathClear(Character, Out);
+}
+
+TArray<FARHangLedge> ARParkourProbe::FindClimbHolds(const ACharacter& Character, const FVector& Around, const FVector& Inward, const FVector& Extent)
+{
+	TArray<FARHangLedge> Found;
+	UWorld* World = Character.GetWorld();
+	if (!World)
+	{
+		return Found;
+	}
+	const FProbeContext Ctx(Character, *World);
+	TArray<FOverlapResult> Overlaps;
+	World->OverlapMultiByChannel(Overlaps, Around, Inward.ToOrientationQuat(), ECC_Visibility, FCollisionShape::MakeBox(Extent), Ctx.Params);
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		UPrimitiveComponent* Hold = Overlap.GetComponent();
+		if (!Hold || !Hold->ComponentHasTag(ARHoldWall::HoldTag))
+		{
+			continue;
+		}
+		const FBox Bounds = Hold->Bounds.GetBox();
+		const FVector Inside(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Max.Z - 2.0);
+		FHitResult Face;
+		if (!Ctx.Trace(Face, Inside - Inward * (Ctx.Radius + ARHoldWall::HoldDepth), Inside) || Face.GetComponent() != Hold || FMath::Abs(Face.ImpactNormal.Z) > 0.1f
+			|| FVector::DotProduct(Face.ImpactNormal, -Inward) < ARLedgeHang::MinWallAlignment)
+		{
+			continue;
+		}
+		FARHangLedge& Ledge = Found.AddDefaulted_GetRef();
+		Ledge.Inward = (-Face.ImpactNormal).GetSafeNormal2D();
+		const FVector Top(Inside.X, Inside.Y, Bounds.Max.Z);
+		Ledge.Edge = Top + Ledge.Inward * FVector::DotProduct(Face.ImpactPoint - Top, Ledge.Inward);
+		Ledge.HangCenter = Ledge.Edge - Ledge.Inward * FMath::Max(ARHoldWall::HoldDistance, Ctx.Radius + 2.0 - ARHoldWall::HoldDepth);
+		Ledge.HangCenter.Z = ARHoldWall::HangFeet(Ledge.Edge, Ledge.Inward).Z + Ctx.HalfHeight;
+		Ledge.Component = Hold;
+	}
+	return Found;
+}
+
+bool ARParkourProbe::FindTopOfHold(const ACharacter& Character, FARHangLedge& Hold)
+{
+	UWorld* World = Character.GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	const FProbeContext Ctx(Character, *World);
+	const FVector Spot = Hold.Edge + Hold.Inward * ARHoldWall::StandInside;
+	FHitResult Top;
+	Hold.bStandable = Ctx.Trace(Top, Spot + FVector::UpVector * 50.0, Spot - FVector::UpVector * 10.0) && !Top.bStartPenetrating
+		&& FMath::Abs(Top.ImpactPoint.Z - Hold.Edge.Z) <= ARLedgeHang::MaxLedgeStep;
+	Hold.StandCenter = FVector(Spot.X, Spot.Y, Hold.bStandable ? Ctx.CenterZOn(Top) : Hold.Edge.Z);
+	return ClimbPathClear(Character, Hold);
+}
+
+bool ARParkourProbe::BodyPathClear(const ACharacter& Character, const FVector& Center)
+{
+	UWorld* World = Character.GetWorld();
+	return World && FProbeContext(Character, *World).PathClear(Character.GetActorLocation(), Center);
 }
 
 bool ARParkourProbe::ClimbPathClear(const ACharacter& Character, const FARHangLedge& Ledge)

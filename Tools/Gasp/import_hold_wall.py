@@ -1,0 +1,149 @@
+"""Clips of the trial hold wall (ADR-99) from the traversal pack: the pack's own poses, with the hands pinned to the holds and the leaps shortened (headless editor `py`).
+Logs "[HW]", with the values for the clip lists of UARGA_HoldWall. LEDGE_HANG_SRC: see pack_clips.py."""
+import os
+import sys
+
+import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from import_ledge_hang import LEG_SIZES, fingertip, from_root, leap_frames, reach, shift_body
+from pack_clips import FPS, log, put_root, read_frames, retarget_clips, smooth, start as run_in_editor, write, write_mirror
+
+OUT = "/Game/Parkour/HoldWall/A_HoldWall_"
+WALL_CLIMB = "Traversal_Wall_Climb_"
+# The clip of the pack, and how far it goes right and up (cm).
+STEPS = {
+    "Up_LeftHand": (0, 67), "Up_RightHand": (0, 67), "Down_LeftHand": (0, -67), "Down_RightHand": (0, -67),
+    "Left": (-103, 0), "Right": (103, 0), "Left_HalfDistance": (-51, 0), "Right_HalfDistance": (51, 0),
+    "UpLeft": (-51, 51), "UpRight": (51, 51), "DownLeft": (-51, -51), "DownRight": (51, -51),
+}
+CLIPS = {"Wall" + name.replace("_", ""): WALL_CLIMB + name for name in STEPS}
+CLIPS.update({
+    "BracedIdle": WALL_CLIMB + "4Limbs_Hold_Idle",
+    "BracedClimb": "Traversal_Climb_End_toCliffTop",
+    "WallStartfromStanding": WALL_CLIMB + "Start_fromStanding",
+    "WallEndtoStanding": WALL_CLIMB + "End_toStanding",
+    "WallJumpInPlace": "Traversal_Movement_Jump_InPlace_to_Wall_Climb_4Limbs_Hold_Idle",
+    "LeapUp": "Traversal_Climb_Leap_Up",
+    "LeapLeft": "Traversal_Climb_Leap_Left",
+    "LeapRight": "Traversal_Climb_Leap_Right",
+})
+# The wall behind the holds, in front of the root (cm): ARHoldWall::HoldDistance + HoldDepth.
+WALL = 43.0
+# See LEAPS in import_ledge_hang.py.
+LEAPS = {
+    "LeapUp": ((0.0, 0.3, 0.6, 1.0), "b", "l", (0, 0, 134), 0, 11, 3, 6),
+    "LeapLeft": ((0.2, 0.767, 1.033, 1.333), "r", "l", (180, 0, 0), 0, 11, 9, 6),
+    "LeapRight": ((0.2, 0.767, 1.033, 1.333), "l", "r", (-180, 0, 0), 0, 11, 9, 6),
+}
+# A hand counts as on its hold while it is this near (cm); it leaves and comes over so many frames.
+ON_HOLD, EASE = 4.0, 3
+# The jump onto the wall: its last frame on the floor, and the first with both hands on the hold.
+TAKEOFF, CAUGHT = 13, 20
+# The next step starts so many frames before the end of one (ChainSeconds in ARGA_HoldWall.cpp); the root eases to its end over so many before that.
+CHAIN, SETTLE = 3, 6
+
+
+def world(frame, bone):
+    return from_root(frame, bone).multiply(frame["root"]).translation
+
+
+def pin_hands(frames, idle, first, last):
+    """Keeps each hand where the idle has it at the root first until it leaves, and at the root last once it has come. None: no hold there."""
+    for hand in "lr":
+        at = [world(frame, "middle_03_" + hand) for frame in frames]
+        holds = [root and root.transform_location(fingertip(idle, hand)) for root in (first, last)]
+        # The pack's own hold, which may be a little off: how far the hand is from where it starts and ends.
+        leaves = next((i for i, p in enumerate(at) if (p - at[0]).length() > ON_HOLD), len(at))
+        comes = next((len(at) - i for i, p in enumerate(reversed(at)) if (p - at[-1]).length() > ON_HOLD), 0)
+        for index, frame in enumerate(frames):
+            old = 1.0 - smooth((index - leaves + EASE) / EASE) if holds[0] else 0.0
+            new = smooth((index - comes + EASE) / EASE) if holds[1] else 0.0
+            hold, weight = (holds[1], new) if new > old else (holds[0], old)
+            if weight > 0:
+                target = frame["root"].inverse_transform_location(hold)
+                now = fingertip(frame, hand)
+                reach(frame, hand, now + (target - now) * weight)
+    return frames
+
+
+def report(name, frames):
+    speed = [(world(b, "pelvis") - world(a, "pelvis")).length() * FPS for a, b in zip(frames, frames[1:])]
+    deep = max((world(f, bone).y - frames[0]["root"].translation.y + size - WALL, bone, i) for i, f in enumerate(frames) for bone, size in LEG_SIZES.items())
+    go = frames[-1]["root"].translation - frames[0]["root"].translation
+    log("%s %.3f s goes %.0f right %.0f in %.0f up, legs in the wall %.1f cm (%s, frame %d), hips at most %.0f cm/s" % (name, (len(frames) - 1) / FPS, -go.x, go.y, go.z, *deep, max(speed)))
+
+
+def save(name, like, frames, mirrored=False):
+    write(OUT + name, like, frames)
+    report(name, frames)
+    if mirrored:
+        write_mirror(OUT + name)
+
+
+def settle_root(frames, there):
+    """The capsule stands against the wall, so the root goes straight in y and only the body nears it in the middle of a step.
+    It is at its end from the frame there on: what the game leaves over after the warp would carry the hands past the hold."""
+    first, last = frames[0]["root"].translation, frames[-1]["root"].translation
+    for index, frame in enumerate(frames):
+        root, done = frame["root"], smooth((index - there + SETTLE) / SETTLE)
+        at = root.translation + (last - root.translation) * done
+        at.y = first.y + (last.y - first.y) * min(index / there, 1.0)
+        put_root(frame, unreal.Transform(at, root.rotation.rotator(), root.scale3d))
+    return frames
+
+
+def still_root(frames, idle, rise):
+    """The root stays on the floor; the body rises by rise (cm) as the hands take over, so that the pose at the hold is the idle's."""
+    first = frames[0]["root"]
+    for index, frame in enumerate(frames):
+        put_root(frame, first)
+        shift_body(frame, unreal.Vector(0, 0, rise * smooth(index / (len(frames) - 1))))
+    return frames
+
+
+def bake():
+    idle = read_frames("BracedIdle")
+    save("Idle", "BracedIdle", idle)
+    idle = idle[0]
+    for name in STEPS:
+        like = "Wall" + name.replace("_", "")
+        frames = read_frames(like)
+        settle_root(frames, len(frames) - 1 - CHAIN)
+        save(name.replace("_", ""), like, pin_hands(frames, idle, frames[0]["root"], frames[-1]["root"]))
+
+    frames = read_frames("WallStartfromStanding")
+    low = frames[-1]["root"].translation.z - frames[0]["root"].translation.z
+    still_root(frames, idle, -low)
+    save("Start", "WallStartfromStanding", pin_hands(frames, idle, None, frames[-1]["root"]), True)
+    frames = read_frames("WallEndtoStanding")
+    low = frames[-1]["root"].translation.z - frames[0]["root"].translation.z
+    still_root(frames, idle, -low)
+    save("End", "WallEndtoStanding", pin_hands(frames, idle, frames[0]["root"], None), True)
+
+    frames = read_frames("WallJumpInPlace")
+    first, last = frames[0]["root"], frames[-1]["root"]
+    settle_root(frames, CAUGHT)
+    for index, frame in enumerate(frames):
+        # The root crouches with the body, and the capsule cannot go into the floor.
+        at = frame["root"].translation
+        at.z = min(max(at.z, first.translation.z), last.translation.z) if index > TAKEOFF else first.translation.z
+        put_root(frame, unreal.Transform(at, first.rotation.rotator(), first.scale3d))
+    save("Jump", "WallJumpInPlace", pin_hands(frames, idle, None, last), True)
+
+    frames = read_frames("BracedClimb")
+    save("Top", "BracedClimb", frames, True)
+
+    for name, how in LEAPS.items():
+        frames = leap_frames(name, how, idle, wall=WALL)
+        save(name, name, frames, name == "LeapUp")
+
+
+def run():
+    retarget_clips(CLIPS)
+    bake()
+    log("DONE")
+
+
+if __name__ == "__main__":
+    run_in_editor("HW", run)

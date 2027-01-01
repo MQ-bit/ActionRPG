@@ -80,6 +80,15 @@ namespace ARParkourProbe
 	/** The ledge the character stands on, its edge within ReachCm ahead: the same checks as for a grab, to climb down and hang from it. */
 	bool FindHangLedgeBelow(const ACharacter& Character, float ReachCm, FARHangLedge& Out);
 
+	/** The holds of a climbing wall (ARHoldWall::HoldTag) that face a body turned to Inward, in a box around Around with half the size Extent (in front, aside, up). HangCenter is the capsule's centre there, clear of the wall. */
+	TArray<FARHangLedge> FindClimbHolds(const ACharacter& Character, const FVector& Around, const FVector& Inward, const FVector& Extent);
+
+	/** Whether the top of Hold goes on as a floor with room to stand, and the way there is free; fills in StandCenter. */
+	bool FindTopOfHold(const ACharacter& Character, FARHangLedge& Hold);
+
+	/** Nothing is between the character and Center for its capsule. */
+	bool BodyPathClear(const ACharacter& Character, const FVector& Center);
+
 	/** Ledge has a top to stand on, and nothing is in the way there. */
 	bool ClimbPathClear(const ACharacter& Character, const FARHangLedge& Ledge);
 

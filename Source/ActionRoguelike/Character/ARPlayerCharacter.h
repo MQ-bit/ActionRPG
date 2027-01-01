@@ -24,6 +24,7 @@ class UAREnergyBarWidget;
 class UARHealthBarWidget;
 class UARThrowComponent;
 class AARNarrowPath;
+class UARGA_HoldWall;
 class UARGA_LedgeHang;
 class UARGA_NarrowPath;
 class UARGA_StunGun;
@@ -273,6 +274,9 @@ protected:
 	/** Starts the GASP move for what is in front, if there is one. */
 	bool TryTraversal();
 	bool TryLedgeHang();
+	bool TryHoldWall();
+	/** Whether a press now would reach a hold wall after a few more steps. The other moves start farther from a wall, so they wait for it. */
+	bool RunsToHoldWall() const;
 	/** Where a jump from the ledge goes: where the held move key points, down for back, or where the view looks without one. */
 	ARLedgeHang::EWay GetHangWay(const UARGA_LedgeHang& LedgeHang) const;
 	/** Stands up at once, without the stand-up clip, so that a probe right after sees the standing capsule. False under a low ceiling: the body stands up once there is room. */
@@ -427,6 +431,10 @@ protected:
 	/** Granted at begin play next to the startup abilities. */
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour")
 	TSubclassOf<UARGA_NarrowPath> NarrowPathAbilityClass;
+
+	/** Climbing on holds, on trial (ADR-99): a player without one does not see them. */
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour")
+	TSubclassOf<UARGA_HoldWall> HoldWallAbilityClass;
 
 	/** Hand targets for the mantle hand IK, read by the post-process anim instance. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parkour")

@@ -58,6 +58,12 @@
 - 벽에 붙은 얇은 턱처럼 위에 설 수 없는 곳은 컴포넌트 태그 `LedgeHold`를 달아야 잡는다. 충돌 프로필은 `IgnoreOnlyPawn`으로 둔다. 바닥에서 바로 잡거나 점프로 잡는 것도 된다(ADR-49).
 - 잡는 순간부터 매달려 있는 동안 GASP의 이동 상태는 공중(`InAir`)이다. 땅 위로 두면 GASP가 급정지로 알고 다리를 튕긴다(ADR-38).
 - 매달린 동안 `State.Hanging`과 `State.Parkouring`을 함께 붙인다. 공격, 총, 던지기, 락온은 파쿠르와 같은 규칙으로 막힌다. 맞거나 죽으면 어빌리티가 취소되어 떨어진다.
+
+### 홀드 벽 오르기 (`ARGA_HoldWall`, 시험용)
+시험용 플레이어에만 있다(ADR-99). 컴포넌트 태그 `ClimbHold`를 단 블록을 잡고 이동 키로 한 칸씩 오른다. 점프와 방향 키로 멀리 있는 홀드까지 뛰고, 맨 위에서 W로 올라선다. S와 점프, 또는 앉기 키는 손을 놓는다.
+- 홀드는 폭 40 cm, 높이 8 cm, 벽에서 14 cm 나온 블록이고 충돌 프로필은 `IgnoreOnlyPawn`이다. 첫 홀드는 바닥에서 190~300 cm 위에 둔다.
+- 홀드 사이는 옆 104 cm, 위아래 67 cm가 클립과 맞는다. 옆 115 cm, 위 90 cm까지는 한 칸으로, 옆 210 cm, 위 150 cm까지는 도약으로 간다.
+- `AARPlayerCharacter::HoldWallAbilityClass`에 클립을 채운 블루프린트를 넣으면 켜진다.
 - 클립 스무 개는 공개 레포에 없다. 클립이 없으면 애니메이션 없이 캡슐만 같은 길로 움직인다.
 
 ### 좁은 난간, 틈, 평균대 (`ARGA_NarrowPath`)
@@ -161,14 +167,15 @@
 | `GAS/ARAbilityTask_ParkourMove` | 몽타주가 없을 때 보간 이동 |
 | `GAS/ARGA_LedgeHang`, `Core/ARLedgeHang.h` | 높은 난간 잡기, 위에서 내려가기, 매달리기, 옆 이동, 모서리 돌기, 올라서기, 다른 난간으로 뛰기와 그 높이·자세·거리 규칙 |
 | `GAS/ARGA_NarrowPath`, `Core/ARNarrowPath.h`, `Core/ARNarrowPathActor` | 좁은 난간, 틈, 평균대를 선을 따라 걷기와 그 걸음·화면 규칙, 레벨에 놓는 액터 |
-| `GAS/ARGA_ClipMove` | 매달리기와 좁은 길이 함께 쓰는, 클립을 이어 재생하며 정한 곳에 맞추는 부분 |
+| `GAS/ARGA_HoldWall`, `Core/ARHoldWall.h` | 홀드 벽 오르기(시험용)와 다음 홀드·클립을 고르는 규칙 |
+| `GAS/ARGA_ClipMove` | 매달리기, 좁은 길, 홀드 벽이 함께 쓰는, 클립을 이어 재생하며 정한 곳에 맞추는 부분 |
 | `Animation/ARCatchWarp`, `Core/ARCatch.h` | 공중에서 난간까지 가는 길: 날아오던 속도에서 시작해 클립의 속도로 끝난다 |
 | `Character/ARGaspTraversalComponent` | GASP 폰: 동작 상태 태그, 난간 높이 워프, 손 IK 시작, 점프로 일찍 끝내기 |
 | `Animation/ARTraversalClip` | GASP 몽타주의 손 접촉 구간과 난간 높이 분석, 누락된 본의 워프 목표 보정, 조기 종료 구간 판정 |
 | `Character/ARParkourIKComponent` | 두 폰의 손·발·몸 IK 보정에 필요한 목표와 가중치 관리 |
 | `Animation/ARParkourIKAnimInstance` | 후처리 애님 블루프린트에서 Control Rig로 값 전달 |
 
-공개 레포에는 GASP 콘텐츠(`Content/GASP_Base`, ADR-60), `AM_Parkour_*`(Inertialization), `A_LedgeHang_*`, `PSD_LedgeGrab_*`, `A_NarrowPath_*`, `*_Vault130*`, `*_HighClimb*`, `Parkour/Jump`이 없다. 매달리기 클립은 `Tools/Gasp/import_ledge_hang.py`로 다시 만든다. 잡기 DB는 그다음에 `Tools/Gasp/build_grab_databases.py`로 만든다. 달리기 점프 클립과 DB는 `Tools/Gasp/build_jump_databases.py`로 만든다. 팩에서 가져온 원본과 리타깃 결과는 `Parkour/LedgeHang/Ultimate`에 남고, 완성본은 실행할 때마다 다시 굽는다.
+공개 레포에는 GASP 콘텐츠(`Content/GASP_Base`, ADR-60), `AM_Parkour_*`(Inertialization), `A_LedgeHang_*`, `PSD_LedgeGrab_*`, `A_NarrowPath_*`, `*_Vault130*`, `*_HighClimb*`, `A_HoldWall_*`, `Parkour/Jump`이 없다. 매달리기 클립은 `Tools/Gasp/import_ledge_hang.py`로 다시 만든다. 잡기 DB는 그다음에 `Tools/Gasp/build_grab_databases.py`로 만든다. 홀드 벽 클립은 `Tools/Gasp/import_hold_wall.py`로 만든다. 달리기 점프 클립과 DB는 `Tools/Gasp/build_jump_databases.py`로 만든다. 팩에서 가져온 원본과 리타깃 결과는 `Parkour/LedgeHang/Ultimate`에 남고, 완성본은 실행할 때마다 다시 굽는다.
 
 ## 검증
 - 2026-12-14 자동 테스트 전체 108/108. `ActionRoguelike.Parkour.*`는 순수 규칙과 테스트 월드의 어빌리티를 검사한다. 애님 인스턴스가 필요한 끝 처리는 회귀에서 잰다.

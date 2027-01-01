@@ -3,7 +3,6 @@
 #include "GAS/ARGA_NarrowPath.h"
 
 #include "AbilitySystemComponent.h"
-#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Components/CapsuleComponent.h"
@@ -270,19 +269,13 @@ void UARGA_NarrowPath::Idle()
 	// The move without a clip ends walking.
 	Movement->SetMovementMode(MOVE_Flying);
 	Movement->StopMovementImmediately();
-	if (UAnimMontage* Montage = PlayClip(GetClips().Idle))
-	{
-		const FName Section = Montage->GetSectionName(0);
-		CurrentActorInfo->GetAnimInstance()->Montage_SetNextSection(Section, Section, Montage);
-	}
+	PlayLoop(GetClips().Idle);
 }
 
 bool UARGA_NarrowPath::CanChain(int32 Way) const
 {
-	const UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
-	const UAnimMontage* Clip = GetCurrentMontage();
-	return Phase != EPhase::Idle && Phase != EPhase::Leaving && Way == MoveWay && Anim && Clip
-		&& Anim->Montage_GetPosition(Clip) >= Clip->GetPlayLength() - ChainBeforeEnd && HasReachedTarget();
+	const TOptional<float> Time = GetClipTime();
+	return Phase != EPhase::Idle && Phase != EPhase::Leaving && Way == MoveWay && Time && *Time >= GetCurrentMontage()->GetPlayLength() - ChainBeforeEnd && HasReachedTarget();
 }
 
 bool UARGA_NarrowPath::HasReachedTarget() const
