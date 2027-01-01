@@ -121,6 +121,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Hold Wall")
 	TArray<FARHoldMove> RunGrabs;
 
+	/** The same to a hold that those of a stand reach too: one foot takes off and the other lands on the wall. A run that is already too near starts at Leaves. */
+	UPROPERTY(EditDefaultsOnly, Category = "Hold Wall")
+	TArray<FARHoldMove> LowRunGrabs;
+
 	/** A body in the air starts the highest grab clip here (s). */
 	UPROPERTY(EditDefaultsOnly, Category = "Hold Wall", meta = (ClampMin = "0"))
 	float GrabStartInAir = 0.5f;
@@ -148,7 +152,7 @@ private:
 		Leaving
 	};
 
-	/** How a run goes over into one of RunGrabs. */
+	/** How a run goes over into one of its clips. */
 	struct FRunUp
 	{
 		int32 Clip = INDEX_NONE;
@@ -161,8 +165,8 @@ private:
 	/** The hold from Lowest to Highest above the feet that is nearest to HandHeight (cm above them too). */
 	static bool FindHold(const ACharacter& Character, double MaxDistance, double Lowest, double Highest, double HandHeight, FARHangLedge& Out);
 	bool FindFirstHold(const ACharacter& Character, double MaxDistance, FARHangLedge& Out) const;
-	/** A hold to run up the wall to. */
-	bool FindRunHold(const ACharacter& Character, double MaxDistance, FARHangLedge& Out) const;
+	/** A hold that a run has the way to take off for, and the clips that go there; null without one. The high ones come first. */
+	const TArray<FARHoldMove>* FindRunHold(const ACharacter& Character, double MaxDistance, FARHangLedge& Out) const;
 	FVector2D OffsetTo(const FARHangLedge& Next) const;
 	bool HasReachedHold() const;
 	bool CanMoveOn() const;
@@ -176,9 +180,11 @@ private:
 	/** Plays the clip of Moves that goes nearest to Offset, so that the feet end at Feet. A body that comes with a Velocity brakes from it on the way. */
 	void PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D& Offset, const FVector& Feet, float Rate, float StartTime = 0.f, const FVector& Velocity = FVector::ZeroVector);
 
-	/** The clip and the time in it whose feet are nearest to those of the body, and that has about the same way left to the take-off. The hips are this much (cm) Behind the capsule. */
-	FRunUp PickRunUp(const ACharacter& Character, double Behind) const;
-	void RunUp(const ACharacter& Character, const FVector& Velocity);
+	/** How far (cm) the feet of the body are from those of Clip at Time, seen from the hips. */
+	static double FeetOff(const ACharacter& Character, const UAnimSequenceBase& Clip, float Time);
+	/** The clip of Moves and the time in it whose feet are nearest to those of the body, and that has about the same way left to the take-off. The hips are this much (cm) Behind the capsule. */
+	FRunUp PickRunUp(const ACharacter& Character, const TArray<FARHoldMove>& Moves, double Behind) const;
+	void RunUp(const ACharacter& Character, const TArray<FARHoldMove>& Moves, const FVector& Velocity);
 	/** Takes the body to Feet from WarpStart on, and the feet from hold to hold; the FootSteps of Move are over a floor at FloorZ. */
 	void BeginMove(UAnimMontage& Montage, const FARHoldMove& Move, const FVector& Feet, float WarpStart, float WarpEnd, double FloorZ);
 	void PinFeet(UAnimMontage& Montage, const FARHoldMove& Move, double FloorZ);

@@ -82,8 +82,8 @@ void UARGA_HoldWall::ActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* /*TriggerEventData*/)
 {
 	const ACharacter* Character = GetCharacter();
-	const bool bRuns = Character && FindRunHold(*Character, ARHoldWall::RunFarthest, Current);
-	if (!Character || (!bRuns && !FindFirstHold(*Character, Reach, Current)) || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	const TArray<FARHoldMove>* Runs = Character ? FindRunHold(*Character, ARHoldWall::RunFarthest, Current) : nullptr;
+	if (!Character || (!Runs && !FindFirstHold(*Character, Reach, Current)) || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
@@ -93,16 +93,17 @@ void UARGA_HoldWall::ActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 	Phase = EPhase::Moving;
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	const bool bInAir = Movement->IsFalling();
+	const bool bRunsIn = !bInAir && !LowRunGrabs.IsEmpty() && Movement->Velocity.Size2D() >= ARMoveNeeds::RunClipMinSpeed;
 	const FVector Velocity = Movement->Velocity.Size() > MovingGrabSpeed ? Movement->Velocity : FVector::ZeroVector;
 	const FVector Feet = ARHoldWall::HangFeet(Current.Edge, Current.Inward);
 	const double Rise = Feet.Z - FeetOf(*Character).Z;
 	Movement->SetMovementMode(MOVE_Flying);
-	if (bRuns)
+	if (Runs)
 	{
-		RunUp(*Character, Velocity);
+		RunUp(*Character, *Runs, Velocity);
 		return;
 	}
-	PlayMove(Grabs, FVector2D(0.0, bInAir ? ARHoldWall::FirstHoldHighest : Rise), Feet, 1.f, bInAir ? GrabStartInAir : 0.f, Velocity);
+	PlayMove(bRunsIn ? LowRunGrabs : Grabs, FVector2D(0.0, bInAir ? ARHoldWall::FirstHoldHighest : Rise), Feet, 1.f, bInAir ? GrabStartInAir : 0.f, Velocity);
 }
 
 void UARGA_HoldWall::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -134,17 +135,28 @@ bool UARGA_HoldWall::FindFirstHold(const ACharacter& Character, double MaxDistan
 		bInAir ? ARHoldWall::AirHoldHighest : ARHoldWall::FirstHoldHighest, ARHoldWall::HoldAboveFeet, Out);
 }
 
-bool UARGA_HoldWall::FindRunHold(const ACharacter& Character, double MaxDistance, FARHangLedge& Out) const
+const TArray<FARHoldMove>* UARGA_HoldWall::FindRunHold(const ACharacter& Character, double MaxDistance, FARHangLedge& Out) const
 {
 	const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
-	if (RunGrabs.IsEmpty() || !Movement->IsMovingOnGround() || Movement->Velocity.Size2D() < ARMoveNeeds::RunClipMinSpeed
-		|| !FindHold(Character, MaxDistance, ARHoldWall::RunHoldLowest, ARHoldWall::RunHoldHighest, ARHoldWall::RunHands, Out))
+	if (!Movement->IsMovingOnGround() || Movement->Velocity.Size2D() < ARMoveNeeds::RunClipMinSpeed)
 	{
-		return false;
+		return nullptr;
 	}
-	const double Distance = FVector::DotProduct(Out.Edge - Character.GetActorLocation(), Out.Inward);
-	return Distance >= ARHoldWall::RunNearest && ARParkourProbe::FloorAhead(Character, Distance - ARHoldWall::HoldDistance)
-		&& ARParkourProbe::BodyPathClear(Character, FVector(Out.HangCenter.X, Out.HangCenter.Y, Character.GetActorLocation().Z));
+	const auto CanRunTo = [&](const TArray<FARHoldMove>& Moves, double Lowest, double Highest, double HandHeight)
+	{
+		if (Moves.IsEmpty() || !FindHold(Character, MaxDistance, Lowest, Highest, HandHeight, Out))
+		{
+			return false;
+		}
+		const double Distance = FVector::DotProduct(Out.Edge - Character.GetActorLocation(), Out.Inward);
+		return Distance >= ARHoldWall::RunNearest && ARParkourProbe::FloorAhead(Character, Distance - ARHoldWall::HoldDistance)
+			&& ARParkourProbe::BodyPathClear(Character, FVector(Out.HangCenter.X, Out.HangCenter.Y, Character.GetActorLocation().Z));
+	};
+	if (CanRunTo(RunGrabs, ARHoldWall::RunHoldLowest, ARHoldWall::RunHoldHighest, ARHoldWall::RunHands))
+	{
+		return &RunGrabs;
+	}
+	return CanRunTo(LowRunGrabs, ARHoldWall::FirstHoldLowest, ARHoldWall::FirstHoldHighest, ARHoldWall::HoldAboveFeet) ? &LowRunGrabs : nullptr;
 }
 
 bool UARGA_HoldWall::FindHold(const ACharacter& Character, double MaxDistance, double Lowest, double Highest, double HandHeight, FARHangLedge& Out)
@@ -319,11 +331,18 @@ void UARGA_HoldWall::PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D&
 	{
 		Travels.Add(Move.Travel);
 	}
+	// A body that comes moving does not stop to crouch for the jump.
+	const auto StartOf = [&](const FARHoldMove& Chosen) { return FMath::Max(StartTime, Velocity.IsZero() ? 0.f : Chosen.Leaves); };
 	LastClip = ARHoldWall::PickClip(Travels, Offset, LastClip);
+	if (const int32 Twin = ARHoldWall::PickClip(Travels, Offset, LastClip); !Velocity.IsZero() && Twin != LastClip && Moves[Twin].Clip && Moves[LastClip].Clip)
+	{
+		// It goes on with the foot that is ahead: the other one would be dragged over the floor.
+		const auto Off = [&](const FARHoldMove& Chosen) { return FeetOff(*GetCharacter(), *Chosen.Clip, StartOf(Chosen)); };
+		LastClip = Off(Moves[Twin]) < Off(Moves[LastClip]) ? Twin : LastClip;
+	}
 	const FARHoldMove Move = Moves.IsValidIndex(LastClip) ? Moves[LastClip] : FARHoldMove();
 	const bool bLeaves = Phase == EPhase::Leaving;
-	// A body that comes moving does not stop to crouch for the jump.
-	StartTime = FMath::Max(StartTime, Velocity.IsZero() ? 0.f : Move.Leaves);
+	StartTime = StartOf(Move);
 	if (UAnimMontage* Montage = PlayClip(Move.Clip, StartTime, ClipTask ? ChainSeconds : BlendSeconds, bLeaves ? -1.f : MoveBlendOutTrigger, Rate))
 	{
 		const float End = Montage->GetPlayLength() - (bLeaves ? BlendSeconds : ChainSeconds);
@@ -347,17 +366,38 @@ void UARGA_HoldWall::BeginMove(UAnimMontage& Montage, const FARHoldMove& Move, c
 	PinFeet(Montage, Move, FloorZ);
 }
 
-UARGA_HoldWall::FRunUp UARGA_HoldWall::PickRunUp(const ACharacter& Character, double Behind) const
+double UARGA_HoldWall::FeetOff(const ACharacter& Character, const UAnimSequenceBase& Clip, float Time)
+{
+	const USkeletalMeshComponent* Mesh = Character.GetMesh();
+	const UAnimInstance* Anim = Mesh->GetAnimInstance();
+	if (!Anim)
+	{
+		return 0.0;
+	}
+	const auto InClip = [&](FName Bone)
+	{
+		// The pose is on the memory stack, which nobody has marked outside an animation update.
+		const FMemMark Mark(FMemStack::Get());
+		return UMotionWarpingUtilities::ExtractBoneTransformFromAnimation(&Clip, Anim->GetRequiredBones(), Time, Mesh->GetBoneIndex(Bone)).GetLocation();
+	};
+	const FVector Shift = Mesh->GetSocketTransform(HipsBone, RTS_Component).GetLocation() - InClip(HipsBone);
+	double Off = 0.0;
+	for (const FName Ball : {FName(TEXT("ball_l")), FName(TEXT("ball_r"))})
+	{
+		Off += 0.5 * FVector::Dist(Mesh->GetSocketTransform(Ball, RTS_Component).GetLocation(), InClip(Ball) + Shift);
+	}
+	return Off;
+}
+
+UARGA_HoldWall::FRunUp UARGA_HoldWall::PickRunUp(const ACharacter& Character, const TArray<FARHoldMove>& Moves, double Behind) const
 {
 	const FVector From = FeetOf(Character);
 	const FVector Feet = ARHoldWall::HangFeet(Current.Edge, Current.Inward);
-	const USkeletalMeshComponent* Mesh = Character.GetMesh();
-	const UAnimInstance* Anim = Mesh->GetAnimInstance();
 	FRunUp Best;
 	double BestCost = UE_BIG_NUMBER;
-	for (int32 Index = 0; Anim && Index < RunGrabs.Num(); ++Index)
+	for (int32 Index = 0; Index < Moves.Num(); ++Index)
 	{
-		const FARHoldMove& Move = RunGrabs[Index];
+		const FARHoldMove& Move = Moves[Index];
 		if (!Move.Clip)
 		{
 			continue;
@@ -367,21 +407,10 @@ UARGA_HoldWall::FRunUp UARGA_HoldWall::PickRunUp(const ACharacter& Character, do
 		const double Distance = FVector::Dist(From, TakeOff) + Behind;
 		const double TakeOffSpeed = GroundWay(*Move.Clip, Move.Leaves, Move.Leaves + FrameSeconds) / FrameSeconds;
 		const double MeanSpeed = (Character.GetVelocity().Size2D() + TakeOffSpeed) * 0.5;
-		const auto InClip = [&](FName Bone, float Time)
-		{
-			// The pose is on the memory stack, which nobody has marked outside an animation update.
-			const FMemMark Mark(FMemStack::Get());
-			return UMotionWarpingUtilities::ExtractBoneTransformFromAnimation(Move.Clip, Anim->GetRequiredBones(), Time, Mesh->GetBoneIndex(Bone)).GetLocation();
-		};
 		for (float Time = 0.f; Time <= Move.Leaves - LastRunUp; Time += FrameSeconds)
 		{
 			const float Left = Move.Leaves - Time;
-			const FVector Shift = Mesh->GetSocketTransform(HipsBone, RTS_Component).GetLocation() - InClip(HipsBone, Time);
-			double Cost = WayShare * FMath::Abs(Distance - MeanSpeed * Left);
-			for (const FName Ball : {FName(TEXT("ball_l")), FName(TEXT("ball_r"))})
-			{
-				Cost += 0.5 * FVector::Dist(Mesh->GetSocketTransform(Ball, RTS_Component).GetLocation(), InClip(Ball, Time) + Shift);
-			}
+			const double Cost = WayShare * FMath::Abs(Distance - MeanSpeed * Left) + FeetOff(Character, *Move.Clip, Time);
 			if (Cost < BestCost)
 			{
 				BestCost = Cost;
@@ -392,13 +421,13 @@ UARGA_HoldWall::FRunUp UARGA_HoldWall::PickRunUp(const ACharacter& Character, do
 	return Best;
 }
 
-void UARGA_HoldWall::RunUp(const ACharacter& Character, const FVector& Velocity)
+void UARGA_HoldWall::RunUp(const ACharacter& Character, const TArray<FARHoldMove>& Moves, const FVector& Velocity)
 {
 	LastClip = INDEX_NONE;
 	// The hips of a run are behind the capsule and those of the clip are in it: they catch up during the blend, on top of the speed of the capsule.
 	const double Behind = FMath::Max(FVector::DotProduct(Character.GetActorLocation() - Character.GetMesh()->GetSocketLocation(HipsBone), Current.Inward), 0.0);
-	const FRunUp Start = PickRunUp(Character, Behind);
-	const FARHoldMove Move = RunGrabs.IsValidIndex(Start.Clip) ? RunGrabs[Start.Clip] : FARHoldMove();
+	const FRunUp Start = PickRunUp(Character, Moves, Behind);
+	const FARHoldMove Move = Moves.IsValidIndex(Start.Clip) ? Moves[Start.Clip] : FARHoldMove();
 	UAnimMontage* Montage = PlayClip(Move.Clip, Start.Time, BlendSeconds, MoveBlendOutTrigger, (Move.Leaves - Start.Time) / FMath::Max(Start.Seconds, FrameSeconds));
 	if (!Montage)
 	{
