@@ -37,6 +37,38 @@ namespace ARMovement
 	/** A press this soon after the body ran off an edge still jumps: it was meant for the edge. */
 	constexpr float JumpPastEdgeSeconds = 0.1f;
 
+	/** Whether the feet are over a top Height (cm) above them after Seconds in the air: on the last centimetres the edge is floor for the capsule's round bottom. */
+	inline bool FlightClears(double Height, double Seconds, double UpSpeed, double Gravity)
+	{
+		constexpr double RestsOnCm = 4.0;
+		return (UpSpeed - Gravity * Seconds / 2.0) * Seconds >= Height - RestsOnCm;
+	}
+
+	/**
+	 * How high (cm) a top now Height over the feet is when the hands get to it: a falling body sinks on, and a clip made for the height of now would
+	 * throw it back up. Only up to the clips for the hands of a body that is not quite over the top; a higher top has its own.
+	 */
+	inline double CatchHeight(double Height, double UpSpeed)
+	{
+		constexpr double CatchSeconds = 0.2;
+		constexpr double HandsCm = 60.0;
+		return FMath::Max(Height, FMath::Min(Height - UpSpeed * CatchSeconds, HandsCm));
+	}
+
+	/**
+	 * Extra take-off speed (cm/s) for a jump whose feet would be just under a wall's top, Height (cm) over the take-off, when they get there after Seconds:
+	 * the legs are past the edge by then but the capsule is not, and it hangs there. 0 when the jump clears the top or falls far short of it.
+	 */
+	inline double JumpLift(double Height, double Seconds, double TakeoffSpeed, double Gravity)
+	{
+		constexpr double MarginCm = 3.0;
+		constexpr double MaxShortCm = 60.0;
+		// A quarter of the jump's own speed: a higher wall is for the hands.
+		constexpr double MaxLift = 100.0;
+		const double Short = Height + MarginCm - (TakeoffSpeed - Gravity * Seconds / 2.0) * Seconds;
+		return Short > 0.0 && Short <= FMath::Min(MaxShortCm, MaxLift * Seconds) ? Short / Seconds : 0.0;
+	}
+
 	/** How far (cm) one foot leads the other at the widest of a jump: the clip off the right foot has the left one in front, and the other way round. */
 	struct FJumpLead
 	{

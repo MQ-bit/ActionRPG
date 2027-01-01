@@ -1351,10 +1351,23 @@ bool AARPlayerCharacter::TryTraversal()
 	{
 		return false;
 	}
-	const FTraversalCheckInputs Check = GetTraversalCheckInputs();
+	FTraversalCheckInputs Check = GetTraversalCheckInputs();
+	const auto SweepEnd = [this, &Check] { return GetActorLocation() + Check.TraceOriginOffset + Check.TraceForwardDirection * Check.TraceForwardDistance + Check.TraceEndOffset; };
+	if (GetCharacterMovement()->IsFalling()
+		&& !ARParkourProbe::MeetsObstacle(*this, GetActorLocation() + Check.TraceOriginOffset, SweepEnd(), Check.TraceRadius, Check.TraceHalfHeight))
+	{
+		// GASP's sweep in the air is made for a smaller body and rises on the way: a top just above these feet stays under it.
+		// Not long before the body is there: a slow one would float the rest of the way.
+		constexpr float CatchAheadSeconds = 0.15f;
+		const float Ahead = GetCapsuleComponent()->GetScaledCapsuleRadius() - Check.TraceRadius + GetVelocity().Size2D() * CatchAheadSeconds;
+		Check.TraceForwardDistance = FMath::Min(Check.TraceForwardDistance, Ahead);
+		Check.TraceOriginOffset.Z = Check.TraceHalfHeight - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		Check.TraceEndOffset = FVector::ZeroVector;
+	}
 	const FVector From = GetActorLocation() + Check.TraceOriginOffset;
-	const FVector To = From + Check.TraceForwardDirection * Check.TraceForwardDistance + Check.TraceEndOffset;
-	if (!ARParkourProbe::TraversalEndFits(*this, From, To, Check.TraceRadius, Check.TraceHalfHeight))
+	const FVector To = SweepEnd();
+	if (!ARParkourProbe::TraversalEndFits(*this, From, To, Check.TraceRadius, Check.TraceHalfHeight)
+		|| (GetCharacterMovement()->IsFalling() && ARParkourProbe::FlightClearsTop(*this, From, To, Check.TraceRadius, Check.TraceHalfHeight)))
 	{
 		return false;
 	}
@@ -1366,7 +1379,7 @@ bool AARPlayerCharacter::TryTraversal()
 		}
 		GaspTraversal->SetLintel(ARParkourProbe::FindWindowLintel(*this, From, To, Check.TraceRadius, Check.TraceHalfHeight));
 	}
-	const FTraversalResult Result = TryTraversalAction();
+	const FTraversalResult Result = TraversalComponent->TryTraversalAction(Check);
 	const bool bStarted = !Result.bTraversalCheckFailed && !Result.bMontageSelectionFailed;
 	if (!bStarted)
 	{
@@ -1458,8 +1471,20 @@ void AARPlayerCharacter::OnJumped_Implementation()
 	bRunningJump = !bWalking && GetVelocity().Size2D() >= ARMoveNeeds::WallRun.MinSpeed;
 	// Off an edge the body has already dropped a little.
 	JumpFloorZ = FallStartZ - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	LiftJumpOverEdge();
 	// Not only from the next tick on: in a long frame a run gets too near the wall to kick it.
 	CatchInJump();
+}
+
+void AARPlayerCharacter::LiftJumpOverEdge()
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	double Height = 0.0;
+	double Seconds = 0.0;
+	if (UsesGaspLocomotion() && ARParkourProbe::FindEdgeInFlight(*this, Height, Seconds))
+	{
+		Movement->Velocity.Z += ARMovement::JumpLift(Height, Seconds, Movement->Velocity.Z, -Movement->GetGravityZ());
+	}
 }
 
 bool AARPlayerCharacter::CanJumpWhileFalling() const
@@ -1472,6 +1497,13 @@ float AARPlayerCharacter::GetTraversalClipSpeed(float ObstacleHeight, float Obst
 {
 	const float Speed = Super::GetTraversalClipSpeed(ObstacleHeight, ObstacleDepth);
 	return UARGA_LedgeHang::TriesShortOfNeeds() && GetCharacterMovement()->IsMovingOnGround() ? ARMoveNeeds::GetClipSpeed(Speed, ObstacleHeight, ObstacleDepth) : Speed;
+}
+
+float AARPlayerCharacter::GetTraversalClipHeight(float ObstacleHeight, float ObstacleDepth) const
+{
+	// Not over a thin step: the jump goes over that by itself.
+	const bool bOnto = ObstacleDepth > ARMoveNeeds::VaultMaxDepth;
+	return bOnto && GetCharacterMovement()->IsFalling() ? ARMovement::CatchHeight(ObstacleHeight, GetVelocity().Z) : ObstacleHeight;
 }
 
 void AARPlayerCharacter::CatchInJump()

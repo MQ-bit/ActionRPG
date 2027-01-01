@@ -195,6 +195,9 @@ public:
 	/** The speed the traversal table picks a clip for. */
 	virtual float GetTraversalClipSpeed(float ObstacleHeight, float ObstacleDepth) const { return GetVelocity().Size2D(); }
 
+	/** The height it picks a clip for. */
+	virtual float GetTraversalClipHeight(float ObstacleHeight, float ObstacleDepth) const { return ObstacleHeight; }
+
 	UFUNCTION(BlueprintPure)
 	virtual bool CanSprint();
 

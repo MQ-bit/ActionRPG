@@ -178,6 +178,7 @@ protected:
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float GetTraversalClipSpeed(float ObstacleHeight, float ObstacleDepth) const override;
+	virtual float GetTraversalClipHeight(float ObstacleHeight, float ObstacleDepth) const override;
 
 	/**
 	 * Hides the player's or an enemy's mesh while the camera is inside or right next to it: the boom pulls the camera to the
@@ -282,6 +283,9 @@ protected:
 	TArray<TWeakObjectPtr<AARNarrowPath>> NarrowPathsInReach;
 	/** One press is enough from farther away too: the jump it starts grabs a high ledge that comes within reach, and vaults or climbs what it is steered into. */
 	void CatchInJump();
+
+	/** At the take-off: see ARMovement::JumpLift. */
+	void LiftJumpOverEdge();
 
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	double LastMoveInputTime = -1000.0;
