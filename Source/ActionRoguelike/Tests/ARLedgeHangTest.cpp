@@ -11,9 +11,12 @@
 #include "Character/ARParkourIKComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Core/ARCatch.h"
 #include "Core/ARWallKick.h"
 #include "Core/ARLedgeHang.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/ARAbilitySystemComponent.h"
@@ -199,6 +202,36 @@ bool FARParkourTraversalEndTest::RunTest(const FString& Parameters)
 		const FVector From = F.Actor->GetActorLocation();
 		TestEqual(Case.Name, ARParkourProbe::TraversalEndFits(*F.Actor, From, From + FVector(200.0, 0.0, 0.0), 30.f, 60.f), Case.bFits);
 	}
+
+	// A body that falls along the wall asks every frame, and one wrong yes gets it stuck. On a scaled mesh the sweep
+	// now and then names a contact point above the wall's top.
+	FARLedgeHangFixture F;
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!F.Init(*this, AARPlayerCharacter::StaticClass()) || !TestNotNull(TEXT("cube mesh"), Cube)) { return false; }
+	UWorld* World = F.Actor->GetWorld();
+	const auto AddMeshWall = [&](double NearX, double Height)
+	{
+		AStaticMeshActor* Wall = World->SpawnActor<AStaticMeshActor>(FVector(NearX + 10.0, 0.0, Height * 0.5), FRotator::ZeroRotator);
+		Wall->SetMobility(EComponentMobility::Movable);
+		Wall->GetStaticMeshComponent()->SetStaticMesh(Cube);
+		Wall->SetActorScale3D(FVector(0.2, 4.4, Height / 100.0));
+	};
+	AddMeshWall(F.WallX, 100.0);
+	AddMeshWall(F.WallX + 100.0, 300.0);
+	FRandomStream Random(7);
+	int32 AboveTop = 0;
+	int32 Let = 0;
+	for (int32 Index = 0; Index < 20000; ++Index)
+	{
+		const FVector From(F.WallX - Random.FRandRange(43.f, 60.f), 0.0, Random.FRandRange(98.f, 150.f));
+		const FVector To = From + FVector(75.0, 0.0, 50.0);
+		FHitResult Face;
+		World->SweepSingleByChannel(Face, From, To, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeCapsule(30.f, 86.f), FCollisionQueryParams(NAME_None, true, F.Actor));
+		AboveTop += Face.ImpactPoint.Z > 100.5;
+		Let += ARParkourProbe::TraversalEndFits(*F.Actor, From, To, 30.f, 86.f);
+	}
+	TestTrue(TEXT("some contact points lie above the top"), AboveTop > 0);
+	TestEqual(TEXT("let into the gap while falling"), Let, 0);
 	return true;
 }
 
