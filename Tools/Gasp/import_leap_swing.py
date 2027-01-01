@@ -1,5 +1,6 @@
-"""The leap to a side that catches with one hand: the other slips, and the body swings on under the hand that holds (headless editor `py`). Logs "[LS]".
-LEDGE_HANG_SRC: see pack_clips.py. Needs the clips of import_ledge_hang.py. Logs the times for the SideLeap* values of UARGA_LedgeHang."""
+"""The leap to a side that catches with one hand: the other slips, and the body swings on under the hand that holds. Also the pose that waits for it at the end of the ledge,
+and the leap out of that pose (headless editor `py`). Logs "[LS]", with the times for the SideLeap* and Ready* values of UARGA_LedgeHang.
+LEDGE_HANG_SRC: see pack_clips.py. Needs the clips of import_ledge_hang.py."""
 import math
 import os
 import sys
@@ -7,10 +8,10 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from import_ledge_hang import LEAPS, LEG_SIZES, OUT as HANG, RETURN, WALL, fingertip, from_root, held, leap_frames, reach, shift_body
-from pack_clips import FPS, carriers, log, mix, read_clip, read_frames, retarget_clips, smooth, start as run_in_editor, write
+from import_ledge_hang import LEAPS, LEG_SIZES, OUT as HANG, RETURN, WALL, clear_wall, fingertip, from_root, held, leap_frames, reach, sample, shift_body
+from pack_clips import FPS, carriers, hold_root, log, mix, read_clip, read_frames, retarget_clips, smooth, start as run_in_editor, write
 
-OUT = "/Game/Parkour/LedgeHang/Swing/A_LedgeHang_Swing"
+OUT = "/Game/Parkour/LedgeHang/Swing/A_LedgeHang_"
 SLIPS = {"Slip%s%s" % (hand, part): "Traversal_Climb_%sHand_GripSlip_%s" % (hand, part) for hand in ("Left", "Right") for part in ("Start", "Loop", "End")}
 # The leap starts late in the pack's clip, past most of its crouch (s).
 START = 0.47
@@ -27,6 +28,11 @@ LEGS, LEGS_LATE = 0.7, 0.13
 SETTLED = 2.1
 # A hand stays flat on the edge while the body turns under it, except for this part.
 WRIST = 0.25
+# The pose before the leap: frames to pull back into it, over how many of them the free hand lets go, and how far (degrees) and how fast (s) the body sways while it waits.
+READY_IN, READY_LETS_GO = 18, 6
+SWAY, SWAY_TIME = 3.0, 2.1
+# Frames to mix from that pose into the leap's clip.
+READY_MIX_IN = 3
 
 
 def turn_about(at, pivot, degrees):
@@ -89,6 +95,33 @@ def hold_on(frame, idle, hands):
         reach(frame, hand, now + (fingertip(idle, hand) - now) * holds)
 
 
+def ready(name, idle):
+    """The body pulled back under the hand that stays, as far as the leap's clip winds up, and swaying there; that pose, and when (s) the clip has it."""
+    (start, off, _, _), before, _, way, *_ = LEAPS["Leap" + name]
+    other = "l" if before == "r" else "r"
+    clip = read_frames("Leap" + name)
+    hold_root(clip, idle["root"])
+    back = lambda time: -sample(clip, time)["pelvis"].translation.dot(unreal.Vector(*way).normal())
+    wound_up = max((start + step / 240 for step in range(int((off - start) * 240))), key=back)
+    frames, last = [], READY_IN + round(SWAY_TIME * FPS)
+    # A few frames more: clear_wall leaves the ends of what it gets as they are.
+    for index in range(last + 5):
+        part = smooth(index / READY_IN)
+        frame = held(mix(idle, sample(clip, start + (wound_up - start) * part), smooth(index / READY_IN * 1.5)), before, idle)
+        if index > READY_IN:
+            turns = 2 * math.pi * (index - READY_IN) / FPS / SWAY_TIME
+            swing(frame, idle, before, lean(frame, before)[0] + SWAY * math.sin(turns), LEGS * SWAY * math.sin(turns), 0.0)
+        frames.append(frame)
+    clear_wall(frames, idle["root"])
+    del frames[last + 1:]
+    for index, frame in enumerate(frames):
+        hold_on(frame, idle, ((other, 1.0 - smooth(index / READY_LETS_GO)), (before, 1.0)))
+    write(OUT + "Ready" + name, "Leap" + name, frames)
+    log("Ready%s winds up at %.3f s of the pack's clip, %.0f cm back, waits from %.3f s on, %.3f s long" % (name, wound_up, back(wound_up) - back(start), READY_IN / FPS, (len(frames) - 1) / FPS))
+    report("Ready" + name, frames, idle, [(before, 0)])
+    return frames[READY_IN], wound_up
+
+
 def bake(side, idle):
     name, slips = ("Right", "SlipLeft") if side > 0 else ("Left", "SlipRight")
     (_, off, on, end), before, after, way, turn, air, _, mix_out = LEAPS["Leap" + name]
@@ -113,23 +146,39 @@ def bake(side, idle):
             frames.append(frame)
         return frames, hand_off
 
-    frames = leap_frames("Leap" + name, ((START, off, on, end), before, after, way, turn, air, MIX_IN, mix_out), idle, settle, PULLS)
-    other = "l" if after == "r" else "r"
-    for index, frame in enumerate(frames[-round(SETTLED * FPS) - 1:]):
-        hold_on(frame, idle, ((other, smooth((index - hand_off) / RETURN)), (after, 1.0)))
-    write(OUT + name, "Leap" + name, frames)
-    report(name, frames, idle, after, other, hand_off)
+    def leap(start, mix_in, pulls=None, out_of=None):
+        frames = leap_frames("Leap" + name, ((start, off, on, end), before, after, way, turn, air, mix_in, mix_out), idle, settle, pulls, out_of)
+        for index, frame in enumerate(frames[-round(SETTLED * FPS) - 1:]):
+            hold_on(frame, idle, ((before, smooth((index - hand_off) / RETURN)), (after, 1.0)))
+        return frames
 
-
-def report(name, frames, idle, after, other, hand_off):
-    world = lambda frame, bone: from_root(frame, bone).multiply(frame["root"]).translation
+    frames = leap(START, MIX_IN, PULLS)
     comes = len(frames) - 1 - round(SETTLED * FPS)
-    speed = [(world(b, "pelvis") - world(a, "pelvis")) * FPS for a, b in zip(frames, frames[1:])]
+    write(OUT + "Swing" + name, "Leap" + name, frames)
     log("%s catches at %.3f s, the other hand at %.3f s" % (name, comes / FPS, (comes + hand_off + RETURN) / FPS))
+    holds = [(after, comes), (before, comes + hand_off + RETURN)]
+    report("Swing" + name, frames, idle, holds)
+
+    pose, wound_up = ready(name, idle)
+    quick = leap(wound_up, READY_MIX_IN, out_of=pose)
+    # Waits in the pose first, so that the hands leave and hold at the same times as in the other leap.
+    waits = len(frames) - len(quick)
+    if waits < 0:
+        raise RuntimeError("the leap out of the pose is %d frames longer than the other one" % -waits)
+    quick = [dict(quick[0]) for _ in range(waits)] + quick
+    write(OUT + "ReadyLeap" + name, "Leap" + name, quick)
+    log("ReadyLeap%s starts at %.3f s" % (name, waits / FPS))
+    report("ReadyLeap" + name, quick, idle, holds)
+
+
+def report(name, frames, idle, holds):
+    """holds: which hand is on its hold from which frame on."""
+    world = lambda frame, bone: from_root(frame, bone).multiply(frame["root"]).translation
+    speed = [(world(b, "pelvis") - world(a, "pelvis")) * FPS for a, b in zip(frames, frames[1:])]
     log("%s hips aside cm/s: %s" % (name, " ".join("%.0f" % v.x for v in speed)))
     log("%s hips up cm/s: %s" % (name, " ".join("%.0f" % v.z for v in speed)))
     off = lambda frame, hand: (fingertip(frame, hand) - fingertip(idle, hand)).length()
-    for hand, since in ((after, comes), (other, comes + hand_off + RETURN)):
+    for hand, since in holds:
         log("%s hand_%s off its hold from frame %d on, worst %.1f cm at frame %d" % (name, hand, since, *max((off(f, hand), i) for i, f in enumerate(frames) if i >= since)))
     deep = [(max((from_root(f, bone).translation.y + size - WALL, bone) for bone, size in LEG_SIZES.items()), i) for i, f in enumerate(frames)]
     log("%s legs in the wall: %s" % (name, ", ".join("%s %.1f cm at frame %d" % (d[1], d[0], i) for d, i in sorted(deep, reverse=True)[:5])))
