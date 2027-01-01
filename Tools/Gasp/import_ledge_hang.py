@@ -52,6 +52,8 @@ LEAPS = {
     # Between walls 265 apart.
     "LeapBack": ((0.30, 0.70, 1.0, 1.133), "l", "r", (0, 2 * WALL - 265, 0), 180, 13, 9, 11),
 }
+# A hand that was off for longer takes so many frames back to its hold.
+RETURN = 9
 # Length (s) and how far the root goes (cm: sideways, away from or into the wall, up) for the constants in ARLedgeHang.h.
 EXPECTED = {
     "Idle": (None, (0, 0, 0)),
@@ -198,9 +200,21 @@ def shift_body(frame, shift):
         frame[bone] = unreal.Transform(local.translation + shift, local.rotation.rotator(), local.scale3d)
 
 
+def held(frame, hand, idle):
+    """Moves the body so that the hand is where the idle has it."""
+    shift_body(frame, fingertip(idle, hand) - fingertip(frame, hand))
+    return frame
+
+
 def leap(role, idle):
-    """The root stands still while a hand holds, and that hand stays where the idle has it."""
-    (start, off, on, end), before, after, way, turn, air, mix_in, mix_out = LEAPS[role]
+    write(role, role, leap_frames(role, LEAPS[role], idle))
+
+
+def leap_frames(role, how, idle, settle=None, pulls=None):
+    """The root stands still while a hand holds, and that hand stays where the idle has it. how: see LEAPS.
+    settle(body, landing): what the body does from the catch on instead of mixing to the idle, and for how many frames the other hand stays off. body(s) is the clip so long
+    after the catch, landing the speed (cm/s) of the hips at the catch. pulls: for how many frames the hand that catches still pulls at the old hold, if it does."""
+    (start, off, on, end), before, after, way, turn, air, mix_in, mix_out = how
     first, last = read_frames(role), read_frames(role)
     hold_root(first, first[0]["root"])
     hold_root(last, last[-1]["root"])
@@ -209,12 +223,7 @@ def leap(role, idle):
     around = lambda part: unreal.Transform(go * part, unreal.Rotator(0, 0, turn * smooth(part)))
     # What the body does after the leap, seen from where it starts.
     there = lambda at: around(1.0).transform_location(at)
-
-    def held(frame, hand):
-        shift_body(frame, fingertip(idle, hand) - fingertip(frame, hand))
-        return frame
-
-    across = there(held(sample(last, on), after)["pelvis"].translation) - held(sample(first, off) if off > start else dict(idle), before)["pelvis"].translation
+    across = there(held(sample(last, on), after, idle)["pelvis"].translation) - held(sample(first, off) if off > start else dict(idle), before, idle)["pelvis"].translation
     fall = unreal.Vector(0, 0, GRAVITY * air / FPS / 2)
     take_off, landing = across / (air / FPS) + fall, across / (air / FPS) - fall
 
@@ -232,10 +241,14 @@ def leap(role, idle):
 
     from_idle = lambda time, frame: mix(idle, sample(first, time), smooth(frame / mix_in))
     begin = times(start, off, take_off.length())
-    out = [held(from_idle(time, index), before) for index, time in enumerate(begin)]
-    finish = times(on, end, landing.length())
-    finish += [end] * max(0, mix_out + 1 - len(finish))
-    rest = [held(mix(sample(last, time), idle, smooth((index - len(finish) + 1 + mix_out) / mix_out)), after) for index, time in enumerate(finish)]
+    out = [held(from_idle(time, index), before, idle) for index, time in enumerate(begin)]
+    hand_off = 0
+    if settle:
+        rest, hand_off = settle(lambda seconds: sample(last, on + seconds), landing)
+    else:
+        finish = times(on, end, landing.length())
+        finish += [end] * max(0, mix_out + 1 - len(finish))
+        rest = [held(mix(sample(last, time), idle, smooth((index - len(finish) + 1 + mix_out) / mix_out)), after, idle) for index, time in enumerate(finish)]
     released, caught = out[-1]["pelvis"].translation, there(rest[0]["pelvis"].translation)
     begins, ends = idle["root"], around(1.0).multiply(idle["root"])
     for index in range(1, air):
@@ -261,12 +274,15 @@ def leap(role, idle):
     leaves, comes = len(begin) - 1, len(begin) - 1 + air
     for index, frame in enumerate(out):
         for hand in "lr":
-            weight = max(1.0 - smooth((index - leaves) / 4) if before in ("b", hand) else 0.0, smooth((index - comes + 4) / 4) if after in ("b", hand) else smooth((index - comes) / 5))
+            lets_go, over = (leaves, 4) if before in ("b", hand) else (pulls, 7)
+            old_hold = 1.0 - smooth((index - lets_go) / over) if lets_go is not None else 0.0
+            new_hold = smooth((index - comes + 4) / 4) if after in ("b", hand) else smooth((index - comes - hand_off) / (RETURN if hand_off else 5))
+            weight = max(old_hold, new_hold)
             now = fingertip(frame, hand)
             if weight > 0 and start < off or index > leaves + 4:
                 reach(frame, hand, now + (fingertip(idle, hand) - now) * weight)
     log("%s leaves at %.3f s, holds at %.3f s, takes off at %.0f and lands at %.0f cm/s" % (role, (len(begin) - 1) / FPS, (len(begin) - 1 + air) / FPS, take_off.length(), landing.length()))
-    write(role, role, out)
+    return out
 
 
 def bake():

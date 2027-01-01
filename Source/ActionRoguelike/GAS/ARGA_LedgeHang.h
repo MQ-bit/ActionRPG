@@ -154,6 +154,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
 	TObjectPtr<UAnimSequenceBase> MirroredLeapAnim[3];
 
+	/** In the clips of the leaps to a side (s): when the last hand leaves the hold, and when the first one has the next. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
+	float SideLeapLeaves = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
+	float SideLeapHolds = 0.867f;
+
+	/** From here on in those clips (s) a key pressed since the leap began cuts the rest. 0: they play to their end. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
+	float SideLeapPressCuts = 0.f;
+
+	/** The same for a direction key held since before the leap (s). Later, or nobody who holds it sees the body swing. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
+	float SideLeapHeldCuts = 0.f;
+
 	/** Time (s) in GrabAnim at which the hands are on the ledge and the body has stopped rising. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
 	float GrabContactTime = 0.73f;
@@ -254,7 +269,7 @@ private:
 	void FinishClimb();
 
 	bool HasReachedLedge() const;
-	/** Both hands hold and the body is nearly still: hangs, or the rest of the grab or the step can be cut. */
+	/** The ledge holds the body and the next move can start: hangs, or the rest of the grab, the step or the leap can be cut. */
 	bool CanMoveOn() const;
 
 	FARHangLedge Ledge;
@@ -265,8 +280,11 @@ private:
 	int32 StepSide = 0;
 	bool bStepTurnsCorner = false;
 	EPhase Phase = EPhase::None;
-	/** Where in the clip (s) of a grab or a step CanMoveOn starts. */
+	/** Where in the clip (s) of a grab, a step or a leap CanMoveOn starts. 0 in a leap: nowhere. */
 	float MoveOnTime = 0.f;
+	/** When Shimmy was last called (s), and whether a direction key went down since the leap began. */
+	double LastShimmyTime = 0.0;
+	bool bPushedInLeap = false;
 	/** Pressed during a move. */
 	TOptional<ARLedgeHang::EWay> PressedWay;
 	/** From a grab until the first push while the hands hold the ledge. */
