@@ -179,8 +179,8 @@ bool FARMoveNeedsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("every move ends where the next higher one starts, or later"), Mantle.MaxHeight >= Climb.MinHeight && Climb.MaxHeight >= Hang.MinHeight && Hang.MaxHeight >= WallRun.MinHeight);
 
 	TestTrue(TEXT("a run that has only just begun climbs as a walk does"), GetClipSpeed(300.0, 100.0, 300.0) < RunUpMinSpeed && GetClipSpeed(449.0, 300.0, 300.0) < RunUpMinSpeed);
-	TestTrue(TEXT("so it vaults a low fence"), GetClipSpeed(300.0, 80.0, 45.0) < RunUpMinSpeed);
-	TestEqual(TEXT("but not a higher one: a walk has only the standing vault there"), GetClipSpeed(300.0, 120.0, 45.0), 300.0);
+	TestTrue(TEXT("so it vaults a fence"), GetClipSpeed(300.0, 80.0, 45.0) < RunUpMinSpeed && GetClipSpeed(300.0, 120.0, 45.0) < RunUpMinSpeed);
+	TestEqual(TEXT("but not a higher one: a walk has only the standing vault there"), GetClipSpeed(300.0, 130.0, 45.0), 300.0);
 	TestEqual(TEXT("a thin wall too high to vault is climbed"), GetClipSpeed(300.0, 180.0, 45.0), RunUpMinSpeed - 1.0);
 	TestEqual(TEXT("a jog keeps its clip"), GetClipSpeed(RunClipMinSpeed, 100.0, 300.0), RunClipMinSpeed);
 	TestEqual(TEXT("so does a walk"), GetClipSpeed(200.0, 100.0, 300.0), 200.0);
@@ -195,9 +195,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourTakeoffRunUpTest, "ActionRoguelike.Pa
 bool FARParkourTakeoffRunUpTest::RunTest(const FString& Parameters)
 {
 	using ARMoveNeeds::TakeoffRunUp;
-	TestEqual(TEXT("a walk stops short of the standing vault"), TakeoffRunUp(200.0, 120.0, 20.0, 150.0), 55.0);
-	TestEqual(TEXT("close enough for it"), TakeoffRunUp(200.0, 120.0, 20.0, 95.0), 0.0);
-	TestEqual(TEXT("a low wall has a walking clip"), TakeoffRunUp(200.0, 100.0, 20.0, 150.0), 0.0);
+	TestEqual(TEXT("a walk stops short of the standing vault"), TakeoffRunUp(200.0, 130.0, 20.0, 150.0), 55.0);
+	TestEqual(TEXT("close enough for it"), TakeoffRunUp(200.0, 130.0, 20.0, 95.0), 0.0);
+	TestEqual(TEXT("a lower wall has a walking clip"), TakeoffRunUp(200.0, 125.0, 20.0, 150.0), 0.0);
 	TestEqual(TEXT("a walk climbs onto a deep wall from anywhere"), TakeoffRunUp(200.0, 120.0, 300.0, 215.0), 0.0);
 	TestEqual(TEXT("a run goes closer before it climbs"), TakeoffRunUp(720.0, 120.0, 300.0, 373.0), 33.0);
 	TestEqual(TEXT("a run vaults from anywhere"), TakeoffRunUp(720.0, 120.0, 20.0, 373.0), 0.0);

@@ -15,8 +15,8 @@ GRID = {
     "Hurdles": [
         ((0, 25), (0, 100), "Hurdle_1_0_stand_F_V2", "Hurdle_1_0_walk_F", "Hurdle_1_0_run_F"),
         ((25, 60), (0, 100), "Hurdle_1_0_stand_F_V2", "Hurdle_1_0_walk_F_V2", "Hurdle_1_0_run_F"),
-        ((0, 25), (100, 125), "Hurdle_1_0_stand_F_V2", "Hurdle_1_0_stand_F_V2", "Hurdle_1_0_run_F"),
-        ((25, 60), (100, 125), "Hurdle_1_0_stand_F_V2", "Hurdle_1_0_stand_F_V2", "Hurdle_1_0_run_F_V2"),
+        ((0, 25), (100, 125), "Hurdle_1_0_stand_F_V2", "Hurdle_1_0_walk_F_V2", "Hurdle_1_0_run_F"),
+        ((25, 60), (100, 125), "Hurdle_1_0_stand_F_V2", "Hurdle_1_0_walk_F_V2", "Hurdle_1_0_run_F_V2"),
         ((0, 60), (125, 145), "Hurdle_1_0_stand_F_V2", "Hurdle_1_0_stand_F_V2", "Vault130_Run"),
     ],
     "Mantles": [
