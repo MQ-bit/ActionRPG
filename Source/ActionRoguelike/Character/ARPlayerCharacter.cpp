@@ -1517,11 +1517,13 @@ bool AARPlayerCharacter::ShouldRunUp() const
 	}
 	float Distance = 0.f;
 	float Height = 0.f;
-	if (!ARParkourProbe::FindWallAhead(*this, FMath::Max(TraversalReach, HangReach) + MaxRunUp, Distance, Height) || Height < ARMoveNeeds::Vault.MinHeight)
+	const bool bTriesShort = UARGA_LedgeHang::TriesShortOfNeeds();
+	const float LookAhead = FMath::Max(TraversalReach, HangReach) + MaxRunUp;
+	const bool bLedgeAhead = ARParkourProbe::FindWallAhead(*this, LookAhead, Distance, Height) && Height <= ARMoveNeeds::WallRun.MaxHeight;
+	if ((!bLedgeAhead && !(bTriesShort && ARParkourProbe::FindHoldAhead(*this, LookAhead, Distance, Height))) || Height < ARMoveNeeds::Vault.MinHeight)
 	{
 		return false;
 	}
-	const bool bTriesShort = UARGA_LedgeHang::TriesShortOfNeeds();
 	// The trial's table climbs as high as the hands hold.
 	const double HighestClimb = bTriesShort ? ARMoveNeeds::Hang.MaxHeight : ARMoveNeeds::Climb.MaxHeight;
 	float RunUp = Distance - TraversalReach;

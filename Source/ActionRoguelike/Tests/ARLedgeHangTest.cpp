@@ -541,8 +541,8 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT { Switch->Set(bWasOn); Kick->Set(bKicked); };
 	TestFalse(TEXT("off by default"), Switch->GetDefaultValue().ToBool());
 
-	enum class EEnd { Jumps, Hangs, Falls };
-	struct FCase { const TCHAR* Name; float Height; float Distance; EEnd End; bool bOn = true; bool bLetsGo = false; bool bWindow = false; bool bKicks = false; float Speed = 500.f; float Nearest = -1000.f; };
+	enum class EEnd { Jumps, Hangs, Catches, Falls };
+	struct FCase { const TCHAR* Name; float Height; float Distance; EEnd End; bool bOn = true; bool bLetsGo = false; bool bWindow = false; bool bKicks = false; float Speed = 500.f; float Nearest = -1000.f; float Hold = 0.f; };
 	const FCase Cases[] = {
 		{TEXT("switched off, a 400 cm wall: jumps"), 400.f, 250.f, EEnd::Jumps, false},
 		{TEXT("a 400 cm wall: runs up, misses and falls"), 400.f, 250.f, EEnd::Falls},
@@ -562,6 +562,13 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 		{TEXT("walks at a 350 cm wall: only a run gets up there"), 350.f, 110.f, EEnd::Falls, true, false, false, false, 200.f},
 		{TEXT("walks at a 310 cm wall: still holds it"), 310.f, 70.f, EEnd::Hangs, true, false, false, false, 200.f},
 		{TEXT("stands there switched off"), 400.f, 70.f, EEnd::Jumps, false, false, false, false, 0.f},
+		{TEXT("runs at a strip it can hold: catches it from the jump"), 575.f, 250.f, EEnd::Catches, true, false, false, false, 500.f, -1000.f, 290.f},
+		{TEXT("the same, pressed too early: runs on first"), 575.f, 440.f, EEnd::Catches, true, false, false, false, 500.f, -1000.f, 290.f},
+		{TEXT("the kick leaves the strip to the hands"), 575.f, 250.f, EEnd::Catches, true, false, false, true, 500.f, -1000.f, 290.f},
+		{TEXT("walks at the strip, pressed too early"), 575.f, 290.f, EEnd::Catches, true, false, false, false, 200.f, -1000.f, 290.f},
+		{TEXT("stands under the strip without a key"), 575.f, 110.f, EEnd::Hangs, true, false, false, false, 0.f, -1000.f, 290.f},
+		{TEXT("a strip only a run up the wall gets to"), 575.f, 250.f, EEnd::Hangs, true, false, false, false, 500.f, -1000.f, 350.f},
+		{TEXT("a strip just too high"), 575.f, 250.f, EEnd::Falls, true, false, false, false, 500.f, -1000.f, 382.f},
 	};
 	for (const FCase& Case : Cases)
 	{
@@ -589,6 +596,11 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 		{
 			F.AddWall(Case.Height);
 		}
+		if (Case.Hold > 0.f)
+		{
+			F.AddHold(0.f, 382.f);
+			F.AddHold(0.f, Case.Hold);
+		}
 		F.Actor->SetActorLocation(FVector(FARLedgeHangFixture::WallX - Case.Distance, 0.0, 98.0), false, nullptr, ETeleportType::ResetPhysics);
 		F.Tick(0.1f);
 		F.HoldKeys(0.f, Case.Speed / 500.f, 0.04f);
@@ -610,8 +622,12 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 			Nearest = FMath::Min(Nearest, FARLedgeHangFixture::WallX - F.Actor->GetActorLocation().X);
 		}
 		TestTrue(FString(Case.Name) + TEXT(" (distance to the wall)"), Nearest >= Case.Nearest);
-		TestEqual(FString(Case.Name) + TEXT(" (jump)"), bJumped, Case.End == EEnd::Jumps);
+		TestEqual(FString(Case.Name) + TEXT(" (jump)"), bJumped, Case.End == EEnd::Jumps || Case.End == EEnd::Catches);
 		TestEqual(FString(Case.Name) + TEXT(" (up the wall)"), bHung, Case.End != EEnd::Jumps);
+		if (Case.End == EEnd::Hangs || Case.End == EEnd::Catches)
+		{
+			TestTrue(FString(Case.Name) + TEXT(" (stays up there)"), Case.Hold > 0.f ? F.FeetZ() > 50.0 : Highest > Case.Height - 10.0);
+		}
 		if (Case.End == EEnd::Falls)
 		{
 			const double Hands = Case.Speed < ARMoveNeeds::WallRun.MinSpeed ? ARLedgeHang::MissedReachHeight : ARLedgeHang::MissedLedgeHeight;
