@@ -12,6 +12,7 @@
 #include "Engine/OverlapResult.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "EnhancedPlayerInput.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
@@ -1263,6 +1264,15 @@ void AARPlayerCharacter::ARThrowStyle(int32 Index)
 
 void AARPlayerCharacter::OnJumpInput()
 {
+	// A press comes before Move in the same frame: without this, a way pressed together with the jump would be missed.
+	const APlayerController* PlayerController = GetController<APlayerController>();
+	const UEnhancedPlayerInput* Input = PlayerController ? Cast<UEnhancedPlayerInput>(PlayerController->PlayerInput) : nullptr;
+	const FVector2D Keys = Input && MoveAction ? Input->GetActionValue(MoveAction).Get<FVector2D>() : FVector2D::ZeroVector;
+	if (!Keys.IsNearlyZero())
+	{
+		ARMoveInput(Keys.X, Keys.Y);
+	}
+
 	// An attack or a slide animates the whole body; a jump would cut it.
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Attacking.GetTag()) || IsSliding())
 	{
@@ -1436,7 +1446,8 @@ bool AARPlayerCharacter::RunsToHoldWall() const
 {
 	const UARGA_HoldWall* HoldWall = UsesAimView() ? nullptr : FindAbility<UARGA_HoldWall>();
 	// However long the press has waited, not less than where a run up a wall starts: it would begin just before the hands reach the hold.
-	return HoldWall && ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector()) && HoldWall->IsAhead(FMath::Max(RunUpLeft(), ARMoveNeeds::WallRun.MaxDistance));
+	const double WallRunDistance = GetVelocity().Size2D() >= ARMoveNeeds::WallRun.MinSpeed ? ARMoveNeeds::WallRun.MaxDistance : 0.0;
+	return HoldWall && ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector()) && HoldWall->IsAhead(FMath::Max(RunUpLeft(), WallRunDistance));
 }
 
 bool AARPlayerCharacter::StandUpNow()
