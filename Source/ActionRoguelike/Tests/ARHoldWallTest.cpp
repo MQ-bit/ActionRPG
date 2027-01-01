@@ -157,6 +157,24 @@ bool FARHoldWallPickClipTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARHoldWallPickFootholdTest, "ActionRoguelike.HoldWall.PickFoothold", AR_TEST_FLAGS)
+bool FARHoldWallPickFootholdTest::RunTest(const FString& Parameters)
+{
+	using namespace ARHoldWall;
+	const auto Stands = [this](const TCHAR* What, TConstArrayView<FVector2D> Holds, const FVector2D& Expected)
+	{
+		const TOptional<FVector2D> Way = PickFoothold(Holds);
+		TestTrue(What, Way && Way->Equals(Expected, 0.01));
+	};
+	Stands(TEXT("straight up onto a hold over it"), {FVector2D(5.0, 11.0)}, FVector2D(0.0, 11.0 + BallHeight));
+	Stands(TEXT("in from beside it"), {FVector2D(21.0, 11.0)}, FVector2D(21.0 - BallAside, 11.0 + BallHeight));
+	Stands(TEXT("the nearest"), {FVector2D(0.0, -35.0), FVector2D(0.0, 11.0)}, FVector2D(0.0, 11.0 + BallHeight));
+	Stands(TEXT("a leg stretches farther down than it bends up"), {FVector2D(0.0, 30.0), FVector2D(0.0, -35.0)}, FVector2D(0.0, -35.0 + BallHeight));
+	TestFalse(TEXT("too far aside"), PickFoothold({FVector2D(BallAside + FootReachAside + 1.0, 0.0)}).IsSet());
+	TestFalse(TEXT("no holds"), PickFoothold({}).IsSet());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARHoldWallClimbTest, "ActionRoguelike.HoldWall.Climb", AR_TEST_FLAGS)
 bool FARHoldWallClimbTest::RunTest(const FString& Parameters)
 {
@@ -240,6 +258,40 @@ bool FARHoldWallFirstHoldTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("lower, the feet would be in the floor"), Grabs(0, 190));
 	TestTrue(TEXT("aside"), Grabs(55, 200));
 	TestFalse(TEXT("too far aside, though its end is in reach"), Grabs(70, 200));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARHoldWallRunUpTest, "ActionRoguelike.HoldWall.RunUp", AR_TEST_FLAGS)
+bool FARHoldWallRunUpTest::RunTest(const FString& Parameters)
+{
+	const auto Grabs = [this](double TopZ, double Speed, double Distance, bool bHasRunUp = true, bool bHasBox = false)
+	{
+		FARHoldWallFixture F;
+		if (!F.Init(*this))
+		{
+			return false;
+		}
+		F.AddHold(0, TopZ);
+		if (bHasBox)
+		{
+			ARTest::AddBox(F.WorldWrapper.GetTestWorld(), FVector(0.0, 0.0, 40.0), FVector(10.0, 100.0, 40.0));
+		}
+		if (bHasRunUp)
+		{
+			// Without its clip the capsule moves there alone.
+			const FArrayProperty* RunGrabs = FindFProperty<FArrayProperty>(UARGA_HoldWall::StaticClass(), TEXT("RunGrabs"));
+			FScriptArrayHelper(RunGrabs, RunGrabs->ContainerPtrToValuePtr<void>(F.Ability())).AddValue();
+		}
+		F.Player->SetActorLocation(FVector(FARHoldWallFixture::FrontX - Distance, 0.0, F.Player->GetActorLocation().Z));
+		F.Player->GetCharacterMovement()->Velocity = FVector(Speed, 0.0, 0.0);
+		return F.Grab() && F.HoldsAt(0, TopZ);
+	};
+	TestTrue(TEXT("a run gets to a hold that a stand does not"), Grabs(334, 500, 200));
+	TestFalse(TEXT("a walk does not"), Grabs(334, 200, 200));
+	TestFalse(TEXT("nor does a run from right in front of it"), Grabs(334, 500, 90));
+	TestFalse(TEXT("nor one to a hold that is too high"), Grabs(370, 500, 200));
+	TestFalse(TEXT("nor one without the clips for it"), Grabs(334, 500, 200, false));
+	TestFalse(TEXT("nor one with a box in the way"), Grabs(334, 500, 200, true, true));
 	return true;
 }
 

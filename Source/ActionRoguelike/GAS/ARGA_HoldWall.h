@@ -7,6 +7,24 @@
 #include "GAS/ARParkourProbe.h"
 #include "ARGA_HoldWall.generated.h"
 
+/** A place a foot pushes off from in the middle of a clip. */
+USTRUCT()
+struct FARFootStep
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Hold Wall")
+	bool bRight = false;
+
+	/** From when to when the foot is there (s). */
+	UPROPERTY(EditAnywhere, Category = "Hold Wall")
+	FFloatInterval On{0.f, 0.f};
+
+	/** The ball of the foot: towards the wall and to the right from where the clip ends, and up from the floor it starts on (cm). */
+	UPROPERTY(EditAnywhere, Category = "Hold Wall")
+	FVector Ball = FVector::ZeroVector;
+};
+
 /** A clip from one hold to another, and the seconds of it that matter. */
 USTRUCT()
 struct FARHoldMove
@@ -30,6 +48,17 @@ struct FARHoldMove
 	/** The next move may start from here on (s); 0: shortly before the end. */
 	UPROPERTY(EditAnywhere, Category = "Hold Wall")
 	float MoveOn = 0.f;
+
+	/** When each foot leaves where it stands, and when it is where it stays at the next hold (s). */
+	UPROPERTY(EditAnywhere, Category = "Hold Wall")
+	FFloatInterval LeftFoot{0.f, 0.f};
+
+	UPROPERTY(EditAnywhere, Category = "Hold Wall")
+	FFloatInterval RightFoot{0.f, 0.f};
+
+	/** In the order of time. */
+	UPROPERTY(EditAnywhere, Category = "Hold Wall")
+	TArray<FARFootStep> FootSteps;
 };
 
 /**
@@ -87,6 +116,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Hold Wall")
 	TArray<FARHoldMove> Grabs;
 
+	/** From a run to a hold that is too high for those: the approach up to Leaves, a step or two up the wall, and the hold. One clip for each foot to take off from. */
+	UPROPERTY(EditDefaultsOnly, Category = "Hold Wall")
+	TArray<FARHoldMove> RunGrabs;
+
 	/** A body in the air starts the highest grab clip here (s). */
 	UPROPERTY(EditDefaultsOnly, Category = "Hold Wall", meta = (ClampMin = "0"))
 	float GrabStartInAir = 0.5f;
@@ -114,7 +147,21 @@ private:
 		Leaving
 	};
 
+	/** How a run goes over into one of RunGrabs. */
+	struct FRunUp
+	{
+		int32 Clip = INDEX_NONE;
+		float Time = 0.f;
+		/** The feet at the take-off, and how long the way there takes. */
+		FVector TakeOff = FVector::ZeroVector;
+		float Seconds = 0.f;
+	};
+
+	/** The hold from Lowest to Highest above the feet that is nearest to HandHeight (cm above them too). */
+	static bool FindHold(const ACharacter& Character, double MaxDistance, double Lowest, double Highest, double HandHeight, FARHangLedge& Out);
 	bool FindFirstHold(const ACharacter& Character, double MaxDistance, FARHangLedge& Out) const;
+	/** A hold to run up the wall to. */
+	bool FindRunHold(const ACharacter& Character, double MaxDistance, FARHangLedge& Out) const;
 	FVector2D OffsetTo(const FARHangLedge& Next) const;
 	bool HasReachedHold() const;
 	bool CanMoveOn() const;
@@ -128,7 +175,18 @@ private:
 	/** Plays the clip of Moves that goes nearest to Offset, so that the feet end at Feet. A body that comes with a Velocity brakes from it on the way. */
 	void PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D& Offset, const FVector& Feet, float Rate, float StartTime = 0.f, const FVector& Velocity = FVector::ZeroVector);
 
+	/** The clip and the time in it whose feet are nearest to those of the body, and that has about the same way left to the take-off. The hips are this much (cm) Behind the capsule. */
+	FRunUp PickRunUp(const ACharacter& Character, double Behind) const;
+	void RunUp(const ACharacter& Character, const FVector& Velocity);
+	/** Takes the body to Feet from WarpStart on, and the feet from hold to hold; the FootSteps of Move are over a floor at FloorZ. */
+	void BeginMove(UAnimMontage& Montage, const FARHoldMove& Move, const FVector& Feet, float WarpStart, float WarpEnd, double FloorZ);
+	void PinFeet(UAnimMontage& Montage, const FARHoldMove& Move, double FloorZ);
+	/** Where a foot stands that the clip has at Ball: on a hold, or there without one the leg gets to. */
+	FVector FindFoothold(const FVector& Ball) const;
+
 	FARHangLedge Current;
+	/** Where the balls of the feet stand, on holds or against the wall. */
+	TOptional<FVector> Footholds[2];
 	EPhase Phase = EPhase::None;
 	float MoveOnTime = 0.f;
 	/** The clip that played last, to change hands. */

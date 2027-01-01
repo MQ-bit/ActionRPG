@@ -26,6 +26,25 @@ namespace ARHoldWall
 	constexpr double AirHoldLowest = 150.0;
 	constexpr double AirHoldHighest = 240.0;
 
+	/** A run up the wall gets higher than a jump from a stand, and its clip has the hands this high. A hold at 300 measures a little less: a walking body floats. */
+	constexpr double RunHoldLowest = FirstHoldHighest - 5.0;
+	constexpr double RunHoldHighest = 350.0;
+	constexpr double RunHands = 335.0;
+	/** From the body to the front of the hold as the run up begins: nearer, and the clip has no step left before the take-off. */
+	constexpr double RunNearest = 115.0;
+	constexpr double RunFarthest = 255.0;
+
+	/** Where the clips have the balls of the feet (left, right) under a hold that the hands hang from: aside from its middle and up from its top. */
+	inline const FVector2D RestingBall[2] = {FVector2D(-21.0, -145.0), FVector2D(13.5, -145.0)};
+	/** A foot on a hold: its ball over the top, past the front, and at most this far from the middle. */
+	constexpr double BallHeight = 0.7;
+	constexpr double BallInside = 4.5;
+	constexpr double BallAside = 14.0;
+	/** How far from where the clip has it a leg can put a foot: aside, up and down. */
+	constexpr double FootReachAside = 20.0;
+	constexpr double FootReachUp = 20.0;
+	constexpr double FootReachDown = 40.0;
+
 	/** Farthest to the side and up that a hand reaches for the next hold, and that a leap carries the body; in between on an ellipse. The clips step 103 aside or 67 up, and leap 180 or 134. */
 	inline const FVector2D StepReach(115.0, 90.0);
 	inline const FVector2D LeapReach(210.0, 150.0);
@@ -77,6 +96,21 @@ namespace ARHoldWall
 			{
 				Best = Index;
 				BestCost = Cost;
+			}
+		}
+		return Best;
+	}
+
+	/** Where a foot stands on the nearest of Holds, all seen from where the clip has its ball. Unset without one the leg gets to. */
+	inline TOptional<FVector2D> PickFoothold(TConstArrayView<FVector2D> Holds)
+	{
+		TOptional<FVector2D> Best;
+		for (const FVector2D& Hold : Holds)
+		{
+			const FVector2D Way(FMath::Clamp(0.0, Hold.X - BallAside, Hold.X + BallAside), Hold.Y + BallHeight);
+			if (FMath::Abs(Way.X) <= FootReachAside && Way.Y <= FootReachUp && Way.Y >= -FootReachDown && (!Best || Way.SizeSquared() < Best->SizeSquared()))
+			{
+				Best = Way;
 			}
 		}
 		return Best;
