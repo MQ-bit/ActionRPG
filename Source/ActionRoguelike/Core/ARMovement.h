@@ -37,6 +37,9 @@ namespace ARMovement
 	/** A press this soon after the body ran off an edge still jumps: it was meant for the edge. */
 	constexpr float JumpPastEdgeSeconds = 0.1f;
 
+	/** A press this soon before the feet touch the floor jumps from there. */
+	constexpr float JumpBeforeLandingSeconds = 0.15f;
+
 	/** Whether the feet are over a top Height (cm) above them after Seconds in the air: on the last centimetres the edge is floor for the capsule's round bottom. */
 	inline bool FlightClears(double Height, double Seconds, double UpSpeed, double Gravity)
 	{

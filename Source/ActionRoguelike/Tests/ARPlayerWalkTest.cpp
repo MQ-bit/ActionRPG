@@ -873,6 +873,36 @@ bool FARPlayerJumpOffEdgeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("but only once"), Movement->Velocity.Z < Rising);
 	TestTrue(TEXT("stands on the roof again"), StandOnRoof());
 	TestFalse(TEXT("a press long past the edge does not"), JumpRises(0.2f));
+
+	// Drops onto the roof and presses on that frame of the fall; returns whether the body jumps from there.
+	int32 LandingFrame = 0;
+	const auto JumpsOnLanding = [&](double Height, int32 PressFrame)
+	{
+		StandOnRoof();
+		Player->SetActorLocation(Player->GetActorLocation() + FVector(0.0, 0.0, Height));
+		Movement->SetMovementMode(MOVE_Falling);
+		for (LandingFrame = 0; Movement->IsFalling() && LandingFrame < 120; ++LandingFrame)
+		{
+			if (LandingFrame == PressFrame)
+			{
+				Player->ARJump();
+			}
+			WorldWrapper.TickTestWorld(Dt);
+		}
+		bool bRises = false;
+		for (int32 Frame = 0; Frame < 4; ++Frame)
+		{
+			WorldWrapper.TickTestWorld(Dt);
+			bRises |= Movement->Velocity.Z > 0.0;
+		}
+		return bRises;
+	};
+	TestFalse(TEXT("lands without a press"), JumpsOnLanding(100.0, INDEX_NONE));
+	TestTrue(TEXT("a press just before landing jumps"), JumpsOnLanding(100.0, LandingFrame - 6));
+	TestFalse(TEXT("lands again"), JumpsOnLanding(100.0, INDEX_NONE));
+	TestFalse(TEXT("a press long before landing does not"), JumpsOnLanding(100.0, LandingFrame - 12));
+	TestFalse(TEXT("lands from high up"), JumpsOnLanding(250.0, INDEX_NONE));
+	TestFalse(TEXT("nor does one before a hard landing"), JumpsOnLanding(250.0, LandingFrame - 6));
 	return true;
 }
 
