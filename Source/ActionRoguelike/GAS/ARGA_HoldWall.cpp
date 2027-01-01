@@ -89,8 +89,7 @@ void UARGA_HoldWall::ActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 		return;
 	}
 	PressedLeap.Reset();
-	Footholds[0].Reset();
-	Footholds[1].Reset();
+	Footholds[0] = Footholds[1] = FARFootStand{FFloatInterval(0.f, 0.f), FVector::ZeroVector, FVector::ZeroVector, false};
 	Phase = EPhase::Moving;
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	const bool bInAir = Movement->IsFalling();
@@ -309,10 +308,7 @@ void UARGA_HoldWall::Hold()
 	UARParkourIKComponent* IK = GetCharacter()->FindComponentByClass<UARParkourIKComponent>();
 	for (int32 Side = 0; IK && Montage && Side < 2; ++Side)
 	{
-		if (Footholds[Side])
-		{
-			IK->SetFootPins(Side, {{Montage, 0.f, 0.f, MAX_flt, MAX_flt, *Footholds[Side], true}});
-		}
+		IK->SetFootWay(Side, {Montage, {Footholds[Side]}});
 	}
 }
 
@@ -434,45 +430,29 @@ FVector UARGA_HoldWall::FindFoothold(const FVector& Ball) const
 
 void UARGA_HoldWall::PinFeet(UAnimMontage& Montage, const FARHoldMove& Move, double FloorZ)
 {
-	struct FStand
-	{
-		FFloatInterval On;
-		TOptional<FVector> Ball;
-	};
 	UARParkourIKComponent* IK = GetCharacter()->FindComponentByClass<UARParkourIKComponent>();
 	const FVector Right = ARLedgeHang::Rightward(Current.Inward);
 	const FVector Feet = ARHoldWall::HangFeet(Current.Edge, Current.Inward);
 	for (int32 Side = 0; IK && Side < 2; ++Side)
 	{
 		const FFloatInterval& Moves = Side == 0 ? Move.LeftFoot : Move.RightFoot;
-		TArray<FStand> Stands = {{FFloatInterval(0.f, Moves.Min), Footholds[Side]}};
+		TArray<FARFootStand> Stands = {Footholds[Side]};
+		Stands[0].On = FFloatInterval(0.f, Moves.Min);
 		for (const FARFootStep& Step : Move.FootSteps)
 		{
 			if (Step.bRight == (Side == 1))
 			{
 				FVector Ball = Feet + Current.Inward * Step.Ball.X + Right * Step.Ball.Y;
 				Ball.Z = FloorZ + Step.Ball.Z;
-				Stands.Add({Step.On, FindFoothold(Ball)});
+				Stands.Add({Step.On, Ball, FindFoothold(Ball)});
 			}
 		}
 		const FVector2D& Aside = ARHoldWall::RestingBall[Side];
 		const FVector Rest = Current.Edge + Right * Aside.X + FVector::UpVector * Aside.Y + Current.Inward * ARHoldWall::BallInside;
-		Footholds[Side] = Phase == EPhase::Leaving ? TOptional<FVector>() : FindFoothold(Rest);
-		Stands.Add({FFloatInterval(Moves.Max, MAX_flt), Footholds[Side]});
-
-		TArray<FARFootPin> Pins;
-		for (int32 Index = 0; Index < Stands.Num(); ++Index)
-		{
-			// Half of the way from one place to the next belongs to each.
-			const FStand& Stand = Stands[Index];
-			const float Start = Index > 0 ? (Stands[Index - 1].On.Max + Stand.On.Min) * 0.5f : Stand.On.Min;
-			const float End = Index + 1 < Stands.Num() ? (Stand.On.Max + Stands[Index + 1].On.Min) * 0.5f : Stand.On.Max;
-			if (Stand.Ball)
-			{
-				Pins.Add({&Montage, Start, Stand.On.Min, Stand.On.Max, End, *Stand.Ball, true});
-			}
-		}
-		IK->SetFootPins(Side, MoveTemp(Pins));
+		const FFloatInterval Stays(Moves.Max, MAX_flt);
+		Footholds[Side] = Phase == EPhase::Leaving ? FARFootStand{Stays, Rest, Rest, false} : FARFootStand{Stays, Rest, FindFoothold(Rest)};
+		Stands.Add(Footholds[Side]);
+		IK->SetFootWay(Side, {&Montage, MoveTemp(Stands)});
 	}
 }
 

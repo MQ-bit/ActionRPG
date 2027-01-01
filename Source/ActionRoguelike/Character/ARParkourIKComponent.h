@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Core/ARFootStands.h"
 #include "ARParkourIKComponent.generated.h"
 
 class UAnimInstance;
@@ -23,21 +24,26 @@ struct FARUnfold
 	TOptional<float> GetShare(const UAnimInstance* MainAnimInstance) const;
 };
 
-/** A foot that stays on one point while the body moves on: it gets there from Start to Contact of the montage (s) and leaves from Leaves to End. */
+/** A foot that stays on one point of a wall while the body moves on: it gets there from Start to Contact of the montage (s) and leaves at End. */
 struct FARFootPin
 {
 	TWeakObjectPtr<UAnimMontage> Montage;
 	float Start = 0.f;
 	float Contact = 0.f;
-	/** At End: the leg springs off, and eases into the animation only after it. */
-	float Leaves = 0.f;
 	float End = 0.f;
+	/** 0 = left foot, 1 = right foot. */
+	int32 Side = 0;
 	/** Where the ball of the foot is (world). */
 	FVector Point = FVector::ZeroVector;
-	/** The knee stays on the side the clip has it, instead of ahead of the hips. */
-	bool bKneeOfClip = false;
 
 	float GetWeight(const UAnimInstance* MainAnimInstance) const;
+};
+
+/** The places a foot goes to during a montage, one after another. */
+struct FARFootWay
+{
+	TWeakObjectPtr<UAnimMontage> Montage;
+	TArray<FARFootStand> Stands;
 };
 
 /**
@@ -86,9 +92,13 @@ public:
 	void SetUnfold(const FARUnfold& InUnfold) { Unfold = InUnfold; }
 	const FARUnfold& GetUnfold() const { return Unfold; }
 
-	/** One after another for that foot (0 = left, 1 = right), instead of those it had. Independent of Begin and End too. */
-	void SetFootPins(int32 Side, TArray<FARFootPin> Pins) { FootPins[Side] = MoveTemp(Pins); }
-	TConstArrayView<FARFootPin> GetFootPins(int32 Side) const { return FootPins[Side]; }
+	/** Independent of Begin and End too. */
+	void SetFootPin(const FARFootPin& InFootPin) { FootPin = InFootPin; }
+	const FARFootPin& GetFootPin() const { return FootPin; }
+
+	/** Side 0 = left foot, 1 = right foot. Independent of Begin and End too. */
+	void SetFootWay(int32 Side, FARFootWay Way) { FootWays[Side] = MoveTemp(Way); }
+	const FARFootWay& GetFootWay(int32 Side) const { return FootWays[Side]; }
 
 	/** True while the montage plays within its last WindowSeconds (not in its blend-out: it no longer counts as playing): the feet may be planted on the ledge then. */
 	bool InFinalPhase(const UAnimInstance* MainAnimInstance, float WindowSeconds) const;
@@ -108,7 +118,8 @@ private:
 	FVector Inward = FVector::ZeroVector;
 	TWeakObjectPtr<UAnimMontage> Montage;
 	FARUnfold Unfold;
-	TArray<FARFootPin> FootPins[2];
+	FARFootPin FootPin;
+	FARFootWay FootWays[2];
 	float Ramp = 0.15f;
 	FVector Targets[2] = {FVector::ZeroVector, FVector::ZeroVector};
 	float WindowStart[2] = {0.f, 0.f};

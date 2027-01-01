@@ -453,7 +453,7 @@ void UARGA_LedgeHang::Kick()
 		IK->SetUnfold({Montage, ContactTime, WallRunTouchTime, static_cast<float>(Path.Seconds - Path.Contact), 1.f});
 		FVector Step = ARWallKick::Position(Path, Path.Contact);
 		Step += Ledge.Inward * (FVector::DotProduct(Ledge.Edge - Step, Ledge.Inward) - ARWallKick::BallToWall) + FVector::UpVector * StepHeight;
-		IK->SetFootPins(Foot, {{Montage, StartTime, ContactTime, WallRunTouchTime, WallRunTouchTime, Step}});
+		IK->SetFootPin({Montage, StartTime, ContactTime, WallRunTouchTime, Foot, Step});
 	}
 }
 
