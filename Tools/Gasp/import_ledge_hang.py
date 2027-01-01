@@ -182,10 +182,10 @@ def reach(frame, hand, tip):
         frame[bone] = new.multiply(parent.inverse())
 
 
-def clear_wall(frames, hang):
-    """Moves the body away from the wall where a leg would be in it, evenly over the frames around. hang: the root of a body that hangs on that wall."""
+def clear_wall(frames, hang, wall=WALL):
+    """Moves the body away from the wall where a leg would be in it, evenly over the frames around. hang: the root of a body that hangs on that wall, wall: how far that is in front of it."""
     depth = lambda frame, bone: from_root(frame, bone).multiply(frame["root"]).multiply(hang.inverse()).translation.y
-    deep = [max(0.0, max(depth(frame, bone) + size for bone, size in LEG_SIZES.items()) - WALL) for frame in frames]
+    deep = [max(0.0, max(depth(frame, bone) + size for bone, size in LEG_SIZES.items()) - wall) for frame in frames]
     wide = [max(deep[max(0, i - 3):i + 4]) for i in range(len(deep))]
     for index, frame in enumerate(frames):
         near = [wide[min(max(i, 0), len(wide) - 1)] for i in range(index - 3, index + 4)]
@@ -210,7 +210,7 @@ def leap(role, idle):
     write(role, role, leap_frames(role, LEAPS[role], idle))
 
 
-def leap_frames(role, how, idle, settle=None, pulls=None, out_of=None):
+def leap_frames(role, how, idle, settle=None, pulls=None, out_of=None, wall=WALL):
     """The root stands still while a hand holds, and that hand stays where the idle has it. how: see LEAPS.
     settle(body, landing): what the body does from the catch on instead of mixing to the idle, and for how many frames the other hand stays off. body(s) is the clip so long
     after the catch, landing the speed (cm/s) of the hips at the catch. pulls: for how many frames the hand that catches still pulls at the old hold, if it does. out_of: the pose it starts in, if not the idle."""
@@ -267,9 +267,9 @@ def leap_frames(role, how, idle, settle=None, pulls=None, out_of=None):
     for frame in out[:len(begin)]:
         frame["root"] = begins
     out += rest
-    clear_wall(out, begins)
+    clear_wall(out, begins, wall)
     if turn:
-        clear_wall(out, ends)
+        clear_wall(out, ends, wall)
     # A hand is on its hold as long as it holds the body, and the other one once it is there; it leaves and comes back over a few frames.
     leaves, comes = len(begin) - 1, len(begin) - 1 + air
     for index, frame in enumerate(out):
