@@ -839,6 +839,16 @@ bool ARParkourProbe::FindHoldAhead(const ACharacter& Character, float ReachCm, f
 	return true;
 }
 
+bool ARParkourProbe::FloorBelow(const ACharacter& Character, double DistanceCm)
+{
+	// Thinner than the body, which may touch the wall it falls along.
+	const double Radius = Character.GetCapsuleComponent()->GetScaledCapsuleRadius() * 0.5;
+	const FVector From = Character.GetActorLocation();
+	const FVector To = From - FVector::UpVector * (Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + DistanceCm - Radius);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(ARParkourFloorBelow), false, &Character);
+	return Character.GetWorld()->SweepTestByChannel(From, To, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Radius), Params);
+}
+
 bool ARParkourProbe::FloorAhead(const ACharacter& Character, float DistanceCm)
 {
 	const FVector Forward = Character.GetActorForwardVector().GetSafeNormal2D();

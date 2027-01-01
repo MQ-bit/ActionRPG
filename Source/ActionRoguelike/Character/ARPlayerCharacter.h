@@ -232,6 +232,9 @@ protected:
 	float FallStartZ = 0.f;
 	/** When the body last left the floor from a walk or run (s). */
 	double LeftFloorTime = TNumericLimits<double>::Lowest();
+	bool bFellFromHang = false;
+	/** When jump was last pressed in the air with nothing to catch yet (s). */
+	double AirPressTime = TNumericLimits<double>::Lowest();
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	void Move(const FInputActionValue& Value);
@@ -281,8 +284,14 @@ protected:
 	/** Walking or jogging into the end of a narrow path with Push (world) along it starts the way across. */
 	bool TryNarrowPath(const FVector& Push);
 	TArray<TWeakObjectPtr<AARNarrowPath>> NarrowPathsInReach;
-	/** One press is enough from farther away too: the jump it starts grabs a high ledge that comes within reach, and vaults or climbs what it is steered into. */
-	void CatchInJump();
+	/**
+	 * One press is enough from farther away too: the jump it starts grabs a high ledge that comes within reach, and vaults or climbs what it is steered into.
+	 * A fall without a jump catches what it is steered into, and any fall what a press just before asked for.
+	 */
+	void CatchInAir();
+	bool TryCatchInJump(bool bSteersIntoIt);
+	/** Only where the body would land hard: stepping off a box must not climb the wall behind it. */
+	bool CatchesInFall() const;
 
 	/** At the take-off: see ARMovement::JumpLift. */
 	void LiftJumpOverEdge();

@@ -200,8 +200,10 @@ void AARPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, u
 		EndSlideStance();
 	}
 	bInJump = false;
+	AirPressTime = TNumericLimits<double>::Lowest();
 	if (GetCharacterMovement()->MovementMode == MOVE_Falling)
 	{
+		bFellFromHang = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag());
 		FallStartZ = GetActorLocation().Z;
 		LeftFloorTime = PrevMovementMode == MOVE_Walking ? GetWorld()->GetTimeSeconds() : TNumericLimits<double>::Lowest();
 		if (!bEndedSlide && IsSliding())
@@ -375,7 +377,7 @@ void AARPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateFacing();
 	UpdatePistolStance();
 	UpdateAimCamera(DeltaSeconds);
-	CatchInJump();
+	CatchInAir();
 	UpdateHangCamera(DeltaSeconds);
 	UpdateHangKeys(DeltaSeconds);
 	UpdateVaultCamera(DeltaSeconds);
@@ -1301,6 +1303,10 @@ void AARPlayerCharacter::OnJumpInput()
 		StartParkourBuffer();
 		return;
 	}
+	if (GetCharacterMovement()->IsFalling())
+	{
+		AirPressTime = GetWorld()->GetTimeSeconds();
+	}
 	CastChecked<UARCharacterMovementComponent>(GetCharacterMovement())->LeaveWedge();
 	Jump();
 }
@@ -1467,13 +1473,14 @@ void AARPlayerCharacter::OnJumped_Implementation()
 {
 	Super::OnJumped_Implementation();
 	bInJump = true;
+	AirPressTime = TNumericLimits<double>::Lowest();
 	// Steering in mid-air cannot turn a standing or walking jump into a wall kick.
 	bRunningJump = !bWalking && GetVelocity().Size2D() >= ARMoveNeeds::WallRun.MinSpeed;
 	// Off an edge the body has already dropped a little.
 	JumpFloorZ = FallStartZ - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	LiftJumpOverEdge();
 	// Not only from the next tick on: in a long frame a run gets too near the wall to kick it.
-	CatchInJump();
+	CatchInAir();
 }
 
 void AARPlayerCharacter::LiftJumpOverEdge()
@@ -1506,20 +1513,34 @@ float AARPlayerCharacter::GetTraversalClipHeight(float ObstacleHeight, float Obs
 	return bOnto && GetCharacterMovement()->IsFalling() ? ARMovement::CatchHeight(ObstacleHeight, GetVelocity().Z) : ObstacleHeight;
 }
 
-void AARPlayerCharacter::CatchInJump()
+void AARPlayerCharacter::CatchInAir()
 {
-	if (!bInJump || !UsesGaspLocomotion())
+	if (!UsesGaspLocomotion() || !GetCharacterMovement()->IsFalling())
 	{
 		return;
 	}
-	UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
 	const bool bSteersIntoIt = !UsesAimView() && !IsBodyBusy() && ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector());
-	if ((bRunningJump && LedgeHang && !UsesAimView() && LedgeHang->KickWall(JumpFloorZ))
-		|| (LedgeHang && LedgeHang->CanCatchInJump(JumpFloorZ) && TryLedgeHang())
-		|| (bSteersIntoIt && TryTraversal()))
+	// Not while the body still rises: a ledge taken too early pulls it up the rest of the way.
+	const bool bPressedEarly = GetVelocity().Z <= 0.0 && GetWorld()->TimeSince(AirPressTime) <= ParkourBufferSeconds && !IsBodyBusy();
+	const bool bCaught = bInJump ? TryCatchInJump(bSteersIntoIt) : bSteersIntoIt && CatchesInFall() && TryParkour();
+	if (bCaught || (bPressedEarly && TryParkour()))
 	{
 		LockOn->Release();
 	}
+}
+
+bool AARPlayerCharacter::TryCatchInJump(bool bSteersIntoIt)
+{
+	UARGA_LedgeHang* LedgeHang = FindAbility<UARGA_LedgeHang>();
+	return (bRunningJump && LedgeHang && !UsesAimView() && LedgeHang->KickWall(JumpFloorZ))
+		|| (LedgeHang && LedgeHang->CanCatchInJump(JumpFloorZ) && TryLedgeHang())
+		|| (bSteersIntoIt && TryTraversal());
+}
+
+bool AARPlayerCharacter::CatchesInFall() const
+{
+	const double Fallen = FallStartZ - GetActorLocation().Z;
+	return ARLedgeHang::CatchesInFall(-GetVelocity().Z, Fallen, bFellFromHang) && !ARParkourProbe::FloorBelow(*this, HardLandingMinHeight - Fallen);
 }
 
 FVector AARPlayerCharacter::GetHeldPush() const

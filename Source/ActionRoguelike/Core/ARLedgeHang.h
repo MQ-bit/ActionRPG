@@ -112,6 +112,15 @@ namespace ARLedgeHang
 		return (LedgeHeight <= GrabClipHeight || Velocity.Z <= 0.0) && FVector::DotProduct(Velocity, Inward) >= -1.0 && FVector::DotProduct(Push, Inward) >= -1.0;
 	}
 
+	/** Faster than this (cm/s) the clips stop a fall within a few frames and throw the body back up. */
+	constexpr double MaxFallCatchSpeed = 600.0;
+
+	/** Without a jump, a body that has fallen Fallen (cm) catches by itself what the held key goes into. A ledge it let go of has to be out of its reach first. */
+	inline bool CatchesInFall(double FallSpeed, double Fallen, bool bLetGo)
+	{
+		return FallSpeed > 0.0 && FallSpeed <= MaxFallCatchSpeed && (!bLetGo || Fallen > ARMoveNeeds::Hang.MaxHeight - LedgeAboveFeet);
+	}
+
 	/** A body that falls faster than this (cm/s) when it takes a ledge is thrown back up. */
 	constexpr double LateCatchFallSpeed = 50.0;
 	/** Where the floor ends before the jump would get there in time, the run-up ends this long (s) before the floor does. */

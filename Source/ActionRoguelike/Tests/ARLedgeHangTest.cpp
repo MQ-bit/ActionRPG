@@ -433,6 +433,10 @@ bool FARLedgeHangRuleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("the key points away from it"), Catches(250.0, Up + Inward * 500.0, Inward * -1000.0));
 	TestFalse(TEXT("a high ledge: not while the jump still rises"), Catches(310.0, Up, Inward));
 	TestTrue(TEXT("but at its top"), Catches(310.0, FVector::ZeroVector, Inward));
+	TestTrue(TEXT("a fall catches as long as it is slow enough"), ARLedgeHang::CatchesInFall(600.0, 180.0, false) && !ARLedgeHang::CatchesInFall(601.0, 180.0, false));
+	TestFalse(TEXT("a body thrown up does not catch yet"), ARLedgeHang::CatchesInFall(-300.0, -50.0, false));
+	TestFalse(TEXT("the ledge it let go of is still in reach"), ARLedgeHang::CatchesInFall(480.0, 120.0, true));
+	TestTrue(TEXT("and out of reach"), ARLedgeHang::CatchesInFall(500.0, 125.0, true));
 
 	const auto Runs = [&Inward](double LedgeHeight, double Distance, double Speed, double Degrees = 0.0)
 	{
@@ -773,6 +777,54 @@ bool FARLedgeHangCatchTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("no run-up from a stand or walk"), F.Ability()->IsHeightInReach(350.0, 0.0) || F.Ability()->IsHeightInReach(350.0, 200.0));
 	TestTrue(TEXT("a run can reach 350 cm"), F.Ability()->IsHeightInReach(350.0, 500.0));
 	TestFalse(TEXT("400 cm is too high even at a run"), F.Ability()->IsHeightInReach(400.0, 500.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangFallTest, "ActionRoguelike.LedgeHang.CatchInFall", AR_TEST_FLAGS)
+bool FARLedgeHangFallTest::RunTest(const FString& Parameters)
+{
+	// Off a roof at RoofZ, with a wall in front whose top is Top above it. Without an anim instance only the hang starts here, 208 to 320 cm over the feet.
+	constexpr double RoofZ = 600.0;
+	struct FCase { const TCHAR* Name; float Top; float Forward; bool bHangs; bool bPresses = false; float FloorUnder = 600.f; };
+	const FCase Cases[] = {
+		{TEXT("the key held into the wall: catches"), 100.f, 1.f, true},
+		{TEXT("no key: falls"), 100.f, 0.f, false},
+		{TEXT("the key away from it: falls"), 100.f, -1.f, false},
+		{TEXT("a low step down: lands"), 100.f, 1.f, false, false, 190.f},
+		{TEXT("too fast by the time the ledge is in reach: falls"), -100.f, 1.f, false},
+		{TEXT("no key, but pressed before it was in reach: catches"), 100.f, 0.f, true, true},
+	};
+	for (const FCase& Case : Cases)
+	{
+		FARLedgeHangFixture F;
+		if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
+		UCharacterMovementComponent* Movement = F.Actor->GetCharacterMovement();
+		FindFProperty<FBoolProperty>(Movement->GetClass(), TEXT("bGaspLocomotion"))->SetPropertyValue_InContainer(Movement, true);
+		F.AddWall(RoofZ + Case.Top);
+		F.AddBox(FVector(0.0, 0.0, RoofZ - Case.FloorUnder - 10.0), FVector(60.0, 300.0, 10.0));
+		F.Actor->SetActorLocation(FVector(0.0, 0.0, RoofZ + 98.0), false, nullptr, ETeleportType::ResetPhysics);
+		Movement->SetMovementMode(MOVE_Falling);
+		F.HoldKeys(0.f, Case.Forward, 0.2f);
+		if (Case.bPresses)
+		{
+			CastChecked<AARPlayerCharacter>(F.Actor)->ARJump();
+		}
+		F.HoldKeys(0.f, Case.Forward, 0.6f);
+		TestEqual(Case.Name, F.HasHangTags(), Case.bHangs);
+		if (Case.bHangs && Case.Forward == 0.f)
+		{
+			F.Tick(1.f);
+			F.Ability()->LetGo();
+			TestFalse(TEXT("lets go"), F.HasHangTags());
+			bool bHung = false;
+			for (int32 Step = 0; Step < 50; ++Step)
+			{
+				F.HoldKeys(0.f, 1.f, 0.02f);
+				bHung |= F.HasHangTags();
+			}
+			TestFalse(TEXT("with the key into the wall again: not the same ledge"), bHung);
+		}
+	}
 	return true;
 }
 
