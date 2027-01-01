@@ -81,7 +81,7 @@ public:
 	/** In a jump from the floor at FloorZ: a body about to reach the wall under a ledge that the jump does not get to kicks it. False when there is nothing to kick yet. */
 	bool KickWall(double FloorZ);
 
-	/** Trial (ar.Parkour.MoveNeeds, ADR-90): a press that falls short of what a move needs (ARMoveNeeds) goes on a little, takes an easier move, or reaches for a wall too high for it and falls. */
+	/** ADR-90, off with ar.Parkour.MoveNeeds 0: a press that falls short of what a move needs (ARMoveNeeds) goes on a little, takes an easier move, or reaches for a wall too high for it and falls. */
 	static bool TriesShortOfNeeds();
 
 	float GetReach() const { return Reach; }
@@ -206,7 +206,7 @@ private:
 
 	/** The ledge to grab from here: one in reach, or else one to run up to or to miss. */
 	bool FindLedge(const ACharacter& Character, FARHangLedge& Out, EApproach& OutApproach) const;
-	/** From how far (cm) Character starts a grab: in the trial nearer than Reach while it is slow and on the floor (ARMoveNeeds::GetHangDistance). */
+	/** From how far (cm) Character starts a grab: nearer than Reach while it is slow and on the floor (ARMoveNeeds::GetHangDistance). */
 	double GetGrabDistance(const ACharacter& Character) const;
 	/** A wall at most MaxDistance (cm) away that a slow body only reaches up at; how much farther than GetGrabDistance it is, unset without one. */
 	TOptional<double> FindReachMiss(const ACharacter& Character, double MaxDistance, FARHangLedge& Out) const;

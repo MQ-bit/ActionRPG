@@ -54,7 +54,7 @@ def boxes(case):
 
 
 def expected_end(case):
-    """on top: stands on it. beyond: over it, on the floor behind. below: grabs nothing and comes down. goes on: lands and keeps going."""
+    """on top: stands on it. beyond: over it, on the floor behind. below: reaches up at most, grabs nothing and comes down. goes on: lands and keeps going."""
     limit = HIGHEST_PLAIN_GRAB if case["gait"] in ("stand", "walk") else HIGHEST_LEDGE
     if case["h"] > limit:
         return "below"

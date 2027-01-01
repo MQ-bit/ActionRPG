@@ -10,9 +10,4 @@ gap h250 gap200 sprint -25: hand jumps
 gap h300 gap200 jog 15: hand jumps
 gap h300 gap200 walk 15: floats in the air
 gap h60 gap200 walk 100: pulled up by nothing
-wall h120 thin sprint 150: foot jumps
 wall h150 sprint 350: pulled up by nothing
-wall h180 walk 300: pulled up by nothing
-wall h300 ang45 walk 120: body is dragged
-wall h60 thin walk 300: foot jumps
-wall h60 walk 300: foot jumps

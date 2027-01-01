@@ -23,6 +23,15 @@ def fall(y, z):
     return y, z, "FALLING", ""
 
 
+def reaching(wrists, jump):
+    """The same jump with the hands that high (cm) while a move plays."""
+    for frame in jump["frames"]:
+        if frame[judge.MONTAGE]:
+            for hand in judge.HANDS:
+                frame[judge.AT[hand]] = [0, frame[judge.FEET][1], wrists]
+    return jump
+
+
 class WrongEnd(unittest.TestCase):
     def ends(self, name, *path):
         return judge.wrong_end(record(name, *path))
@@ -32,7 +41,6 @@ class WrongEnd(unittest.TestCase):
         self.assertIsNone(self.ends("wall h130 thin jog 100", walk(-100, 2), (0, 130, "FLYING", "Vault"), walk(300, 2)))
         self.assertIsNone(self.ends("gap h0 gap200 jog 100", walk(-100, 2), fall(50, 92), walk(300, 2)))
         self.assertIsNone(self.ends("drop h-150 jog 40", walk(-40, 2), fall(50, 92), walk(300, -147)))
-        self.assertIsNone(self.ends("wall h400 jog 100", walk(-100, 2), fall(-42, 92), walk(-42, 2)))
         self.assertIsNone(self.ends("gap h400 gap200 jog 100", walk(-100, 2), fall(150, 92), fall(158, -800)))
 
     def test_a_record_that_stops_at_the_press_fails(self):
@@ -51,13 +59,19 @@ class WrongEnd(unittest.TestCase):
 
     def test_out_of_reach_stays_out_of_reach(self):
         self.assertEqual(self.ends("wall h400 jog 100", walk(-100, 2), (0, 200, "FLYING", "Grab"), walk(200, 402)), "climbs what is out of reach")
-        self.assertEqual(self.ends("wall h370 jog 100", walk(-100, 2), (-33, 172, "FLYING", "Grab"), walk(-42, 2)), "grabs what is out of reach")
+        for name, wrists, wrong in (("wall h370 jog 100", 358, "grabs what is out of reach"), ("wall h370 jog 100", 345, None), ("wall h400 jog 100", 290, "does not reach for it"),
+                                    ("wall h400 walk 150", 290, None), ("wall h400 stand 70", 200, "does not reach for it")):
+            with self.subTest(name=name, wrists=wrists):
+                self.assertEqual(judge.wrong_end(reaching(wrists, record(name, walk(-100, 2), (-33, 172, "FLYING", "Grab"), walk(-42, 2)))), wrong)
+        self.assertEqual(self.ends("wall h400 jog 100", walk(-100, 2), fall(-42, 92), walk(-42, 2)), "does not reach for it")
+        self.assertEqual(judge.wrong_end(reaching(290, record("wall h400 stand 70", walk(-70, 2), (-33, 92, "FLYING", "Grab")))), "does not come down")
 
     def test_a_jump_from_a_stand_or_walk_cannot_grab_350(self):
         for name in ("wall h350 stand 70", "wall h350 walk 150", "gap h350 gap200 walk 15"):
             with self.subTest(name=name):
-                self.assertIsNone(self.ends(name, walk(-70, 2), fall(-42, 92), walk(-42, 2)))
-                self.assertEqual(self.ends(name, walk(-70, 2), (-33, 152, "FLYING", "Grab"), walk(-42, 2)), "grabs what is out of reach")
+                grab = walk(-70, 2), (-33, 152, "FLYING", "Grab"), walk(-42, 2)
+                self.assertIsNone(judge.wrong_end(reaching(290, record(name, *grab))))
+                self.assertEqual(judge.wrong_end(reaching(338, record(name, *grab))), "grabs what is out of reach")
                 self.assertEqual(self.ends(name, walk(-70, 2), fall(-42, 92), walk(300, 352)), "climbs what is out of reach")
         self.assertIsNone(self.ends("wall h300 walk 150", walk(-150, 2), (-33, 102, "FLYING", "Grab"), walk(100, 302)))
 
