@@ -62,9 +62,9 @@ namespace
 	/** Play rate of the steps after the first while the key is held, and of a step that a pressed key waits for. */
 	constexpr float ShimmyHeldRate = 1.3f;
 	constexpr float ShimmyHurryRate = 1.5f;
-	/** When the hands leave the hold and take the next one in the leap clips (s): the root moves only between them. */
-	constexpr float LeapLeaves[5] = {0.5f, 0.5f, 0.5f, 0.f, 0.433f};
-	constexpr float LeapHolds[5] = {0.867f, 0.867f, 0.867f, 0.367f, 0.867f};
+	/** When the hands leave the hold and take the next one in the clips of the leaps up, down and back (s): the root moves only between them. */
+	constexpr float LeapLeaves[3] = {0.5f, 0.f, 0.433f};
+	constexpr float LeapHolds[3] = {0.867f, 0.367f, 0.867f};
 	/** When the view turns in the leap to the wall behind (s): it looks along both walls halfway through the air, or one of them would be in the camera's way. */
 	constexpr float LeapViewTurns = 0.2f;
 	constexpr float LeapViewTurned = 1.1f;
@@ -551,6 +551,14 @@ void UARGA_LedgeHang::Hang()
 
 void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 {
+	// Called every frame while a key is held.
+	const double Now = GetWorld()->GetTimeSeconds();
+	bPushedInLeap |= Now - LastShimmyTime > GetWorld()->GetDeltaSeconds() * 1.5;
+	LastShimmyTime = Now;
+	if (Phase == EPhase::Leaping && !bPushedInLeap && GetLeapTime() < SideLeapHeldCuts)
+	{
+		return;
+	}
 	const int32 Side = ARLedgeHang::ShimmySide(Direction, Ledge.Inward);
 	const bool bTurnsBack = Phase == EPhase::Shimmying && Side != StepSide;
 	if (Side != 0 && !bTurnsBack && !PressedWay.IsSet() && CanMoveOn() && TakeNextLedge(Side))
@@ -578,7 +586,7 @@ void UARGA_LedgeHang::PlayStep(int32 Side)
 {
 	const bool bChained = Phase == EPhase::Shimmying && Side == StepSide;
 	const float StartTime = !bChained ? 0.f : bStepTurnsCorner ? CornerChainSeconds : ShimmyChainStart;
-	const float BlendIn = Phase == EPhase::Hanging ? ShimmyBlendSeconds : ShimmyChainBlendSeconds;
+	const float BlendIn = Phase == EPhase::Hanging ? ShimmyBlendSeconds : Phase == EPhase::Leaping ? BlendSeconds : ShimmyChainBlendSeconds;
 	Phase = EPhase::Shimmying;
 	StepSide = Side;
 	if (UAnimMontage* Montage = PlayClip(StepClip, StartTime, BlendIn, ShimmyBlendOutTrigger, bChained && !bStepTurnsCorner ? ShimmyHeldRate : 1.f))
@@ -648,7 +656,8 @@ bool UARGA_LedgeHang::CanMoveOn() const
 	{
 		return false;
 	}
-	if (Phase != EPhase::Grabbing && Phase != EPhase::Shimmying)
+	const bool bCanCut = Phase == EPhase::Grabbing || Phase == EPhase::Shimmying || (Phase == EPhase::Leaping && MoveOnTime > 0.f);
+	if (!bCanCut)
 	{
 		return Phase == EPhase::Hanging;
 	}
@@ -773,7 +782,14 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 	{
 		return false;
 	}
+	const int32 Index = static_cast<int32>(Way);
+	const int32 Other = Index - 2;
+	const bool bAside = Other < 0;
+	// Out of a leap the body still swings under one hand.
+	const float BlendIn = Phase == EPhase::Leaping ? BlendSeconds : ShimmyBlendSeconds;
 	Phase = EPhase::Leaping;
+	MoveOnTime = bAside ? SideLeapPressCuts : 0.f;
+	bPushedInLeap = false;
 	LeapViewTop = FMath::Min(Ledge.Edge.Z, Next.Edge.Z);
 	LeapViewGap = FMath::Abs(FVector::DotProduct(Next.Edge - Ledge.Edge, Ledge.Inward));
 	// The body also passes what is between the two.
@@ -781,8 +797,7 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 	IgnoreWalls(Aside * 0.5);
 	Ledge = Next;
 	IgnoreWalls();
-	const int32 Index = static_cast<int32>(Way);
-	const bool bMirrored = Index >= 2 && StepSide < 0 && MirroredLeapAnim[Index - 2];
+	const bool bMirrored = !bAside && StepSide < 0 && MirroredLeapAnim[Other];
 	bLeapsBack = Way == ARLedgeHang::EWay::Back;
 	if (bLeapsBack)
 	{
@@ -791,9 +806,9 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 		LeapViewTurn = bLooksThere ? 0.f : bMirrored ? -180.f : 180.f;
 		ViewYawOffset += bLooksThere ? 180.f : 0.f;
 	}
-	if (UAnimMontage* Montage = PlayClip(bMirrored ? MirroredLeapAnim[Index - 2] : LeapAnim[Index], 0.f, ShimmyBlendSeconds, ShimmyBlendOutTrigger))
+	if (UAnimMontage* Montage = PlayClip(bMirrored ? MirroredLeapAnim[Other] : LeapAnim[Index], 0.f, BlendIn, ShimmyBlendOutTrigger))
 	{
-		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, LeapLeaves[Index], LeapHolds[Index]);
+		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, bAside ? SideLeapLeaves : LeapLeaves[Other], bAside ? SideLeapHolds : LeapHolds[Other]);
 		return true;
 	}
 	MoveWithoutClip(Ledge.HangCenter, Ledge.Inward);
