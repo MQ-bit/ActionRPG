@@ -542,7 +542,7 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("off by default"), Switch->GetDefaultValue().ToBool());
 
 	enum class EEnd { Jumps, Hangs, Falls };
-	struct FCase { const TCHAR* Name; float Height; float Distance; EEnd End; bool bOn = true; bool bLetsGo = false; bool bWindow = false; bool bKicks = false; };
+	struct FCase { const TCHAR* Name; float Height; float Distance; EEnd End; bool bOn = true; bool bLetsGo = false; bool bWindow = false; bool bKicks = false; float Speed = 500.f; };
 	const FCase Cases[] = {
 		{TEXT("switched off, a 400 cm wall: jumps"), 400.f, 250.f, EEnd::Jumps, false},
 		{TEXT("a 400 cm wall: runs up, misses and falls"), 400.f, 250.f, EEnd::Falls},
@@ -554,6 +554,12 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 		{TEXT("the same switched off"), 400.f, 120.f, EEnd::Jumps, false, false, false, true},
 		{TEXT("the key let go"), 400.f, 250.f, EEnd::Jumps, true, true},
 		{TEXT("a window where the hands get to"), 400.f, 250.f, EEnd::Jumps, true, false, true},
+		{TEXT("stands at a 400 cm wall without a key: reaches up, misses and falls"), 400.f, 70.f, EEnd::Falls, true, false, false, false, 0.f},
+		{TEXT("walks at it"), 400.f, 110.f, EEnd::Falls, true, false, false, false, 200.f},
+		{TEXT("walks, pressed a little too early: walks on first"), 400.f, 170.f, EEnd::Falls, true, false, false, false, 200.f},
+		{TEXT("walks at a 350 cm wall: only a run gets up there"), 350.f, 110.f, EEnd::Falls, true, false, false, false, 200.f},
+		{TEXT("walks at a 310 cm wall: still holds it"), 310.f, 110.f, EEnd::Hangs, true, false, false, false, 200.f},
+		{TEXT("stands there switched off"), 400.f, 70.f, EEnd::Jumps, false, false, false, false, 0.f},
 	};
 	for (const FCase& Case : Cases)
 	{
@@ -583,16 +589,18 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 		}
 		F.Actor->SetActorLocation(FVector(FARLedgeHangFixture::WallX - Case.Distance, 0.0, 98.0), false, nullptr, ETeleportType::ResetPhysics);
 		F.Tick(0.1f);
-		F.HoldKeys(0.f, 1.f, 0.04f);
-		Movement->Velocity = FVector(500.0, 0.0, 0.0);
-		F.HoldKeys(0.f, Case.bLetsGo ? 0.f : 1.f, 0.02f);
+		F.HoldKeys(0.f, Case.Speed / 500.f, 0.04f);
+		Movement->Velocity = FVector(Case.Speed, 0.0, 0.0);
+		// A full push would make a run of the walk.
+		const float Push = Case.bLetsGo ? 0.f : Case.Speed / 500.f;
+		F.HoldKeys(0.f, Push, 0.02f);
 		CastChecked<AARPlayerCharacter>(F.Actor)->ARJump();
 		bool bHung = false;
 		bool bJumped = false;
 		double Highest = 0.0;
 		for (int32 Step = 0; Step < 120; ++Step)
 		{
-			F.HoldKeys(0.f, Case.bLetsGo ? 0.f : 1.f, 0.02f);
+			F.HoldKeys(0.f, Push, 0.02f);
 			bHung |= F.HasHangTags();
 			bJumped |= !bHung && F.Mode() == MOVE_Falling;
 			Highest = FMath::Max(Highest, F.FeetZ());
@@ -601,7 +609,8 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 		TestEqual(FString(Case.Name) + TEXT(" (up the wall)"), bHung, Case.End != EEnd::Jumps);
 		if (Case.End == EEnd::Falls)
 		{
-			TestTrue(FString(Case.Name) + TEXT(" (gets as high as at the limit)"), Highest > 140.0 && Highest < 200.0);
+			const double Hands = Case.Speed < ARLedgeHang::MinWallRunSpeed ? ARLedgeHang::MissedReachHeight : ARLedgeHang::MissedLedgeHeight;
+			TestTrue(FString(Case.Name) + TEXT(" (gets as high as at a ledge there)"), FMath::IsNearlyEqual(Highest, Hands - ARLedgeHang::LedgeAboveFeet, 30.0));
 			TestTrue(FString(Case.Name) + TEXT(" (back on the floor, free to go on)"), Movement->IsMovingOnGround() && !F.HasHangTags() && !F.IgnoresAnything());
 		}
 	}

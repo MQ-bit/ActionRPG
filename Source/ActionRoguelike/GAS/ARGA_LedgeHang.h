@@ -83,7 +83,7 @@ public:
 
 	float GetReach() const { return Reach; }
 	bool RunsUpWalls() const { return GrabDatabases.FindRef(EARGrabFrom::WallRun) != nullptr; }
-	/** Runs at a wall too high for that and is at most RunUp (cm) short of where the steps up it start (ar.Parkour.WallRunMiss). */
+	/** Moves at a wall too high to hold and is at most RunUp (cm) short of where a run steps up it, or a slower body reaches up (ar.Parkour.WallRunMiss). */
 	bool WillMissWall(double RunUp) const;
 
 	/** Hangs or moves along the ledge: not on the way to it or onto it. */
@@ -188,7 +188,9 @@ private:
 		InReach,
 		WallRun,
 		/** Up a wall too high for that: the hands miss and the body falls. */
-		Miss
+		Miss,
+		/** The same for a body too slow to run up: it only reaches up. */
+		ReachMiss
 	};
 
 	struct FGrabStart
@@ -210,7 +212,8 @@ private:
 	float GetContactTime(const UAnimSequenceBase* Clip) const;
 	/** Stops the body and plays the grab. */
 	UAnimMontage* PlayGrab(const FGrabStart& Start, float Rate);
-	/** When this is a Miss: lets go after Seconds. */
+	bool Misses() const { return Approach == EApproach::Miss || Approach == EApproach::ReachMiss; }
+	/** When this Misses: lets go after Seconds. */
 	void MissAfter(float Seconds);
 	void Drop();
 	void Hang();
