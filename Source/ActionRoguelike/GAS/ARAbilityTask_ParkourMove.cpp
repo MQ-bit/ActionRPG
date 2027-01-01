@@ -106,6 +106,7 @@ void UARAbilityTask_ParkourMove::TickTask(float DeltaTime)
 
 void UARAbilityTask_ParkourMove::Finish(bool bArrived)
 {
+	bHasArrived = bArrived;
 	if (bArrived)
 	{
 		if (ACharacter* Character = Cast<ACharacter>(GetAvatarActor()))
@@ -125,8 +126,8 @@ void UARAbilityTask_ParkourMove::Finish(bool bArrived)
 
 void UARAbilityTask_ParkourMove::OnDestroy(bool bInAbilityEnded)
 {
-	// Cut short (cancelled, blocked, dead): fall from the current, free position.
-	if (const ACharacter* Character = Cast<ACharacter>(GetAvatarActor()))
+	// Cut short (cancelled, blocked, dead): fall from the current, free position. After an arrival the mode may be that of the next move.
+	if (const ACharacter* Character = bHasArrived ? nullptr : Cast<ACharacter>(GetAvatarActor()))
 	{
 		UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 		if (Movement && Movement->MovementMode == MOVE_Custom)
