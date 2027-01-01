@@ -61,7 +61,8 @@ namespace
 	constexpr float CornerChainSeconds = 0.03f;
 	/** How long (s) the key is held at the end of the ledge before the body gets ready to leap: shorter, and a tap there or a leap pressed at once would twitch. */
 	constexpr float ReadyAfterSeconds = 0.15f;
-	constexpr float ReadyEndSeconds = 0.3f;
+	/** Out of that pose the free hand comes up from below the hips: a shorter blend throws it. */
+	constexpr float ReadyEndSeconds = 0.5f;
 	/** Play rate of the steps after the first while the key is held, and of a step that a pressed key waits for. */
 	constexpr float ShimmyHeldRate = 1.3f;
 	constexpr float ShimmyHurryRate = 1.5f;
@@ -640,8 +641,7 @@ void UARGA_LedgeHang::PlayStep(int32 Side)
 {
 	const bool bChained = Phase == EPhase::Shimmying && Side == StepSide;
 	const float StartTime = !bChained ? 0.f : bStepTurnsCorner ? CornerChainSeconds : ShimmyChainStart;
-	const bool bUnderOneHand = Phase == EPhase::Leaping || Phase == EPhase::Readying;
-	const float BlendIn = Phase == EPhase::Hanging ? ShimmyBlendSeconds : bUnderOneHand ? BlendSeconds : ShimmyChainBlendSeconds;
+	const float BlendIn = Phase == EPhase::Hanging ? ShimmyBlendSeconds : Phase == EPhase::Leaping ? BlendSeconds : Phase == EPhase::Readying ? ReadyEndSeconds : ShimmyChainBlendSeconds;
 	Phase = EPhase::Shimmying;
 	StepSide = Side;
 	if (UAnimMontage* Montage = PlayClip(StepClip, StartTime, BlendIn, ShimmyBlendOutTrigger, bChained && !bStepTurnsCorner ? ShimmyHeldRate : 1.f))
@@ -840,8 +840,8 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 	const bool bAside = Other < 0;
 	// Only from about halfway into the pose: before that the ordinary leap is closer.
 	const bool bReady = bAside && Phase == EPhase::Readying && StepSide == ARLedgeHang::SideOf(Way) && ReadyLeapAnim[Index] && GetClipTime().Get(0.f) >= ReadyWaits * 0.5f;
-	// Out of a leap, or halfway ready for one, the body hangs under one hand.
-	const float BlendIn = bReady ? ShimmyChainBlendSeconds : Phase == EPhase::Leaping || Phase == EPhase::Readying ? BlendSeconds : ShimmyBlendSeconds;
+	// Out of a leap, or ready for one, the body hangs under one hand.
+	const float BlendIn = Phase == EPhase::Leaping || Phase == EPhase::Readying ? BlendSeconds : ShimmyBlendSeconds;
 	Phase = EPhase::Leaping;
 	MoveOnTime = bAside ? SideLeapPressCuts : 0.f;
 	LeapStartTime = GetWorld()->GetTimeSeconds();

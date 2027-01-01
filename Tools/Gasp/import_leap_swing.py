@@ -29,7 +29,7 @@ SETTLED = 2.1
 # A hand stays flat on the edge while the body turns under it, except for this part.
 WRIST = 0.25
 # The pose before the leap: frames to pull back into it, over how many of them the free hand lets go, and how far (degrees) and how fast (s) the body sways while it waits.
-READY_IN, READY_LETS_GO = 18, 6
+READY_IN, READY_LETS_GO = 26, 12
 SWAY, SWAY_TIME = 3.0, 2.1
 # Frames to mix from that pose into the leap's clip.
 READY_MIX_IN = 3
@@ -107,7 +107,7 @@ def ready(name, idle):
     # A few frames more: clear_wall leaves the ends of what it gets as they are.
     for index in range(last + 5):
         part = smooth(index / READY_IN)
-        frame = held(mix(idle, sample(clip, start + (wound_up - start) * part), smooth(index / READY_IN * 1.5)), before, idle)
+        frame = held(mix(idle, sample(clip, start + (wound_up - start) * part), part), before, idle)
         if index > READY_IN:
             turns = 2 * math.pi * (index - READY_IN) / FPS / SWAY_TIME
             swing(frame, idle, before, lean(frame, before)[0] + SWAY * math.sin(turns), LEGS * SWAY * math.sin(turns), 0.0)
