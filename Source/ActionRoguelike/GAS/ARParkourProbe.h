@@ -104,6 +104,9 @@ namespace ARParkourProbe
 	/** Whether the body in the air gets over the top that GASP's sweep meets by itself: nothing to catch then. */
 	bool FlightClearsTop(const ACharacter& Character, const FVector& From, const FVector& To, float SweepRadius, float SweepHalfHeight);
 
+	/** Straight down there is something to land on, at most DistanceCm under the feet. */
+	bool FloorBelow(const ACharacter& Character, double DistanceCm);
+
 	/** Floor all the way for DistanceCm ahead, slopes and steps included; a gap the capsule rests across still counts as floor. */
 	bool FloorAhead(const ACharacter& Character, float DistanceCm);
 
