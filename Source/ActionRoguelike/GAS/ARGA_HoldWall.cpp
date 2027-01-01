@@ -20,8 +20,8 @@
 
 namespace
 {
-	const FName WarpTargetName(TEXT("HoldWall"));
-	const FName Hips(TEXT("pelvis"));
+	const FName HoldTargetName(TEXT("HoldWall"));
+	const FName HipsBone(TEXT("pelvis"));
 	const FName TakeOffTargetName(TEXT("HoldWallTakeOff"));
 	/** The clips nearly stop at both ends: the next one starts this long (s) before the end, and mixes over that time. */
 	constexpr float ChainSeconds = 0.1f;
@@ -29,7 +29,7 @@ namespace
 	/** From the hanging to the falling pose: shorter, and the arms drop at once while the hips fall, stop and fall again. */
 	constexpr float LetGoBlendSeconds = 0.4f;
 	/** A body faster than this (cm/s) comes to the first hold with its own speed. */
-	constexpr double MovingSpeed = 50.0;
+	constexpr double MovingGrabSpeed = 50.0;
 	/** Farther than this (cm) from where a move should end, something held the body up. */
 	constexpr double MissedCm = 25.0;
 	/** With the floor at most this much (cm) under the capsule, down from the lowest hold lets go. */
@@ -94,7 +94,7 @@ void UARGA_HoldWall::ActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 	Phase = EPhase::Moving;
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	const bool bInAir = Movement->IsFalling();
-	const FVector Velocity = Movement->Velocity.Size() > MovingSpeed ? Movement->Velocity : FVector::ZeroVector;
+	const FVector Velocity = Movement->Velocity.Size() > MovingGrabSpeed ? Movement->Velocity : FVector::ZeroVector;
 	const FVector Feet = ARHoldWall::HangFeet(Current.Edge, Current.Inward);
 	const double Rise = Feet.Z - FeetOf(*Character).Z;
 	Movement->SetMovementMode(MOVE_Flying);
@@ -115,7 +115,7 @@ void UARGA_HoldWall::EndAbility(const FGameplayAbilitySpecHandle Handle, const F
 		Phase = EPhase::None;
 		if (UMotionWarpingComponent* Warping = Character->FindComponentByClass<UMotionWarpingComponent>())
 		{
-			Warping->RemoveWarpTarget(WarpTargetName);
+			Warping->RemoveWarpTarget(HoldTargetName);
 		}
 		UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 		if (Movement->MovementMode == MOVE_Flying)
@@ -337,7 +337,7 @@ void UARGA_HoldWall::PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D&
 		UMotionWarpingComponent* Warping = GetCharacter()->FindComponentByClass<UMotionWarpingComponent>();
 		if (Warping && !Velocity.IsZero())
 		{
-			UARCatchWarp::Add(*Warping, *Montage, WarpStart, WarpEnd, WarpTargetName, Velocity, (WarpEnd - WarpStart) / Rate);
+			UARCatchWarp::Add(*Warping, *Montage, WarpStart, WarpEnd, HoldTargetName, Velocity, (WarpEnd - WarpStart) / Rate);
 		}
 		return;
 	}
@@ -347,7 +347,7 @@ void UARGA_HoldWall::PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D&
 void UARGA_HoldWall::BeginMove(UAnimMontage& Montage, const FARHoldMove& Move, const FVector& Feet, float WarpStart, float WarpEnd, double FloorZ)
 {
 	MoveOnTime = Move.MoveOn > 0.f ? Move.MoveOn : Montage.GetPlayLength() - ChainSeconds;
-	WarpFeetTo(WarpTargetName, Feet, Current.Inward, &Montage, WarpStart, WarpEnd);
+	WarpFeetTo(HoldTargetName, Feet, Current.Inward, &Montage, WarpStart, WarpEnd);
 	PinFeet(Montage, Move, FloorZ);
 }
 
@@ -380,7 +380,7 @@ UARGA_HoldWall::FRunUp UARGA_HoldWall::PickRunUp(const ACharacter& Character, do
 		for (float Time = 0.f; Time <= Move.Leaves - LastRunUp; Time += FrameSeconds)
 		{
 			const float Left = Move.Leaves - Time;
-			const FVector Shift = Mesh->GetSocketTransform(Hips, RTS_Component).GetLocation() - InClip(Hips, Time);
+			const FVector Shift = Mesh->GetSocketTransform(HipsBone, RTS_Component).GetLocation() - InClip(HipsBone, Time);
 			double Cost = WayShare * FMath::Abs(Distance - MeanSpeed * Left);
 			for (const FName Ball : {FName(TEXT("ball_l")), FName(TEXT("ball_r"))})
 			{
@@ -400,7 +400,7 @@ void UARGA_HoldWall::RunUp(const ACharacter& Character, const FVector& Velocity)
 {
 	LastClip = INDEX_NONE;
 	// The hips of a run are behind the capsule and those of the clip are in it: they catch up during the blend, on top of the speed of the capsule.
-	const double Behind = FMath::Max(FVector::DotProduct(Character.GetActorLocation() - Character.GetMesh()->GetSocketLocation(Hips), Current.Inward), 0.0);
+	const double Behind = FMath::Max(FVector::DotProduct(Character.GetActorLocation() - Character.GetMesh()->GetSocketLocation(HipsBone), Current.Inward), 0.0);
 	const FRunUp Start = PickRunUp(Character, Behind);
 	const FARHoldMove Move = RunGrabs.IsValidIndex(Start.Clip) ? RunGrabs[Start.Clip] : FARHoldMove();
 	UAnimMontage* Montage = PlayClip(Move.Clip, Start.Time, BlendSeconds, MoveBlendOutTrigger, (Move.Leaves - Start.Time) / FMath::Max(Start.Seconds, FrameSeconds));

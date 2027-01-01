@@ -46,8 +46,8 @@ namespace
 	TAutoConsoleVariable<bool> CVarWallKick(TEXT("ar.Parkour.WallKick"), true, TEXT("Allow a running jump to kick off the wall above normal grab height."));
 	TAutoConsoleVariable<bool> CVarMoveNeeds(TEXT("ar.Parkour.MoveNeeds"), true, TEXT("A parkour press that falls short of what a move needs goes on a little, takes an easier move, or reaches for a wall that is too high and falls."));
 
-	const FName BallBone[2] = {TEXT("ball_l"), TEXT("ball_r")};
-	const FName PelvisBone(TEXT("pelvis"));
+	const FName HangBallBone[2] = {TEXT("ball_l"), TEXT("ball_r")};
+	const FName HangPelvisBone(TEXT("pelvis"));
 	/** The pose history node of the GASP anim blueprint. */
 	const FName PoseHistoryName(TEXT("PoseHistory"));
 	/** Short: the clips start in the hang pose, and a hand that holds the edge slides along it while the pose blends. */
@@ -293,7 +293,7 @@ bool UARGA_LedgeHang::KickWall(double FloorZ)
 	}
 	const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	const FVector Feet = Character->GetActorLocation() - FVector::UpVector * Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const FVector Hips = Character->GetMesh()->GetSocketLocation(PelvisBone) - Feet;
+	const FVector Hips = Character->GetMesh()->GetSocketLocation(HangPelvisBone) - Feet;
 	const TOptional<ARWallKick::FPath> Path = ARWallKick::Plan(Feet, Movement->Velocity, -Movement->GetGravityZ(), ARLedgeHang::TouchFeet(Found.Edge, Found.Inward), Found.Inward,
 		FMath::Max(-FVector::DotProduct(Hips, Found.Inward) - ARWallKick::HipsBehindFeet, 0.0), FMath::Max(ARLedgeHang::PelvisAboveFeet - Hips.Z, 0.0));
 	if (!Path || FVector::DotProduct(Movement->GetCurrentAcceleration(), Found.Inward) < -1.0)
@@ -429,7 +429,7 @@ void UARGA_LedgeHang::Kick()
 {
 	const ACharacter* Character = GetCharacter();
 	const ARWallKick::FPath Path = *KickPath;
-	const auto Ahead = [this, Character](int32 Side) { return FVector::DotProduct(Character->GetMesh()->GetSocketLocation(BallBone[Side]), Ledge.Inward); };
+	const auto Ahead = [this, Character](int32 Side) { return FVector::DotProduct(Character->GetMesh()->GetSocketLocation(HangBallBone[Side]), Ledge.Inward); };
 	const int32 Foot = Ahead(1) > Ahead(0) ? 1 : 0;
 	const double StepHeight = ARWallKick::StepHeight(Ledge.Edge.Z, ARWallKick::Position(Path, Path.Contact).Z);
 	constexpr float ContactTime = ARWallKick::ClipContactTime;
