@@ -223,6 +223,11 @@ void AARPlayerCharacter::Landed(const FHitResult& Hit)
 		CancelGunAim();
 		PlayAnimMontage(HardLandingMontage);
 	}
+	else if (FallHeight < HardLandingMinHeight && GetWorld()->TimeSince(AirPressTime) <= ARMovement::JumpBeforeLandingSeconds)
+	{
+		// The engine forgets a jump asked for before the body has changed to walking.
+		GetWorldTimerManager().SetTimerForNextTick(this, &AARPlayerCharacter::OnJumpInput);
+	}
 }
 
 bool AARPlayerCharacter::IsBodyBusy() const
