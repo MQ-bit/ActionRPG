@@ -44,7 +44,7 @@ namespace
 	/** A faster run plays the clip faster, up to this: beyond it the steps on the wall look rushed. */
 	constexpr float WallRunMaxRate = 1.2f;
 	TAutoConsoleVariable<bool> CVarWallKick(TEXT("ar.Parkour.WallKick"), true, TEXT("Allow a running jump to kick off the wall above normal grab height."));
-	TAutoConsoleVariable<bool> CVarWallRunMiss(TEXT("ar.Parkour.WallRunMiss"), false, TEXT("Reach for the top of a wall that is too high to hold it, miss and fall: a run steps up the wall, a slower body reaches up."));
+	TAutoConsoleVariable<bool> CVarMoveNeeds(TEXT("ar.Parkour.MoveNeeds"), false, TEXT("A parkour press that falls short of what a move needs goes on a little, takes an easier move, or reaches for a wall that is too high and falls."));
 
 	const FName BallBone[2] = {TEXT("ball_l"), TEXT("ball_r")};
 	const FName PelvisBone(TEXT("pelvis"));
@@ -142,10 +142,21 @@ bool UARGA_LedgeHang::CanActivateAbility(const FGameplayAbilitySpecHandle Handle
 		&& (bDroppingIn || KickPath || FindLedge(*Character, Found, FoundApproach));
 }
 
+bool UARGA_LedgeHang::TriesShortOfNeeds()
+{
+	return CVarMoveNeeds.GetValueOnGameThread();
+}
+
+double UARGA_LedgeHang::GetGrabDistance(const ACharacter& Character) const
+{
+	const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
+	return TriesShortOfNeeds() && Movement->IsMovingOnGround() ? FMath::Min<double>(Reach, ARMoveNeeds::GetHangDistance(Movement->Velocity.Size2D())) : Reach;
+}
+
 bool UARGA_LedgeHang::FindLedge(const ACharacter& Character, FARHangLedge& Out, EApproach& OutApproach) const
 {
 	OutApproach = EApproach::InReach;
-	if (ARParkourProbe::FindHangLedge(Character, Reach, Out))
+	if (ARParkourProbe::FindHangLedge(Character, GetGrabDistance(Character), Out))
 	{
 		return true;
 	}
@@ -158,7 +169,7 @@ bool UARGA_LedgeHang::FindLedge(const ACharacter& Character, FARHangLedge& Out, 
 	{
 		return true;
 	}
-	if (!CVarWallRunMiss.GetValueOnGameThread())
+	if (!TriesShortOfNeeds())
 	{
 		return false;
 	}
@@ -168,14 +179,33 @@ bool UARGA_LedgeHang::FindLedge(const ACharacter& Character, FARHangLedge& Out, 
 		return true;
 	}
 	OutApproach = EApproach::ReachMiss;
-	return ARParkourProbe::FindReachMiss(Character, Reach, Out);
+	// With a key held the body walks on until it is near enough; without one it reaches up where it is, and its own jump takes it no farther.
+	const bool bWalksOn = !Character.GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero();
+	const TOptional<double> Short = FindReachMiss(Character, bWalksOn ? GetGrabDistance(Character) : Reach, Out);
+	if (!Short)
+	{
+		return false;
+	}
+	const FVector Back = Out.Inward * FMath::Max(*Short, 0.0);
+	Out.Edge -= Back;
+	Out.HangCenter -= Back;
+	return true;
 }
 
-bool UARGA_LedgeHang::WillMissWall(double RunUp) const
+TOptional<double> UARGA_LedgeHang::FindReachMiss(const ACharacter& Character, double MaxDistance, FARHangLedge& Out) const
+{
+	if (!ARParkourProbe::FindReachMiss(Character, MaxDistance, Out))
+	{
+		return {};
+	}
+	return FVector::DotProduct(Out.Edge - Character.GetActorLocation(), Out.Inward) + ARLedgeHang::MissedReachOut - GetGrabDistance(Character);
+}
+
+bool UARGA_LedgeHang::WillMissWall(double RunUp, double WalkUp) const
 {
 	const ACharacter* Character = GetCharacter();
 	FARHangLedge Found;
-	if (!CVarWallRunMiss.GetValueOnGameThread() || !Character || !RunsUpWalls())
+	if (!TriesShortOfNeeds() || !Character || !RunsUpWalls())
 	{
 		return false;
 	}
@@ -183,10 +213,8 @@ bool UARGA_LedgeHang::WillMissWall(double RunUp) const
 	{
 		return FVector::DotProduct(Found.Edge - Character->GetActorLocation(), Found.Inward) > ARMoveNeeds::WallRun.MaxDistance;
 	}
-	// RunUp is that of a run: a walk does not get as far in that time.
-	const double WalkUp = RunUp * FMath::Min(Character->GetVelocity().Size2D() / ARMoveNeeds::RunUpMinSpeed, 1.0);
-	return ARParkourProbe::FindReachMiss(*Character, Reach + WalkUp, Found) && !ARParkourProbe::FindReachMiss(*Character, Reach, Found)
-		&& ARParkourProbe::FloorAhead(*Character, WalkUp);
+	const TOptional<double> Short = FindReachMiss(*Character, GetGrabDistance(*Character) + WalkUp, Found);
+	return Short && *Short > 0.0 && ARParkourProbe::FloorAhead(*Character, *Short);
 }
 
 bool UARGA_LedgeHang::DropIn(const FVector& Push, TOptional<double>& Stop)
@@ -255,7 +283,7 @@ bool UARGA_LedgeHang::KickWall(double FloorZ)
 		return false;
 	}
 	const bool bHolds = ARParkourProbe::FindWallKickLedge(*Character, FloorZ, Found);
-	if (!bHolds && !(CVarWallRunMiss.GetValueOnGameThread() && ARParkourProbe::FindWallKickMiss(*Character, FloorZ, Found)))
+	if (!bHolds && !(TriesShortOfNeeds() && ARParkourProbe::FindWallKickMiss(*Character, FloorZ, Found)))
 	{
 		return false;
 	}

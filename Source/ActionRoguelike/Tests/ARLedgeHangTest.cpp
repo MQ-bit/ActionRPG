@@ -533,7 +533,7 @@ bool FARLedgeHangWallRunTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangWallRunMissTest, "ActionRoguelike.LedgeHang.WallRunMiss", AR_TEST_FLAGS)
 bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 {
-	IConsoleVariable* Switch = IConsoleManager::Get().FindConsoleVariable(TEXT("ar.Parkour.WallRunMiss"));
+	IConsoleVariable* Switch = IConsoleManager::Get().FindConsoleVariable(TEXT("ar.Parkour.MoveNeeds"));
 	if (!TestNotNull(TEXT("the switch"), Switch)) { return false; }
 	IConsoleVariable* Kick = IConsoleManager::Get().FindConsoleVariable(TEXT("ar.Parkour.WallKick"));
 	const bool bWasOn = Switch->GetBool();
@@ -542,7 +542,7 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("off by default"), Switch->GetDefaultValue().ToBool());
 
 	enum class EEnd { Jumps, Hangs, Falls };
-	struct FCase { const TCHAR* Name; float Height; float Distance; EEnd End; bool bOn = true; bool bLetsGo = false; bool bWindow = false; bool bKicks = false; float Speed = 500.f; };
+	struct FCase { const TCHAR* Name; float Height; float Distance; EEnd End; bool bOn = true; bool bLetsGo = false; bool bWindow = false; bool bKicks = false; float Speed = 500.f; float Nearest = -1000.f; };
 	const FCase Cases[] = {
 		{TEXT("switched off, a 400 cm wall: jumps"), 400.f, 250.f, EEnd::Jumps, false},
 		{TEXT("a 400 cm wall: runs up, misses and falls"), 400.f, 250.f, EEnd::Falls},
@@ -557,8 +557,10 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 		{TEXT("stands at a 400 cm wall without a key: reaches up, misses and falls"), 400.f, 70.f, EEnd::Falls, true, false, false, false, 0.f},
 		{TEXT("walks at it"), 400.f, 110.f, EEnd::Falls, true, false, false, false, 200.f},
 		{TEXT("walks, pressed a little too early: walks on first"), 400.f, 170.f, EEnd::Falls, true, false, false, false, 200.f},
+		{TEXT("walks, pressed a second too early: walks on first"), 400.f, 290.f, EEnd::Falls, true, false, false, false, 200.f},
+		{TEXT("stands too far away without a key: reaches up, the wall does not pull"), 400.f, 110.f, EEnd::Falls, true, false, false, false, 0.f, 60.f},
 		{TEXT("walks at a 350 cm wall: only a run gets up there"), 350.f, 110.f, EEnd::Falls, true, false, false, false, 200.f},
-		{TEXT("walks at a 310 cm wall: still holds it"), 310.f, 110.f, EEnd::Hangs, true, false, false, false, 200.f},
+		{TEXT("walks at a 310 cm wall: still holds it"), 310.f, 70.f, EEnd::Hangs, true, false, false, false, 200.f},
 		{TEXT("stands there switched off"), 400.f, 70.f, EEnd::Jumps, false, false, false, false, 0.f},
 	};
 	for (const FCase& Case : Cases)
@@ -598,13 +600,16 @@ bool FARLedgeHangWallRunMissTest::RunTest(const FString& Parameters)
 		bool bHung = false;
 		bool bJumped = false;
 		double Highest = 0.0;
-		for (int32 Step = 0; Step < 120; ++Step)
+		double Nearest = UE_BIG_NUMBER;
+		for (int32 Step = 0; Step < 150; ++Step)
 		{
 			F.HoldKeys(0.f, Push, 0.02f);
 			bHung |= F.HasHangTags();
 			bJumped |= !bHung && F.Mode() == MOVE_Falling;
 			Highest = FMath::Max(Highest, F.FeetZ());
+			Nearest = FMath::Min(Nearest, FARLedgeHangFixture::WallX - F.Actor->GetActorLocation().X);
 		}
+		TestTrue(FString(Case.Name) + TEXT(" (distance to the wall)"), Nearest >= Case.Nearest);
 		TestEqual(FString(Case.Name) + TEXT(" (jump)"), bJumped, Case.End == EEnd::Jumps);
 		TestEqual(FString(Case.Name) + TEXT(" (up the wall)"), bHung, Case.End != EEnd::Jumps);
 		if (Case.End == EEnd::Falls)
@@ -1641,8 +1646,19 @@ bool FARLedgeHangRunUpTest::RunTest(const FString& Parameters)
 		{TEXT("below running speed at a 350 cm wall: jumps at once"), 190.f, 350.f, 1.f, false, false},
 		{TEXT("a wall too high even for that: jumps at once"), 190.f, 390.f, 1.f, false, false},
 	};
-	for (const FCase& Case : Cases)
+	IConsoleVariable* MoveNeeds = IConsoleManager::Get().FindConsoleVariable(TEXT("ar.Parkour.MoveNeeds"));
+	if (!TestNotNull(TEXT("the switch"), MoveNeeds)) { return false; }
+	const bool bWasOn = MoveNeeds->GetBool();
+	ON_SCOPE_EXIT { MoveNeeds->Set(bWasOn); };
+	for (int32 Run = 0; Run < 2 * UE_ARRAY_COUNT(Cases); ++Run)
 	{
+		const FCase& Case = Cases[Run / 2];
+		MoveNeeds->Set(Run % 2 == 1);
+		// Switched on, the body reaches up at a wall too high to hold (WallRunMiss).
+		if (MoveNeeds->GetBool() && Case.Height > ARMoveNeeds::Hang.MaxHeight)
+		{
+			continue;
+		}
 		FARLedgeHangFixture F;
 		if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
 		UCharacterMovementComponent* Movement = F.Actor->GetCharacterMovement();

@@ -192,6 +192,9 @@ public:
 	UFUNCTION(Server, Reliable)
 	void Server_SetLocomotionAction(const FGameplayTag NewLocomotionAction);
 
+	/** The speed the traversal table picks a clip for. */
+	virtual float GetTraversalClipSpeed(float ObstacleHeight, float ObstacleDepth) const { return GetVelocity().Size2D(); }
+
 	UFUNCTION(BlueprintPure)
 	virtual bool CanSprint();
 

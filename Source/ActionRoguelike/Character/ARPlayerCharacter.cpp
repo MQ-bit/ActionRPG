@@ -1468,6 +1468,12 @@ bool AARPlayerCharacter::CanJumpWhileFalling() const
 	return GetVelocity().Z <= 0.0 && GetWorld()->TimeSince(LeftFloorTime) <= ARMovement::JumpPastEdgeSeconds;
 }
 
+float AARPlayerCharacter::GetTraversalClipSpeed(float ObstacleHeight, float ObstacleDepth) const
+{
+	const float Speed = Super::GetTraversalClipSpeed(ObstacleHeight, ObstacleDepth);
+	return UARGA_LedgeHang::TriesShortOfNeeds() && GetCharacterMovement()->IsMovingOnGround() ? ARMoveNeeds::GetClipSpeed(Speed, ObstacleHeight, ObstacleDepth) : Speed;
+}
+
 void AARPlayerCharacter::CatchInJump()
 {
 	if (!bInJump || !UsesGaspLocomotion())
@@ -1505,7 +1511,7 @@ bool AARPlayerCharacter::ShouldRunUp() const
 	const float Speed = GetVelocity().Size2D();
 	const float MaxRunUp = FMath::Max(Speed, ARMoveNeeds::RunUpMinSpeed) * ARMoveNeeds::MaxRunUpSeconds;
 	const float HangReach = LedgeHang ? LedgeHang->GetReach() + ARLedgeHang::CatchCarry(0.0, Speed, GetCharacterMovement()->JumpZVelocity, -GetCharacterMovement()->GetGravityZ()) : 0.f;
-	if (LedgeHang && LedgeHang->WillMissWall(RunUpLeft()))
+	if (LedgeHang && LedgeHang->WillMissWall(RunUpLeft(), WalkUpLeft()))
 	{
 		return true;
 	}
@@ -1515,18 +1521,37 @@ bool AARPlayerCharacter::ShouldRunUp() const
 	{
 		return false;
 	}
-	if (Height > ARMoveNeeds::Climb.MaxHeight)
+	const bool bTriesShort = UARGA_LedgeHang::TriesShortOfNeeds();
+	// The trial's table climbs as high as the hands hold.
+	const double HighestClimb = bTriesShort ? ARMoveNeeds::Hang.MaxHeight : ARMoveNeeds::Climb.MaxHeight;
+	float RunUp = Distance - TraversalReach;
+	// Not before a gap: the body would jump later, over the edge.
+	if (bTriesShort && ARParkourProbe::FloorAhead(*this, Distance - GetCapsuleComponent()->GetScaledCapsuleRadius()))
 	{
-		return LedgeHang && ShouldRunUpToHang(*LedgeHang, Distance, Height);
+		RunUp += ARMoveNeeds::RunUpMarginCm;
 	}
-	const float RunUp = Distance - TraversalReach;
-	return RunUp > 0.f && RunUp <= MaxRunUp && ARParkourProbe::FloorAhead(*this, RunUp);
+	if (Height <= HighestClimb && RunUp > 0.f && RunUp <= MaxRunUp && ARParkourProbe::FloorAhead(*this, RunUp))
+	{
+		return true;
+	}
+	return Height > ARMoveNeeds::Climb.MaxHeight && LedgeHang && ShouldRunUpToHang(*LedgeHang, Distance, Height);
+}
+
+double AARPlayerCharacter::GetPressWaited() const
+{
+	return GetWorldTimerManager().IsTimerActive(ParkourBufferTimer) ? GetWorld()->GetTimeSeconds() - ParkourJumpPressTime : 0.0;
 }
 
 double AARPlayerCharacter::RunUpLeft() const
 {
-	const double Waited = GetWorldTimerManager().IsTimerActive(ParkourBufferTimer) ? GetWorld()->GetTimeSeconds() - ParkourJumpPressTime : 0.0;
-	return FMath::Max<double>(GetVelocity().Size2D(), ARMoveNeeds::RunUpMinSpeed) * (ARMoveNeeds::MaxRunUpSeconds - Waited);
+	return FMath::Max<double>(GetVelocity().Size2D(), ARMoveNeeds::RunUpMinSpeed) * (ARMoveNeeds::MaxRunUpSeconds - GetPressWaited());
+}
+
+double AARPlayerCharacter::WalkUpLeft() const
+{
+	const UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const double Speed = FMath::Min<double>(Movement->GetMaxSpeed() * Movement->GetAnalogInputModifier(), ARMoveNeeds::RunUpMinSpeed);
+	return Speed * (ARMoveNeeds::MaxTakeoffWaitSeconds - GetPressWaited());
 }
 
 bool AARPlayerCharacter::ShouldRunUpToHang(const UARGA_LedgeHang& LedgeHang, double Distance, double Height) const
@@ -1626,7 +1651,7 @@ void AARPlayerCharacter::ParkourBufferTick()
 			Jump();
 		}
 	}
-	else if (WaitsForTakeoff())
+	else if (UARGA_LedgeHang::TriesShortOfNeeds() || WaitsForTakeoff())
 	{
 		ParkourBufferEnd = FMath::Max(ParkourBufferEnd, ParkourJumpPressTime + ARMoveNeeds::MaxTakeoffWaitSeconds);
 	}

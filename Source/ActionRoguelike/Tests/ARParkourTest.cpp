@@ -172,6 +172,25 @@ bool FARParkourWindowSillTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMoveNeedsTest, "ActionRoguelike.Parkour.MoveNeeds", AR_TEST_FLAGS)
+bool FARMoveNeedsTest::RunTest(const FString& Parameters)
+{
+	using namespace ARMoveNeeds;
+	TestTrue(TEXT("every move ends where the next higher one starts, or later"), Mantle.MaxHeight >= Climb.MinHeight && Climb.MaxHeight >= Hang.MinHeight && Hang.MaxHeight >= WallRun.MinHeight);
+
+	TestTrue(TEXT("a run that has only just begun climbs as a walk does"), GetClipSpeed(300.0, 100.0, 300.0) < RunUpMinSpeed && GetClipSpeed(449.0, 300.0, 300.0) < RunUpMinSpeed);
+	TestTrue(TEXT("so it vaults a low fence"), GetClipSpeed(300.0, 80.0, 45.0) < RunUpMinSpeed);
+	TestEqual(TEXT("but not a higher one: a walk has only the standing vault there"), GetClipSpeed(300.0, 120.0, 45.0), 300.0);
+	TestEqual(TEXT("a thin wall too high to vault is climbed"), GetClipSpeed(300.0, 180.0, 45.0), RunUpMinSpeed - 1.0);
+	TestEqual(TEXT("a jog keeps its clip"), GetClipSpeed(RunClipMinSpeed, 100.0, 300.0), RunClipMinSpeed);
+	TestEqual(TEXT("so does a walk"), GetClipSpeed(200.0, 100.0, 300.0), 200.0);
+
+	TestEqual(TEXT("a walk goes up close before it reaches up"), GetHangDistance(200.0), GetHangDistance(0.0));
+	TestTrue(TEXT("a faster body reaches from farther"), GetHangDistance(200.0) < GetHangDistance(300.0) && GetHangDistance(300.0) < Hang.MaxDistance);
+	TestEqual(TEXT("a run from the whole distance"), GetHangDistance(WallRun.MinSpeed), Hang.MaxDistance);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARParkourTakeoffRunUpTest, "ActionRoguelike.Parkour.TakeoffRunUp", AR_TEST_FLAGS)
 bool FARParkourTakeoffRunUpTest::RunTest(const FString& Parameters)
 {

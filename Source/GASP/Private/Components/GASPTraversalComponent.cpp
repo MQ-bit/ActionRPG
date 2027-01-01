@@ -343,7 +343,7 @@ FTraversalResult UGASPTraversalComponent::TryTraversalAction(FTraversalCheckInpu
 	FTraversalChooserInput ChooserParameters;
 	ChooserParameters.ActionType = NewTraversalCheckResult.ActionType;
 	ChooserParameters.Gait = CharacterOwner->GetGait();
-	ChooserParameters.Speed = CharacterOwner->GetVelocity().Size2D();
+	ChooserParameters.Speed = CharacterOwner->GetTraversalClipSpeed(NewTraversalCheckResult.ObstacleHeight, NewTraversalCheckResult.ObstacleDepth);
 	ChooserParameters.MovementMode = MovementComponent->MovementMode;
 	ChooserParameters.bHasBackFloor = NewTraversalCheckResult.bHasBackFloor;
 	ChooserParameters.bHasBackLedge = NewTraversalCheckResult.bHasBackLedge;

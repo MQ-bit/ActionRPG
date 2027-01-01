@@ -177,6 +177,7 @@ protected:
 	void OffsetCameraForCrouch(float CapsuleDeltaZ);
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual float GetTraversalClipSpeed(float ObstacleHeight, float ObstacleDepth) const override;
 
 	/**
 	 * Hides the player's or an enemy's mesh while the camera is inside or right next to it: the boom pulls the camera to the
@@ -313,8 +314,12 @@ protected:
 	bool WaitsForTakeoff() const;
 	/** The same on the GASP pawn: the character runs at something it can vault, climb or grab a few steps from here. */
 	bool ShouldRunUp() const;
+	/** How long ago (s) the press that waits was made; 0 when none does. */
+	double GetPressWaited() const;
 	/** How far (cm) the body still gets while a press waits. */
 	double RunUpLeft() const;
+	/** How far (cm) the same press still walks up to a wall. */
+	double WalkUpLeft() const;
 	/** The same for a ledge to hang from: on to where two steps up the wall reach it, or to where a jump gets there before it falls (ADR-82). */
 	bool ShouldRunUpToHang(const UARGA_LedgeHang& LedgeHang, double Distance, double Height) const;
 	/** The move keys held now, in the world; zero without any. */
