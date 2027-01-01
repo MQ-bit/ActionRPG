@@ -21,7 +21,9 @@ HANDS, SOLES = ("hand_l", "hand_r"), ("foot_l", "foot_r", "ball_l", "ball_r")
 # The most of a joint's centre that may be in the wall (cm).
 IN_WALL = {"pelvis": ("body", 0), "spine_03": ("body", 0), "head": ("head", 0), "lowerarm_l": ("arm", 4), "lowerarm_r": ("arm", 4), "hand_l": ("hand", 5),
            "hand_r": ("hand", 5), "calf_l": ("knee", 4), "calf_r": ("knee", 4), "foot_l": ("foot", 4), "foot_r": ("foot", 4)}
-NEVER = ("no press", "the press is lost", "grabs what is out of reach", "climbs what is out of reach", "climbs without a wall step")
+NEVER = ("no press", "the press is lost", "grabs what is out of reach", "climbs what is out of reach", "does not come down", "does not reach for it", "climbs without a wall step")
+# A wall too high to hold is still tried (ADR-90): how high the wrists get at least (cm), up two steps on the wall or from a jump on the spot.
+REACHES_AT_A_RUN, REACHES = 335, 280
 
 
 def depth_in(box, point, half_width):
@@ -59,6 +61,21 @@ def steps_on_wall(frames, wall_y, height):
     return False
 
 
+def misses_wrong(record, frames, peak):
+    """What is wrong with a jump at a wall that is too high: it reaches up, holds nothing and comes down."""
+    wrists = max(frame[AT[bone]][2] for frame in frames for bone in HANDS)
+    if peak > record["h"] - 20:
+        return "climbs what is out of reach"
+    if wrists > record["h"] - 20:
+        return "grabs what is out of reach"
+    if frames[-1][FEET][2] > 20:
+        return "does not come down"
+    # Over a gap a jump may fall short of the wall.
+    if record["kind"] == "wall" and wrists < (REACHES_AT_A_RUN if record["gait"] in ("jog", "sprint") else REACHES):
+        return "does not reach for it"
+    return None
+
+
 def wrong_end(record):
     """What is wrong with where the jump ended, None: nothing."""
     frames, end = record["frames"][record["pressed"]:], expected_end(record)
@@ -66,7 +83,7 @@ def wrong_end(record):
     if peak < 60 and not moves:  # a jump on the spot rises 90
         return "the press is lost"
     if end == "below":
-        return "climbs what is out of reach" if peak > record["h"] - 20 else "grabs what is out of reach" if moves else None
+        return misses_wrong(record, frames, peak)
     _, y, z = frames[-1][FEET]
     past = {"on top": record["gap"], "beyond": record["depth"], "goes on": frames[0][FEET][1] + 50}[end]
     height = 0 if end == "beyond" else record["h"]
