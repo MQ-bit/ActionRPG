@@ -29,9 +29,9 @@ namespace ARMoveNeeds
 		return Height >= Vault.MinHeight && Height <= Vault.MaxHeight && Depth <= VaultMaxDepth;
 	}
 
-	/** Below this speed the player's traversal table has only the standing vault for thin walls higher than this (ADR-46). */
+	/** Below this speed the player's traversal table has only the standing vault for thin walls higher than this (ADR-94). */
 	constexpr double StandingVaultMaxSpeed = 250.0;
-	constexpr double StandingVaultMinHeight = 100.0;
+	constexpr double StandingVaultMinHeight = 125.0;
 	constexpr double StandingVaultMaxDistance = 95.0;
 	constexpr double RunMantleMaxDistance = 340.0;
 
