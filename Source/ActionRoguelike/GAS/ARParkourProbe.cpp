@@ -3,6 +3,7 @@
 #include "GAS/ARParkourProbe.h"
 
 #include "ActionRoguelike.h"
+#include "Algo/Sort.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Core/ARWallKick.h"
@@ -324,21 +325,21 @@ namespace
 		return true;
 	}
 
-	/** A tagged hold in front of the probe with its top between LowZ and HighZ: an edge under both hands and room for the body. */
+	/** The lowest tagged hold in front of the probe with its top between LowZ and HighZ: an edge under both hands and room for the body. */
 	bool MeasureHold(const FProbeContext& Ctx, float ReachCm, double LowZ, double HighZ, FARHangLedge& Out)
 	{
 		const FVector Extent(ReachCm * 0.5, ARLedgeHang::HandReach, (HighZ - LowZ) * 0.5);
 		const FVector Center = FVector(Ctx.Origin.X, Ctx.Origin.Y, (LowZ + HighZ) * 0.5) + Ctx.Forward * Extent.X;
 		TArray<FOverlapResult> Overlaps;
 		Ctx.World.OverlapMultiByChannel(Overlaps, Center, Ctx.Forward.ToOrientationQuat(), ECC_Visibility, FCollisionShape::MakeBox(Extent), Ctx.Params);
+		const auto TopOf = [](const FOverlapResult& Overlap) { return Overlap.GetComponent()->Bounds.GetBox().Max.Z; };
+		Overlaps.RemoveAll([](const FOverlapResult& Overlap) { return !Overlap.GetComponent() || !Overlap.GetComponent()->ComponentHasTag(ARLedgeHang::HoldTag); });
+		// A body in its jump has one in range that is too high for it, above the one it is after.
+		Algo::SortBy(Overlaps, TopOf);
 		for (const FOverlapResult& Overlap : Overlaps)
 		{
 			const UPrimitiveComponent* Hold = Overlap.GetComponent();
-			if (!Hold || !Hold->ComponentHasTag(ARLedgeHang::HoldTag))
-			{
-				continue;
-			}
-			const double TopZ = Hold->Bounds.GetBox().Max.Z;
+			const double TopZ = TopOf(Overlap);
 			const FVector From(Ctx.Origin.X, Ctx.Origin.Y, TopZ - 2.0);
 			FHitResult Face;
 			if (TopZ < LowZ || TopZ > HighZ || !Ctx.Trace(Face, From, From + Ctx.Forward * ReachCm) || Face.GetComponent() != Hold || FMath::Abs(Face.ImpactNormal.Z) > 0.1f)
@@ -476,6 +477,15 @@ namespace
 			&& Face.Distance >= ARLedgeHang::WallRunTakeoffDistance - 10.0;
 	}
 
+	/** The ledge that only feet on the wall get a body from the floor at FloorZ up to; a hold lower than that is caught from a plain jump. */
+	bool MeasureHighLedge(FProbeContext Ctx, double FloorZ, float ReachCm, FARHangLedge& Out)
+	{
+		// Measured from higher up: from the floor the probe does not see a top this high.
+		Ctx.FeetZ = FloorZ + ARMoveNeeds::WallRun.MaxHeight - ARMoveNeeds::Hang.MaxHeight;
+		return (MeasureHangLedge(Ctx, ReachCm, Out) && Out.Edge.Z - FloorZ <= ARMoveNeeds::WallRun.MaxHeight)
+			|| MeasureHold(Ctx, ReachCm, FloorZ + ARMoveNeeds::Hang.MaxHeight, FloorZ + ARMoveNeeds::WallRun.MaxHeight, Out);
+	}
+
 	/** Flat where the feet step, with floor for the run-up and nothing in the way up to the hang. */
 	bool WallRunClear(const FProbeContext& Ctx, const ACharacter& Character, double FloorZ, const FARHangLedge& Ledge)
 	{
@@ -509,7 +519,7 @@ namespace
 	constexpr FMissHeights WallRunMissHeights{ARLedgeHang::MissedLedgeHeight, ARMoveNeeds::WallRun.MaxHeight};
 	constexpr FMissHeights ReachMissHeights{ARLedgeHang::MissedReachHeight, ARMoveNeeds::Hang.MaxHeight};
 
-	/** A wall ahead that goes on above the highest ledge a body from the floor at FloorZ gets to, and that Push goes into. Ledge is where its hands miss. */
+	/** A wall ahead without a hold that goes on above the highest ledge a body from the floor at FloorZ gets to, and that Push goes into. Ledge is where its hands miss. */
 	bool MeasureMiss(const FProbeContext& Ctx, const FVector& Push, double Reach, double FloorZ, const FMissHeights& Heights, FARHangLedge& Ledge)
 	{
 		const FVector Low(Ctx.Origin.X, Ctx.Origin.Y, FloorZ + ARLedgeHang::WallRunSteps[0]);
@@ -524,10 +534,12 @@ namespace
 		Ledge.HangCenter = Ledge.Edge - Ledge.Inward * (Ctx.Radius + 2.0);
 		Ledge.HangCenter.Z = ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward).Z + Ctx.HalfHeight;
 		Ledge.Component = Wall.GetComponent();
+		FARHangLedge Hold;
 		// A top or a window up there is a ledge that something keeps the hands from: no wall to slip off.
 		return ARLedgeHang::PushesIn(Push, Ledge.Inward)
 			&& IsWallFlatAt(Ctx, Ledge, FloorZ + Heights.Hands - ARLedgeHang::BraceBelowLedge) && IsWallFlatAt(Ctx, Ledge, FloorZ + Heights.Hands)
-			&& IsWallFlatAt(Ctx, Ledge, FloorZ + Heights.HighestLedge + 1.0);
+			&& IsWallFlatAt(Ctx, Ledge, FloorZ + Heights.HighestLedge + 1.0)
+			&& !MeasureHold(Ctx, Reach, FloorZ + ARMoveNeeds::Hang.MinHeight, FloorZ + Heights.HighestLedge, Hold);
 	}
 
 	bool MovesToKick(const ACharacter& Character)
@@ -559,17 +571,10 @@ bool ARParkourProbe::FindWallRunLedge(const ACharacter& Character, FARHangLedge&
 	{
 		return false;
 	}
-	FProbeContext Ctx(Character, *World);
-	const double FloorZ = Ctx.FeetZ;
-	// Measured from higher up: from the floor the probe does not see a top this high.
-	Ctx.FeetZ += ARMoveNeeds::WallRun.MaxHeight - ARMoveNeeds::Hang.MaxHeight;
-	if (!MeasureHangLedge(Ctx, ARMoveNeeds::WallRun.MaxDistance / ARLedgeHang::WallRunFacing, Out)
-		|| !ARLedgeHang::CanWallRun(Out.Edge.Z - FloorZ, FVector::DotProduct(Out.Edge - Ctx.Origin, Out.Inward), Character.GetVelocity(), Out.Inward))
-	{
-		return false;
-	}
-
-	return WallRunClear(Ctx, Character, FloorZ, Out) && ClimbPathClear(Character, Out);
+	const FProbeContext Ctx(Character, *World);
+	return MeasureHighLedge(Ctx, Ctx.FeetZ, ARMoveNeeds::WallRun.MaxDistance / ARLedgeHang::WallRunFacing, Out)
+		&& ARLedgeHang::CanWallRun(Out.Edge.Z - Ctx.FeetZ, FVector::DotProduct(Out.Edge - Ctx.Origin, Out.Inward), Character.GetVelocity(), Out.Inward)
+		&& WallRunClear(Ctx, Character, Ctx.FeetZ, Out) && (!Out.bStandable || ClimbPathClear(Character, Out));
 }
 
 bool ARParkourProbe::FindWallRunMiss(const ACharacter& Character, double RunUp, FARHangLedge& Out)
@@ -617,12 +622,10 @@ bool ARParkourProbe::FindWallKickLedge(const ACharacter& Character, double Floor
 	{
 		return false;
 	}
-	FProbeContext Ctx(Character, *World);
-	const double FeetZ = Ctx.FeetZ;
-	// Measured as for the run up the wall: the same ledges count, wherever the body is in its jump.
-	Ctx.FeetZ = FloorZ + ARMoveNeeds::WallRun.MaxHeight - ARMoveNeeds::Hang.MaxHeight;
-	return MeasureHangLedge(Ctx, WallKickReach(Character), Out) && ARWallKick::IsKickHeight(Out.Edge.Z - FloorZ)
-		&& WallKickClear(Ctx, Character, FeetZ, Out) && ClimbPathClear(Character, Out);
+	const FProbeContext Ctx(Character, *World);
+	// The same ledges count as for the run up the wall, wherever the body is in its jump.
+	return MeasureHighLedge(Ctx, FloorZ, WallKickReach(Character), Out) && ARWallKick::IsKickHeight(Out.Edge.Z - FloorZ)
+		&& WallKickClear(Ctx, Character, Ctx.FeetZ, Out) && (!Out.bStandable || ClimbPathClear(Character, Out));
 }
 
 bool ARParkourProbe::FindWallKickMiss(const ACharacter& Character, double FloorZ, FARHangLedge& Out)
@@ -818,6 +821,19 @@ bool ARParkourProbe::FindWallAhead(const ACharacter& Character, float ReachCm, f
 	}
 	OutDistance = Wall.Distance;
 	OutHeight = Top.ImpactPoint.Z - Context.FeetZ;
+	return true;
+}
+
+bool ARParkourProbe::FindHoldAhead(const ACharacter& Character, float ReachCm, float& OutDistance, float& OutHeight)
+{
+	const FProbeContext Context(Character, *Character.GetWorld());
+	FARHangLedge Hold;
+	if (!MeasureHold(Context, ReachCm, Context.FeetZ + ARMoveNeeds::Hang.MinHeight, Context.FeetZ + ARMoveNeeds::WallRun.MaxHeight, Hold))
+	{
+		return false;
+	}
+	OutDistance = FVector::DotProduct(Hold.Edge - Context.Origin, Hold.Inward);
+	OutHeight = Hold.Edge.Z - Context.FeetZ;
 	return true;
 }
 

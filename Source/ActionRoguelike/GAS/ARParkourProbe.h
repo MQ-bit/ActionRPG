@@ -53,10 +53,10 @@ namespace ARParkourProbe
 	/** Finds a ledge within ReachCm to hang from (ARLedgeHang), with a flat wall for the toes, room to rise to it and room to stand on top; or a hold for the hands only (ARLedgeHang::HoldTag). */
 	bool FindHangLedge(const ACharacter& Character, float ReachCm, FARHangLedge& Out);
 
-	/** A higher ledge for a character that runs at its wall (ARLedgeHang::CanWallRun), with floor for the run-up and a flat wall where the feet step. */
+	/** A higher ledge or hold for a character that runs at its wall (ARLedgeHang::CanWallRun), with floor for the run-up and a flat wall where the feet step. */
 	bool FindWallRunLedge(const ACharacter& Character, FARHangLedge& Out);
 
-	/** A flat wall higher than that for a character that runs and pushes straight at it, at most RunUp (cm) before the run up the wall starts. Out is where the hands miss (ARLedgeHang::MissedLedgeHeight), not an edge. */
+	/** A flat wall higher than that, without a hold lower down, for a character that runs and pushes straight at it, at most RunUp (cm) before the run up the wall starts. Out is where the hands miss (ARLedgeHang::MissedLedgeHeight), not an edge. */
 	bool FindWallRunMiss(const ACharacter& Character, double RunUp, FARHangLedge& Out);
 
 	/** What FindWallRunMiss is to a run up the wall, for a slower character within ReachCm that reaches up from the floor and does not push away: a flat wall higher than it holds (ARLedgeHang::MissedReachHeight). */
@@ -91,6 +91,9 @@ namespace ARParkourProbe
 
 	/** The wall ahead: how far its face is from the capsule's centre, and how high its top is above the feet. False when there is none with a top. */
 	bool FindWallAhead(const ACharacter& Character, float ReachCm, float& OutDistance, float& OutHeight);
+
+	/** The same for a hold on the wall (ARLedgeHang::HoldTag) that the hands get to, whatever the wall's own height. */
+	bool FindHoldAhead(const ACharacter& Character, float ReachCm, float& OutDistance, float& OutHeight);
 
 	/** Floor all the way for DistanceCm ahead, slopes and steps included; a gap the capsule rests across still counts as floor. */
 	bool FloorAhead(const ACharacter& Character, float DistanceCm);
