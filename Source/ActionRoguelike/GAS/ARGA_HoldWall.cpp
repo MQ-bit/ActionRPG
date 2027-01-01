@@ -5,6 +5,7 @@
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Animation/ARCatchWarp.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/ARHoldWall.h"
 #include "Core/ARLedgeHang.h"
@@ -19,6 +20,10 @@ namespace
 	/** The clips nearly stop at both ends: the next one starts this long (s) before the end, and mixes over that time. */
 	constexpr float ChainSeconds = 0.1f;
 	constexpr float MoveBlendOutTrigger = 0.02f;
+	/** From the hanging to the falling pose: shorter, and the arms drop at once while the hips fall, stop and fall again. */
+	constexpr float LetGoBlendSeconds = 0.4f;
+	/** A body faster than this (cm/s) comes to the first hold with its own speed. */
+	constexpr double MovingSpeed = 50.0;
 	/** Farther than this (cm) from where a move should end, something held the body up. */
 	constexpr double MissedCm = 25.0;
 	/** With the floor at most this much (cm) under the capsule, down from the lowest hold lets go. */
@@ -58,11 +63,13 @@ void UARGA_HoldWall::ActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 	}
 	PressedLeap.Reset();
 	Phase = EPhase::Moving;
-	const bool bInAir = Character->GetCharacterMovement()->IsFalling();
+	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	const bool bInAir = Movement->IsFalling();
+	const FVector Velocity = Movement->Velocity.Size() > MovingSpeed ? Movement->Velocity : FVector::ZeroVector;
 	const FVector Feet = ARHoldWall::HangFeet(Current.Edge, Current.Inward);
 	const double Rise = Feet.Z - Character->GetActorLocation().Z + Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	StopInAir();
-	PlayMove(Grabs, FVector2D(0.0, bInAir ? ARHoldWall::FirstHoldHighest : Rise), Feet, 1.f, bInAir ? GrabStartInAir : 0.f);
+	Movement->SetMovementMode(MOVE_Flying);
+	PlayMove(Grabs, FVector2D(0.0, bInAir ? ARHoldWall::FirstHoldHighest : Rise), Feet, 1.f, bInAir ? GrabStartInAir : 0.f, Velocity);
 }
 
 void UARGA_HoldWall::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -101,8 +108,9 @@ bool UARGA_HoldWall::FindFirstHold(const ACharacter& Character, double MaxDistan
 	for (const FARHangLedge& Hold : ARParkourProbe::FindClimbHolds(Character, Feet + Forward * Extent.X + FVector::UpVector * (Lowest + Highest) * 0.5, Forward, Extent))
 	{
 		const double Height = Hold.Edge.Z - Feet.Z;
-		const double Off = FVector::DistSquared(Hold.Edge, Hands + Forward * FVector::DotProduct(Hold.Edge - Hands, Forward));
-		if (Height >= Lowest && Height <= Highest && Off < Nearest && ARParkourProbe::BodyPathClear(Character, Hold.HangCenter))
+		const double Aside = FVector::DotProduct(Hold.Edge - Hands, ARLedgeHang::Rightward(Forward));
+		const double Off = FVector2D(Aside, Hold.Edge.Z - Hands.Z).SizeSquared();
+		if (Height >= Lowest && Height <= Highest && FMath::Abs(Aside) <= ARHoldWall::FirstHoldAside && Off < Nearest && ARParkourProbe::BodyPathClear(Character, Hold.HangCenter))
 		{
 			Nearest = Off;
 			Out = Hold;
@@ -175,6 +183,10 @@ void UARGA_HoldWall::Leap(const FVector2D& Keys)
 
 void UARGA_HoldWall::LetGo()
 {
+	if (UAnimMontage* Montage = Phase == EPhase::Leaving ? nullptr : GetCurrentMontage())
+	{
+		Montage->BlendOut.SetBlendTime(LetGoBlendSeconds);
+	}
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }
 
@@ -182,14 +194,20 @@ bool UARGA_HoldWall::TakeHold(const FVector2D& Way, bool bLeap)
 {
 	const ACharacter& Character = *GetCharacter();
 	const FVector2D& Farthest = bLeap ? ARHoldWall::LeapReach : ARHoldWall::StepReach;
-	const TArray<FARHangLedge> Holds = ARParkourProbe::FindClimbHolds(Character, Current.Edge, Current.Inward, FVector(ARHoldWall::HoldDepth, Farthest.X, Farthest.Y));
+	TArray<FARHangLedge> Holds = ARParkourProbe::FindClimbHolds(Character, Current.Edge, Current.Inward, FVector(ARHoldWall::HoldDepth, Farthest.X, Farthest.Y));
 	TArray<FVector2D> Offsets;
 	for (const FARHangLedge& Hold : Holds)
 	{
 		Offsets.Add(OffsetTo(Hold));
 	}
-	const int32 Index = ARHoldWall::PickHold(Offsets, Way, bLeap);
-	if (Index == INDEX_NONE || !ARParkourProbe::BodyPathClear(Character, Holds[Index].HangCenter))
+	int32 Index = ARHoldWall::PickHold(Offsets, Way, bLeap);
+	while (Index != INDEX_NONE && !ARParkourProbe::BodyPathClear(Character, Holds[Index].HangCenter))
+	{
+		Holds.RemoveAt(Index);
+		Offsets.RemoveAt(Index);
+		Index = ARHoldWall::PickHold(Offsets, Way, bLeap);
+	}
+	if (Index == INDEX_NONE)
 	{
 		return false;
 	}
@@ -239,7 +257,7 @@ void UARGA_HoldWall::Hold()
 	PlayLoop(HoldAnim, BlendSeconds);
 }
 
-void UARGA_HoldWall::PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D& Offset, const FVector& Feet, float Rate, float StartTime)
+void UARGA_HoldWall::PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D& Offset, const FVector& Feet, float Rate, float StartTime, const FVector& Velocity)
 {
 	TArray<FVector2D> Travels;
 	for (const FARHoldMove& Move : Moves)
@@ -249,11 +267,20 @@ void UARGA_HoldWall::PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D&
 	LastClip = ARHoldWall::PickClip(Travels, Offset, LastClip);
 	const FARHoldMove Move = Moves.IsValidIndex(LastClip) ? Moves[LastClip] : FARHoldMove();
 	const bool bLeaves = Phase == EPhase::Leaving;
+	// A body that comes moving does not stop to crouch for the jump.
+	StartTime = FMath::Max(StartTime, Velocity.IsZero() ? 0.f : Move.Leaves);
 	if (UAnimMontage* Montage = PlayClip(Move.Clip, StartTime, ClipTask ? ChainSeconds : BlendSeconds, bLeaves ? -1.f : MoveBlendOutTrigger, Rate))
 	{
 		const float End = Montage->GetPlayLength() - (bLeaves ? BlendSeconds : ChainSeconds);
 		MoveOnTime = Move.MoveOn > 0.f ? Move.MoveOn : End;
-		WarpFeetTo(WarpTargetName, Feet, Current.Inward, Montage, FMath::Max(StartTime, Move.Leaves), Move.Holds > 0.f ? Move.Holds : End);
+		const float WarpStart = FMath::Max(StartTime, Move.Leaves);
+		const float WarpEnd = Move.Holds > 0.f ? Move.Holds : End;
+		WarpFeetTo(WarpTargetName, Feet, Current.Inward, Montage, WarpStart, WarpEnd);
+		UMotionWarpingComponent* Warping = GetCharacter()->FindComponentByClass<UMotionWarpingComponent>();
+		if (Warping && !Velocity.IsZero())
+		{
+			UARCatchWarp::Add(*Warping, *Montage, WarpStart, WarpEnd, WarpTargetName, Velocity, (WarpEnd - WarpStart) / Rate);
+		}
 		return;
 	}
 	MoveWithoutClip(bLeaves ? Feet + FVector::UpVector * GetCharacter()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : Current.HangCenter, Current.Inward);

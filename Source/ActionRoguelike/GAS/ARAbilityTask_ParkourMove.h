@@ -43,6 +43,7 @@ private:
 	float ApexZ = 0.f;
 	float Duration = 0.5f;
 	float Elapsed = 0.f;
+	bool bHasArrived = false;
 
 	FVector Waypoints[4];
 	float SegmentLength[3] = {0.f, 0.f, 0.f};

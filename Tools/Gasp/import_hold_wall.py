@@ -6,8 +6,8 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from import_ledge_hang import LEG_SIZES, fingertip, from_root, leap_frames, reach, shift_body
-from pack_clips import FPS, log, put_root, read_frames, retarget_clips, smooth, start as run_in_editor, write, write_mirror
+from import_ledge_hang import LEG_SIZES, fingertip, from_root, held, leap_frames, reach, shift_body
+from pack_clips import FPS, log, mix, put_root, read_frames, retarget_clips, smooth, start as run_in_editor, write, write_mirror
 
 OUT = "/Game/Parkour/HoldWall/A_HoldWall_"
 WALL_CLIMB = "Traversal_Wall_Climb_"
@@ -36,6 +36,8 @@ LEAPS = {
     "LeapLeft": ((0.2, 0.767, 1.033, 1.333), "r", "l", (180, 0, 0), 0, 11, 9, 6),
     "LeapRight": ((0.2, 0.767, 1.033, 1.333), "l", "r", (-180, 0, 0), 0, 11, 9, 6),
 }
+# After a side leap the hips swing on past the hold and come back over so many frames.
+SWING = 11
 # A hand counts as on its hold while it is this near (cm); it leaves and comes over so many frames.
 ON_HOLD, EASE = 4.0, 3
 # The jump onto the wall: its last frame on the floor, and the first with both hands on the hold.
@@ -74,7 +76,17 @@ def report(name, frames):
     log("%s %.3f s goes %.0f right %.0f in %.0f up, legs in the wall %.1f cm (%s, frame %d), hips at most %.0f cm/s" % (name, (len(frames) - 1) / FPS, -go.x, go.y, go.z, *deep, max(speed)))
 
 
+def ground_at_root(frames):
+    """Foot placement takes ik_foot_root for the ground: it goes with the root, and the feet stay where they are."""
+    for frame in frames:
+        ground = frame["ik_foot_root"]
+        for bone in ("ik_foot_l", "ik_foot_r"):
+            frame[bone] = frame[bone].multiply(ground)
+        frame["ik_foot_root"] = unreal.Transform()
+
+
 def save(name, like, frames, mirrored=False):
+    ground_at_root(frames)
     write(OUT + name, like, frames)
     report(name, frames)
     if mirrored:
@@ -102,6 +114,21 @@ def still_root(frames, idle, rise):
     return frames
 
 
+def swing_on(after, idle):
+    """What the body does from the catch of a side leap on (settle of leap_frames): in the shortened leap the pack's own end stops it within two frames."""
+    def settle(body, landing):
+        caught, rests = held(body(0.0), after, idle)["pelvis"].translation.copy(), idle["pelvis"].translation.copy()
+        frames = []
+        for index in range(SWING + 1):
+            part = index / SWING
+            frame = mix(body(index / FPS), idle, smooth(part))
+            at = caught + (rests - caught) * smooth(part) + landing * (SWING / FPS * part * (1 - part) ** 2)
+            shift_body(frame, at - frame["pelvis"].translation)
+            frames.append(frame)
+        return frames, 0
+    return settle
+
+
 def bake():
     idle = read_frames("BracedIdle")
     save("Idle", "BracedIdle", idle)
@@ -125,8 +152,8 @@ def bake():
     first, last = frames[0]["root"], frames[-1]["root"]
     settle_root(frames, CAUGHT)
     for index, frame in enumerate(frames):
-        # The root crouches with the body, and the capsule cannot go into the floor.
-        at = frame["root"].translation
+        # The root crouches with the body, and the capsule cannot go into the floor. A copy: written through the frame, the body would rise with the root.
+        at = frame["root"].translation.copy()
         at.z = min(max(at.z, first.translation.z), last.translation.z) if index > TAKEOFF else first.translation.z
         put_root(frame, unreal.Transform(at, first.rotation.rotator(), first.scale3d))
     save("Jump", "WallJumpInPlace", pin_hands(frames, idle, None, last), True)
@@ -135,7 +162,7 @@ def bake():
     save("Top", "BracedClimb", frames, True)
 
     for name, how in LEAPS.items():
-        frames = leap_frames(name, how, idle, wall=WALL)
+        frames = leap_frames(name, how, idle, None if name == "LeapUp" else swing_on(how[2], idle), wall=WALL)
         save(name, name, frames, name == "LeapUp")
 
 

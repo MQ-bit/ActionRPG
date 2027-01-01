@@ -20,7 +20,8 @@ namespace ARHoldWall
 
 	/** The first hold: how far aside and how high above the feet it may be, for a body on the floor and for one in the air. */
 	constexpr double FirstHoldAside = 60.0;
-	constexpr double FirstHoldLowest = 190.0;
+	/** Lower, and the feet would end in the floor; a walking body floats 2 cm above it. */
+	constexpr double FirstHoldLowest = HoldAboveFeet - 2.0;
 	constexpr double FirstHoldHighest = 300.0;
 	constexpr double AirHoldLowest = 150.0;
 	constexpr double AirHoldHighest = 240.0;
@@ -50,13 +51,17 @@ namespace ARHoldWall
 		return (Offset / Reach).SizeSquared() <= 1.0;
 	}
 
-	/** Which of the holds at Offsets a push along Way (a unit vector) takes, by a step or by a leap past what a step reaches: the nearest, where one off the way counts as farther. INDEX_NONE without one. */
+	/** Which of the holds at Offsets a push along Way (a unit vector) takes, by a step or by a leap past what a step reaches: the nearest, where one off the way counts as farther. There is no leap clip for a slanting way. INDEX_NONE without one. */
 	inline int32 PickHold(TConstArrayView<FVector2D> Offsets, const FVector2D& Way, bool bLeap)
 	{
 		constexpr double SameHold = 10.0;
 		constexpr double OffTheWay = 6.0;
 		int32 Best = INDEX_NONE;
 		double BestCost = UE_BIG_NUMBER;
+		if (bLeap && Way.GetAbsMax() < LeapFacing)
+		{
+			return Best;
+		}
 		for (int32 Index = 0; Index < Offsets.Num(); ++Index)
 		{
 			const FVector2D& Offset = Offsets[Index];

@@ -125,8 +125,8 @@ private:
 	void StepOff();
 	void Hold();
 	void StopInAir();
-	/** Plays the clip of Moves that goes nearest to Offset, so that the feet end at Feet. */
-	void PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D& Offset, const FVector& Feet, float Rate, float StartTime = 0.f);
+	/** Plays the clip of Moves that goes nearest to Offset, so that the feet end at Feet. A body that comes with a Velocity brakes from it on the way. */
+	void PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D& Offset, const FVector& Feet, float Rate, float StartTime = 0.f, const FVector& Velocity = FVector::ZeroVector);
 
 	FARHangLedge Current;
 	EPhase Phase = EPhase::None;

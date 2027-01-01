@@ -113,6 +113,7 @@ private:
 	/** The graph's own node, a member of this instance. */
 	FAnimNode_FootPlacement* FootPlacement = nullptr;
 	float AuthoredMaxPelvisOffset = 0.f;
+	bool bAuthoredFootTrace = true;
 
 	/** The graph's nodes that turn the legs the way the body moves, each with the clip speed (cm/s) from which it does. */
 	TArray<TPair<FAnimNode_OrientationWarping*, float>> LegTurners;

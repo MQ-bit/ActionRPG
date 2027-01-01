@@ -81,6 +81,12 @@ void UARGA_ClipMove::WarpFeetTo(FName TargetName, const FVector& Feet, const FVe
 
 void UARGA_ClipMove::MoveWithoutClip(const FVector& Center, const FVector& Facing)
 {
+	if (ClipTask)
+	{
+		// The end of the clip before is not the end of this move.
+		ClipTask->EndTask();
+		ClipTask = nullptr;
+	}
 	GetCharacter()->SetActorRotation(Facing.Rotation());
 	UARAbilityTask_ParkourMove* Move = UARAbilityTask_ParkourMove::ParkourMove(this, Center, Center.Z, MoveWithoutClipSeconds);
 	Move->OnFinished.AddDynamic(this, &UARGA_ClipMove::HandleClipDone);
