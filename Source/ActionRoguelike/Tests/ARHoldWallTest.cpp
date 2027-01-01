@@ -310,8 +310,11 @@ bool FARHoldWallRunUpTest::RunTest(const FString& Parameters)
 		if (bHasRunUp)
 		{
 			// Without its clip the capsule moves there alone.
-			const FArrayProperty* RunGrabs = FindFProperty<FArrayProperty>(UARGA_HoldWall::StaticClass(), TEXT("RunGrabs"));
-			FScriptArrayHelper(RunGrabs, RunGrabs->ContainerPtrToValuePtr<void>(F.Ability())).AddValue();
+			for (const TCHAR* Name : {TEXT("RunGrabs"), TEXT("LowRunGrabs")})
+			{
+				const FArrayProperty* Moves = FindFProperty<FArrayProperty>(UARGA_HoldWall::StaticClass(), Name);
+				FScriptArrayHelper(Moves, Moves->ContainerPtrToValuePtr<void>(F.Ability())).AddValue();
+			}
 		}
 		F.Player->SetActorLocation(FVector(FARHoldWallFixture::FrontX - Distance, 0.0, F.Player->GetActorLocation().Z));
 		F.Player->GetCharacterMovement()->Velocity = FVector(Speed, 0.0, 0.0);
@@ -323,6 +326,10 @@ bool FARHoldWallRunUpTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("nor one to a hold that is too high"), Grabs(370, 500, 200));
 	TestFalse(TEXT("nor one without the clips for it"), Grabs(334, 500, 200, false));
 	TestFalse(TEXT("nor one with a box in the way"), Grabs(334, 500, 200, true, true));
+	TestTrue(TEXT("a run takes off for a low hold from as far"), Grabs(200, 500, 200));
+	TestTrue(TEXT("and grabs it from right in front too"), Grabs(200, 500, 80));
+	TestFalse(TEXT("a walk has to come nearer"), Grabs(200, 200, 200));
+	TestFalse(TEXT("and so has a run without the clips for it"), Grabs(200, 500, 200, false));
 	return true;
 }
 

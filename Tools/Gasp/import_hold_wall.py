@@ -7,7 +7,7 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from import_ledge_hang import LEG_SIZES, bend_limb, fingertip, from_root, held, leap_frames, reach, sample, shift_body
-from pack_clips import FPS, log, mix, put_root, read_frames, retarget_clips, smooth, start as run_in_editor, write, write_mirror
+from pack_clips import FPS, log, mix, put_root, read_clip, read_frames, retarget_clips, smooth, start as run_in_editor, write, write_mirror
 
 OUT = "/Game/Parkour/HoldWall/A_HoldWall_"
 WALL_CLIMB = "Traversal_Wall_Climb_"
@@ -45,6 +45,8 @@ ON_HOLD, EASE = 4.0, 3
 TAKEOFF, CAUGHT = 13, 20
 # The same for the run up the wall, whose hands come in more slowly.
 RUN_TAKEOFF, RUN_CAUGHT, RUN_ON_HOLD = 12, 26, 9.0
+# The run to a hold that a stand reaches too is the run up to its take-off and then the grab from a stand, from this frame of it on; they mix over so many frames, and the body is at the hold after so many.
+LOW_FROM, LOW_MIX, LOW_CAUGHT = 6, 5, 8
 # A foot this near (cm) to where it starts or ends stands there, and so does one that stays within STANDS of a place for so many frames on the way.
 FOOT_ON, STANDS, STANDS_FOR = 8.0, 3.0, 4
 # The next step starts so many frames before the end of one (ChainSeconds in ARGA_HoldWall.cpp); the root eases to its end over so many before that.
@@ -161,6 +163,22 @@ def still_root(frames, idle, rise):
     return frames
 
 
+def low_run(run, grab):
+    """Off the floor with one foot and onto the holds with the other. grab: the grab from a stand whose foot on the floor is the one that the run takes off from."""
+    last = run[RUN_TAKEOFF]["root"].translation.copy()
+    speed = last - run[RUN_TAKEOFF - 1]["root"].translation
+    way = run[-1]["root"].translation.y - last.y
+    frames = run[:RUN_TAKEOFF + 1]
+    for index in range(1, len(grab) - LOW_FROM):
+        part = min(index / LOW_CAUGHT, 1.0)
+        root = run[-1]["root"]
+        at = unreal.Vector(root.translation.x, last.y + speed.y * LOW_CAUGHT * part * (1 - part) ** 2 + way * part * part * (3 - 2 * part), last.z)
+        frame = mix(run[RUN_TAKEOFF + index], grab[LOW_FROM + index], smooth(index / LOW_MIX)) if index < LOW_MIX else grab[LOW_FROM + index]
+        frame["root"] = unreal.Transform(at, root.rotation.rotator(), root.scale3d)
+        frames.append(frame)
+    return frames
+
+
 def swing_on(after, idle):
     """What the body does from the catch of a side leap on (settle of leap_frames): in the shortened leap the pack's own end stops it within two frames."""
     def settle(body, landing):
@@ -215,6 +233,8 @@ def bake():
         at.y += (last.translation.y - at.y) * smooth((index - RUN_CAUGHT + SETTLE) / SETTLE)
         put_root(frame, unreal.Transform(at, last.rotation.rotator(), last.scale3d))
     save("Run", "WallStartJumpfromRunning", pin_hands(frames, idle, None, last, RUN_ON_HOLD), True)
+    frames = low_run(frames, read_clip(OUT + "Start_Mirror"))
+    save("RunLow", "WallStartJumpfromRunning", pin_hands(frames, idle, None, frames[-1]["root"]), True)
 
     frames = read_frames("BracedClimb")
     save("Top", "BracedClimb", frames, True)
