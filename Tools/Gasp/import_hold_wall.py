@@ -6,7 +6,7 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from import_ledge_hang import LEG_SIZES, fingertip, from_root, held, leap_frames, reach, shift_body
+from import_ledge_hang import LEG_SIZES, bend_limb, fingertip, from_root, held, leap_frames, reach, sample, shift_body
 from pack_clips import FPS, log, mix, put_root, read_frames, retarget_clips, smooth, start as run_in_editor, write, write_mirror
 
 OUT = "/Game/Parkour/HoldWall/A_HoldWall_"
@@ -49,6 +49,8 @@ RUN_TAKEOFF, RUN_CAUGHT, RUN_ON_HOLD = 12, 26, 9.0
 FOOT_ON, STANDS, STANDS_FOR = 8.0, 3.0, 4
 # The next step starts so many frames before the end of one (ChainSeconds in ARGA_HoldWall.cpp); the root eases to its end over so many before that.
 CHAIN, SETTLE = 3, 6
+# In a full side step the feet of the pack cross a metre in a tenth of a second. When each leaves and stands instead (frames): one after the other, all through the step.
+SIDE_FEET = {"Left": {"l": (5, 13), "r": (11, 19)}, "Right": {"r": (5, 13), "l": (11, 19)}}
 
 
 def world(frame, bone):
@@ -100,6 +102,25 @@ def foot_times(frames):
         places = [(a / FPS, b / FPS, (at[(a + b) // 2].y - last.y, last.x - at[(a + b) // 2].x, at[(a + b) // 2].z)) for a, b in stands]
         out[side] = ((leaves / FPS, stays / FPS), places)
     return out
+
+
+def slow_feet(frames, times):
+    """Each foot takes the pack's own way, but leaves and stands at times; the body goes as before."""
+    for side, (leaves, stays) in times.items():
+        (begins, ends), _ = foot_times(frames)[side]
+        foot, places = "foot_" + side, []
+        for index in range(len(frames)):
+            marks = ((0, 0), (leaves, begins * FPS), (stays, ends * FPS), (len(frames) - 1, len(frames) - 1))
+            (a, was_a), (b, was_b) = next(pair for pair in zip(marks, marks[1:]) if index <= pair[1][0])
+            there = sample(frames, (was_a + (was_b - was_a) * (index - a) / (b - a)) / FPS)
+            places.append((from_root(there, foot).multiply(there["root"]), from_root(there, "calf_" + side).translation - from_root(there, "thigh_" + side).translation))
+        for frame, (place, knee) in zip(frames, places):
+            ground = frame["ik_foot_root"]
+            target = frame["ik_foot_" + side].multiply(ground).multiply(from_root(frame, foot).inverse())
+            place = place.multiply(frame["root"].inverse())
+            bend_limb(frame, ["pelvis", "thigh_" + side, "calf_" + side, foot], place.translation, place.rotation, knee)
+            frame["ik_foot_" + side] = target.multiply(from_root(frame, foot)).multiply(ground.inverse())
+    return frames
 
 
 def ground_at_root(frames):
@@ -163,6 +184,7 @@ def bake():
         like = "Wall" + name.replace("_", "")
         frames = read_frames(like)
         settle_root(frames, len(frames) - 1 - CHAIN)
+        slow_feet(frames, SIDE_FEET.get(name, {}))
         save(name.replace("_", ""), like, pin_hands(frames, idle, frames[0]["root"], frames[-1]["root"]))
 
     frames = read_frames("WallStartfromStanding")
