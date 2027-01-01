@@ -2,6 +2,8 @@
 
 #include "Animation/ARGaspAnimInstance.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Animation/AnimClassInterface.h"
 #include "BoneControllers/AnimNode_FootPlacement.h"
 #include "BoneControllers/AnimNode_StrideWarping.h"
@@ -131,6 +133,13 @@ void UARGaspAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	const double Now = FVector::DotProduct(Feet, Mesh->GetOwner() ? Mesh->GetOwner()->GetActorForwardVector() : FVector::ZeroVector);
 	LeftAheadSpeed = DeltaSeconds > 0.f ? (Now - LeftAheadCm) / DeltaSeconds : 0.0;
 	LeftAheadCm = Now;
+
+	if (FootPlacement)
+	{
+		// The node looks for the floor from above the foot: a hold over it would count, and the foot would be pulled up to it.
+		const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Mesh->GetOwner());
+		FootPlacement->TraceSettings.bEnabled = !ASC || !ASC->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag());
+	}
 }
 
 void UARGaspAnimInstance::RefreshMovingJump()

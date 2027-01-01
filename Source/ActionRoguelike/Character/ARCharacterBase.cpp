@@ -302,7 +302,8 @@ void AARCharacterBase::OnMovementModeChanged(EMovementMode PrevMovementMode, uin
 {
 	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
 	// GASP takes flying for ground: at a grab it would play a stop and shrink the stride to nothing, which pulls the feet together in one frame.
-	if (GetCharacterMovement()->MovementMode == MOVE_Flying && AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
+	if (GetCharacterMovement()->MovementMode == MOVE_Flying
+		&& (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()) || AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag())))
 	{
 		MovementMode = MovementModeTags::InAir;
 	}
