@@ -24,6 +24,7 @@ CLIPS.update({
     "WallStartfromStanding": WALL_CLIMB + "Start_fromStanding",
     "WallEndtoStanding": WALL_CLIMB + "End_toStanding",
     "WallJumpInPlace": "Traversal_Movement_Jump_InPlace_to_Wall_Climb_4Limbs_Hold_Idle",
+    "WallStartJumpfromRunning": WALL_CLIMB + "Start_Jump_fromRunning",
     "LeapUp": "Traversal_Climb_Leap_Up",
     "LeapLeft": "Traversal_Climb_Leap_Left",
     "LeapRight": "Traversal_Climb_Leap_Right",
@@ -42,6 +43,10 @@ SWING = 11
 ON_HOLD, EASE = 4.0, 3
 # The jump onto the wall: its last frame on the floor, and the first with both hands on the hold.
 TAKEOFF, CAUGHT = 13, 20
+# The same for the run up the wall, whose hands come in more slowly.
+RUN_TAKEOFF, RUN_CAUGHT, RUN_ON_HOLD = 12, 26, 9.0
+# A foot this near (cm) to where it starts or ends stands there, and so does one that stays within STANDS of a place for so many frames on the way.
+FOOT_ON, STANDS, STANDS_FOR = 8.0, 3.0, 4
 # The next step starts so many frames before the end of one (ChainSeconds in ARGA_HoldWall.cpp); the root eases to its end over so many before that.
 CHAIN, SETTLE = 3, 6
 
@@ -50,14 +55,14 @@ def world(frame, bone):
     return from_root(frame, bone).multiply(frame["root"]).translation
 
 
-def pin_hands(frames, idle, first, last):
+def pin_hands(frames, idle, first, last, near=ON_HOLD):
     """Keeps each hand where the idle has it at the root first until it leaves, and at the root last once it has come. None: no hold there."""
     for hand in "lr":
         at = [world(frame, "middle_03_" + hand) for frame in frames]
         holds = [root and root.transform_location(fingertip(idle, hand)) for root in (first, last)]
         # The pack's own hold, which may be a little off: how far the hand is from where it starts and ends.
-        leaves = next((i for i, p in enumerate(at) if (p - at[0]).length() > ON_HOLD), len(at))
-        comes = next((len(at) - i for i, p in enumerate(reversed(at)) if (p - at[-1]).length() > ON_HOLD), 0)
+        leaves = next((i for i, p in enumerate(at) if (p - at[0]).length() > near), len(at))
+        comes = next((len(at) - i for i, p in enumerate(reversed(at)) if (p - at[-1]).length() > near), 0)
         for index, frame in enumerate(frames):
             old = 1.0 - smooth((index - leaves + EASE) / EASE) if holds[0] else 0.0
             new = smooth((index - comes + EASE) / EASE) if holds[1] else 0.0
@@ -74,6 +79,27 @@ def report(name, frames):
     deep = max((world(f, bone).y - frames[0]["root"].translation.y + size - WALL, bone, i) for i, f in enumerate(frames) for bone, size in LEG_SIZES.items())
     go = frames[-1]["root"].translation - frames[0]["root"].translation
     log("%s %.3f s goes %.0f right %.0f in %.0f up, legs in the wall %.1f cm (%s, frame %d), hips at most %.0f cm/s" % (name, (len(frames) - 1) / FPS, -go.x, go.y, go.z, *deep, max(speed)))
+
+
+def foot_times(frames):
+    """For FARHoldMove, per foot: (when it leaves, when it stays) in s, and where it stands in between: [(from, to, (inward, right, up) of its ball)], up from the floor and the others from the last root."""
+    last, out = frames[-1]["root"].translation, {}
+    for side in "lr":
+        at = [world(frame, "ball_" + side) for frame in frames]
+        leaves = next(i for i, p in enumerate(at) if (p - at[0]).length() > FOOT_ON) - 1
+        stays = len(at) - next(i for i, p in enumerate(reversed(at)) if (p - at[-1]).length() > FOOT_ON)
+        stands, index = [], leaves + 1
+        while index < stays:
+            end = index
+            while end + 1 < stays and (at[end + 1] - at[index]).length() <= STANDS:
+                end += 1
+            if end - index >= STANDS_FOR:
+                stands.append((index, end))
+                index = end
+            index += 1
+        places = [(a / FPS, b / FPS, (at[(a + b) // 2].y - last.y, last.x - at[(a + b) // 2].x, at[(a + b) // 2].z)) for a, b in stands]
+        out[side] = ((leaves / FPS, stays / FPS), places)
+    return out
 
 
 def ground_at_root(frames):
@@ -157,6 +183,16 @@ def bake():
         at.z = min(max(at.z, first.translation.z), last.translation.z) if index > TAKEOFF else first.translation.z
         put_root(frame, unreal.Transform(at, first.rotation.rotator(), first.scale3d))
     save("Jump", "WallJumpInPlace", pin_hands(frames, idle, None, last), True)
+
+    frames = read_frames("WallStartJumpfromRunning")
+    last = frames[-1]["root"]
+    for index, frame in enumerate(frames):
+        # The capsule runs on along the floor while the body sinks and sways, and goes up evenly after the take-off.
+        at, up = frame["root"].translation.copy(), (index - RUN_TAKEOFF - 1) / (RUN_CAUGHT - RUN_TAKEOFF - 1)
+        at.x, at.z = last.translation.x, last.translation.z * smooth(up)
+        at.y += (last.translation.y - at.y) * smooth((index - RUN_CAUGHT + SETTLE) / SETTLE)
+        put_root(frame, unreal.Transform(at, last.rotation.rotator(), last.scale3d))
+    save("Run", "WallStartJumpfromRunning", pin_hands(frames, idle, None, last, RUN_ON_HOLD), True)
 
     frames = read_frames("BracedClimb")
     save("Top", "BracedClimb", frames, True)

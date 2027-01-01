@@ -269,8 +269,6 @@ private:
 	/** Keeps the legs out of the wall while Montage lifts the body. */
 	void BeginClimbIK(UAnimMontage* Montage);
 	bool Climb();
-	/** After Seconds the clip that plays now goes on at Rate. */
-	void PlayOnAt(float Rate, float Seconds);
 	bool FindLeap(ARLedgeHang::EWay Way, FARHangLedge& Out) const;
 	bool Leap(ARLedgeHang::EWay Way);
 	/** In a leap to the wall behind: the view at its start and how far (degrees) it turns, right positive. */
