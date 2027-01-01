@@ -6,10 +6,12 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GAS/ARAbilityTask_ParkourMove.h"
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier_SkewWarp.h"
+#include "TimerManager.h"
 
 namespace
 {
@@ -65,6 +67,20 @@ TOptional<float> UARGA_ClipMove::GetClipTime() const
 	const UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
 	const UAnimMontage* Clip = GetCurrentMontage();
 	return Anim && Clip ? Anim->Montage_GetPosition(Clip) : TOptional<float>();
+}
+
+void UARGA_ClipMove::PlayOnAt(float Rate, float Seconds)
+{
+	const auto SetRate = [this, Rate, Clip = MakeWeakObjectPtr(GetCurrentMontage())]
+	{
+		UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+		if (Anim && Clip.IsValid() && Clip == GetCurrentMontage())
+		{
+			Anim->Montage_SetPlayRate(Clip.Get(), Rate);
+		}
+	};
+	FTimerHandle Timer;
+	GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, SetRate), Seconds, false);
 }
 
 void UARGA_ClipMove::WarpFeetTo(FName TargetName, const FVector& Feet, const FVector& Facing, UAnimMontage* Montage, float StartTime, float EndTime)

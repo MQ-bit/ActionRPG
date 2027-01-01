@@ -42,6 +42,9 @@ protected:
 	/** How far (s) the clip that plays is; unset without one. */
 	TOptional<float> GetClipTime() const;
 
+	/** After Seconds the clip that plays now goes on at Rate. */
+	void PlayOnAt(float Rate, float Seconds);
+
 	/** Bends the root motion of Montage so that the feet are at Feet, facing Facing, at EndTime. Windows that follow each other need their own TargetName. */
 	void WarpFeetTo(FName TargetName, const FVector& Feet, const FVector& Facing, UAnimMontage* Montage, float StartTime, float EndTime);
 

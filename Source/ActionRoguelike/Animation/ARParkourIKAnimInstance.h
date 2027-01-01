@@ -124,8 +124,8 @@ private:
 	/** On the way out of the air to a hang the proxy spreads the unfolding of the body over that way; see ARCatch::UnfoldShift. */
 	void UpdateUnfold(const class UARParkourIKComponent* IK, const UAnimInstance* Main, float DeltaSeconds);
 
-	/** Keeps the foot that kicks a wall on its point there (FARFootPin). */
-	void UpdateFootPin(const class UARParkourIKComponent* IK, const UAnimInstance* Main, float DeltaSeconds);
+	/** Keeps a foot that kicks a wall or stands on a hold on its point there (FARFootPin). */
+	void UpdateFootPin(int32 Side, const class UARParkourIKComponent* IK, const UAnimInstance* Main, float DeltaSeconds);
 
 	/** 0..1 weight of the smoothed legs while falling fast; see UpdateAirLegs. */
 	float AirLegAlpha = 0.f;

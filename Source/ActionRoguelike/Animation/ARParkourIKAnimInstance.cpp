@@ -108,6 +108,8 @@ namespace
 	constexpr float FootPinReach = 0.98f;
 	/** The knee of that leg folds up and forwards: the clip's own knee may be under the line from the hip to the wall. */
 	constexpr float FootPinKneeCm = 50.f;
+	/** A foot higher than the clip has it bends the knee more, into the wall in front: it goes this much (cm) more to the side. */
+	constexpr float FootPinKneeBackCm = 10.f;
 	/** The foot swings to the wall no faster than this (cm/s, seen from the hip): pressed late, it takes the wall a moment after the body is there. */
 	constexpr float FootPinMaxSpeed = 1500.f;
 
@@ -287,12 +289,16 @@ namespace
 		float PelvisSpeed = 0.f;
 		float PoseSeconds = 0.f;
 		float UnfoldShift = 0.f;
-		/** Point (world) for the ball of a foot that kicks a wall, and its weight; set on the game thread. */
-		FVector PinPoint = FVector::ZeroVector;
-		int32 PinSide = 0;
-		float PinAlpha = 0.f;
-		/** Where the pinned foot was in the last frame, seen from the hip. */
-		TOptional<FVector> PinnedAnkle;
+		struct FPinnedFoot
+		{
+			/** See FARFootPin; set on the game thread. */
+			FVector Point = FVector::ZeroVector;
+			bool bKneeOfClip = false;
+			float Alpha = 0.f;
+			/** Where the foot was in the last frame, seen from the hip. */
+			TOptional<FVector> Ankle;
+		};
+		FPinnedFoot Pins[2];
 		/** Weight of the smoothed legs (set on the game thread), and the low-passed local rotations of AirLegBone. */
 		float AirLegAlpha = 0.f;
 		FQuat AirLeg[2][4];
@@ -322,17 +328,18 @@ namespace
 			{
 				const bool bClear = WallAlpha > 0.f && !WallNormal.IsNearlyZero();
 				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f && PistolTwistAlpha <= 0.f && TurnStepAlpha <= 0.f && SoleAlpha[0] <= 0.f && SoleAlpha[1] <= 0.f
-					&& HandTurn[0].IsIdentity(0.f) && HandTurn[1].IsIdentity(0.f) && !UnfoldShare && UnfoldShift == 0.f && PinAlpha <= 0.f)
+					&& HandTurn[0].IsIdentity(0.f) && HandTurn[1].IsIdentity(0.f) && !UnfoldShare && UnfoldShift == 0.f && Pins[0].Alpha <= 0.f && Pins[1].Alpha <= 0.f)
 				{
 					bHasAirLeg = false;
-					PinnedAnkle.Reset();
+					Pins[0].Ankle.Reset();
+					Pins[1].Ankle.Reset();
 					TurnSteps.Reset();
 					return false;
 				}
 				EvaluateAnimationNode_WithRoot(Output, InRootNode);
 				Unfold(Output.Pose);
 				SmoothAirLegs(Output.Pose);
-				PinFoot(Output.Pose);
+				PinFeet(Output.Pose);
 				LimitWaistTwists(Output.Pose);
 				StepFeet(Output.Pose);
 				PutSolesOnFloor(Output.Pose);
@@ -351,7 +358,7 @@ namespace
 			// A catch from the air: the smoothed legs ease out into it instead of snapping.
 			SmoothAirLegs(Output.Pose);
 			// After that, or the smoothing holds the kicking foot back and lets go of it halfway to the wall.
-			PinFoot(Output.Pose);
+			PinFeet(Output.Pose);
 			TurnSteps.Reset();
 			PutSolesOnFloor(Output.Pose);
 			// A move started holding a prop or a pistol: the twist limit eases out instead of snapping off.
@@ -386,36 +393,49 @@ namespace
 			Local[Pelvis].AddToTranslation(Parent.InverseTransformVectorNoScale(FVector::UpVector * UnfoldShift));
 		}
 
-		void PinFoot(FCompactPose& Local)
+		void PinFeet(FCompactPose& Local)
 		{
 			FCompactPoseBoneIndex Leg[2][3];
-			const FCompactPoseBoneIndex Ball = FindBone(Local, BallBone[PinSide]);
-			if (PinAlpha <= 0.f || !Ball.IsValid() || !FindLegs(Local, Leg))
+			const bool bHasLegs = FindLegs(Local, Leg);
+			for (int32 Side = 0; Side < 2; ++Side)
 			{
-				PinnedAnkle.Reset();
-				return;
+				const FCompactPoseBoneIndex Ball = FindBone(Local, BallBone[Side]);
+				if (Pins[Side].Alpha > 0.f && bHasLegs && Ball.IsValid())
+				{
+					PinFoot(Local, Leg, Side, Ball);
+				}
+				else
+				{
+					Pins[Side].Ankle.Reset();
+				}
 			}
+		}
+
+		void PinFoot(FCompactPose& Local, const FCompactPoseBoneIndex (&Legs)[2][3], int32 Side, FCompactPoseBoneIndex Ball)
+		{
+			FPinnedFoot& Pin = Pins[Side];
+			const FCompactPoseBoneIndex(&Leg)[3] = Legs[Side];
 			FCSPose<FCompactPose> Pose;
 			Pose.InitPose(Local);
-			const FVector Hip = Pose.GetComponentSpaceTransform(Leg[PinSide][0]).GetLocation();
-			const FVector Knee = Pose.GetComponentSpaceTransform(Leg[PinSide][1]).GetLocation();
-			const FTransform Foot = Pose.GetComponentSpaceTransform(Leg[PinSide][2]);
-			const FVector Ankle = GetComponentTransform().InverseTransformPosition(PinPoint) + Foot.GetLocation() - Pose.GetComponentSpaceTransform(Ball).GetLocation();
+			const FVector Hip = Pose.GetComponentSpaceTransform(Leg[0]).GetLocation();
+			const FVector Knee = Pose.GetComponentSpaceTransform(Leg[1]).GetLocation();
+			const FTransform Foot = Pose.GetComponentSpaceTransform(Leg[2]);
+			const FVector Ankle = GetComponentTransform().InverseTransformPosition(Pin.Point) + Foot.GetLocation() - Pose.GetComponentSpaceTransform(Ball).GetLocation();
 			const double Reach = FootPinReach * (FVector::Dist(Hip, Knee) + FVector::Dist(Knee, Foot.GetLocation()));
-			const FVector HipsForward = ARMovement::ChestForward(Pose.GetComponentSpaceTransform(Leg[0][0]).GetLocation(), Pose.GetComponentSpaceTransform(Leg[1][0]).GetLocation());
-			SolveLimb(Local, Pose, Leg[PinSide][0], Leg[PinSide][1], Leg[PinSide][2], Hip + (Ankle - Hip).GetClampedToMaxSize(Reach),
-				(Hip + Ankle) * 0.5 + (HipsForward + FVector::UpVector) * FootPinKneeCm, Foot.GetRotation(), PinAlpha);
+			const FVector HipsForward = ARMovement::ChestForward(Pose.GetComponentSpaceTransform(Legs[0][0]).GetLocation(), Pose.GetComponentSpaceTransform(Legs[1][0]).GetLocation());
+			const FVector Pole = Pin.bKneeOfClip ? Knee - HipsForward * FootPinKneeBackCm : (Hip + Ankle) * 0.5 + (HipsForward + FVector::UpVector) * FootPinKneeCm;
+			SolveLimb(Local, Pose, Leg[0], Leg[1], Leg[2], Hip + (Ankle - Hip).GetClampedToMaxSize(Reach), Pole, Foot.GetRotation(), Pin.Alpha);
 
 			FCSPose<FCompactPose> Pinned;
 			Pinned.InitPose(Local);
-			const FTransform Swung = Pinned.GetComponentSpaceTransform(Leg[PinSide][2]);
-			const FVector Before = PinnedAnkle.Get(Foot.GetLocation() - Hip);
+			const FTransform Swung = Pinned.GetComponentSpaceTransform(Leg[2]);
+			const FVector Before = Pin.Ankle.Get(Foot.GetLocation() - Hip);
 			const FVector Step = Swung.GetLocation() - Hip - Before;
 			const FVector Allowed = Step.GetClampedToMaxSize(FootPinMaxSpeed * GetDeltaSeconds());
-			PinnedAnkle = Before + Allowed;
+			Pin.Ankle = Before + Allowed;
 			if (Allowed != Step)
 			{
-				SolveLimb(Local, Pinned, Leg[PinSide][0], Leg[PinSide][1], Leg[PinSide][2], Hip + *PinnedAnkle, Pinned.GetComponentSpaceTransform(Leg[PinSide][1]).GetLocation(), Swung.GetRotation());
+				SolveLimb(Local, Pinned, Leg[0], Leg[1], Leg[2], Hip + *Pin.Ankle, Pinned.GetComponentSpaceTransform(Leg[1]).GetLocation(), Swung.GetRotation());
 			}
 		}
 
@@ -955,7 +975,8 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		UpdateHandPush(Side, bActive ? IK : nullptr, DeltaSeconds);
 	}
 	UpdateUnfold(IK, Main, DeltaSeconds);
-	UpdateFootPin(IK, Main, DeltaSeconds);
+	UpdateFootPin(0, IK, Main, DeltaSeconds);
+	UpdateFootPin(1, IK, Main, DeltaSeconds);
 	UpdateWallClearance(bActive, DeltaSeconds);
 	UpdateAirLegs(bActive, DeltaSeconds);
 	UpdateSoles(bActive, DeltaSeconds);
@@ -1013,16 +1034,23 @@ void UARParkourIKAnimInstance::UpdateUnfold(const UARParkourIKComponent* IK, con
 	Proxy.UnfoldWeight = IK ? IK->GetUnfold().Weight : 0.f;
 }
 
-void UARParkourIKAnimInstance::UpdateFootPin(const UARParkourIKComponent* IK, const UAnimInstance* Main, float DeltaSeconds)
+void UARParkourIKAnimInstance::UpdateFootPin(int32 Side, const UARParkourIKComponent* IK, const UAnimInstance* Main, float DeltaSeconds)
 {
-	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
-	const float Wanted = IK ? IK->GetFootPin().GetWeight(Main) : 0.f;
-	if (Wanted > 0.f)
+	FParkourIKProxy::FPinnedFoot& Pinned = GetProxyOnGameThread<FParkourIKProxy>().Pins[Side];
+	float Wanted = 0.f;
+	float FadeSeconds = FootPinReleaseSeconds;
+	for (const FARFootPin& Pin : IK ? IK->GetFootPins(Side) : TConstArrayView<FARFootPin>())
 	{
-		Proxy.PinPoint = IK->GetFootPin().Point;
-		Proxy.PinSide = IK->GetFootPin().Side;
+		const float Weight = Pin.GetWeight(Main);
+		if (Weight > Wanted)
+		{
+			Wanted = Weight;
+			Pinned.Point = Pin.Point;
+			Pinned.bKneeOfClip = Pin.bKneeOfClip;
+			FadeSeconds = FootPinCatchSeconds;
+		}
 	}
-	Proxy.PinAlpha = FMath::FInterpConstantTo(Proxy.PinAlpha, Wanted, DeltaSeconds, 1.f / (Wanted > Proxy.PinAlpha ? FootPinCatchSeconds : FootPinReleaseSeconds));
+	Pinned.Alpha = FMath::FInterpConstantTo(Pinned.Alpha, Wanted, DeltaSeconds, 1.f / FadeSeconds);
 }
 
 void UARParkourIKAnimInstance::UpdateAirLegs(bool bParkourActive, float DeltaSeconds)

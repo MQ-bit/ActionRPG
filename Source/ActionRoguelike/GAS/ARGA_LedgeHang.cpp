@@ -453,7 +453,7 @@ void UARGA_LedgeHang::Kick()
 		IK->SetUnfold({Montage, ContactTime, WallRunTouchTime, static_cast<float>(Path.Seconds - Path.Contact), 1.f});
 		FVector Step = ARWallKick::Position(Path, Path.Contact);
 		Step += Ledge.Inward * (FVector::DotProduct(Ledge.Edge - Step, Ledge.Inward) - ARWallKick::BallToWall) + FVector::UpVector * StepHeight;
-		IK->SetFootPin({Montage, StartTime, ContactTime, WallRunTouchTime, Foot, Step});
+		IK->SetFootPins(Foot, {{Montage, StartTime, ContactTime, WallRunTouchTime, WallRunTouchTime, Step}});
 	}
 }
 
@@ -915,20 +915,6 @@ bool UARGA_LedgeHang::Climb()
 	}
 	MoveWithoutClip(Ledge.StandCenter, Ledge.Inward);
 	return true;
-}
-
-void UARGA_LedgeHang::PlayOnAt(float Rate, float Seconds)
-{
-	const auto SetRate = [this, Rate, Clip = MakeWeakObjectPtr(GetCurrentMontage())]
-	{
-		UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
-		if (Anim && Clip.IsValid() && Clip == GetCurrentMontage())
-		{
-			Anim->Montage_SetPlayRate(Clip.Get(), Rate);
-		}
-	};
-	FTimerHandle Timer;
-	GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, SetRate), Seconds, false);
 }
 
 void UARGA_LedgeHang::MissAfter(float Seconds)
