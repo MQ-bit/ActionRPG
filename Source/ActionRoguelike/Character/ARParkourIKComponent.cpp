@@ -36,7 +36,7 @@ float FARFootPin::GetWeight(const UAnimInstance* MainAnimInstance) const
 		return 0.f;
 	}
 	const float At = MainAnimInstance->Montage_GetPosition(Playing);
-	return At < End ? FMath::SmoothStep(Start, Contact, At) * (1.f - FMath::SmoothStep(Leaves, End, At)) : 0.f;
+	return At < End ? FMath::SmoothStep(Start, FMath::Max(Contact, Start + UE_KINDA_SMALL_NUMBER), At) : 0.f;
 }
 
 UARParkourIKComponent::UARParkourIKComponent()

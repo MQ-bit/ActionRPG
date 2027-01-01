@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/ARFootStands.h"
 #include "GAS/ARGA_ClipMove.h"
 #include "GAS/ARParkourProbe.h"
 #include "ARGA_HoldWall.generated.h"
@@ -185,8 +186,8 @@ private:
 	FVector FindFoothold(const FVector& Ball) const;
 
 	FARHangLedge Current;
-	/** Where the balls of the feet stand, on holds or against the wall. */
-	TOptional<FVector> Footholds[2];
+	/** Where the feet are after the last move, on holds or against the wall; not held before the first one. */
+	FARFootStand Footholds[2];
 	EPhase Phase = EPhase::None;
 	float MoveOnTime = 0.f;
 	/** The clip that played last, to change hands. */

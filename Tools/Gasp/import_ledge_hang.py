@@ -165,19 +165,25 @@ def turned(at, old, new):
 def reach(frame, hand, tip):
     """Bends the arm so that the fingertip is at tip; the hand keeps its angle."""
     names = [bone + "_" + hand for bone in ("clavicle", "upperarm", "lowerarm", "hand")]
+    palm = from_root(frame, names[3])
+    bend_limb(frame, names, palm.translation + tip - fingertip(frame, hand), palm.rotation)
+
+
+def bend_limb(frame, names, target, angle, side=None):
+    """Puts the last of names (parent, upper, lower, end) at target with that angle, both from the root; the middle joint goes to that side of the upper one, or stays on its own."""
     clavicle, upper, lower, palm = (from_root(frame, bone) for bone in names)
     a, b = (lower.translation - upper.translation).length(), (palm.translation - lower.translation).length()
-    target = palm.translation + tip - fingertip(frame, hand)
     way = target - upper.translation
     length = min(way.length(), (a + b) * 0.995)
     way = way.normal()
-    bend = (lower.translation - upper.translation) - way * (lower.translation - upper.translation).dot(way)
+    side = side or lower.translation - upper.translation
+    bend = side - way * side.dot(way)
     along = (a * a + length * length - b * b) / (2 * length)
     elbow = upper.translation + way * along + bend.normal() * math.sqrt(max(0.0, a * a - along * along))
     new_upper = turned(upper, lower.translation - upper.translation, elbow - upper.translation)
     carried = lower.multiply(upper.inverse()).multiply(new_upper)
     new_lower = turned(carried, palm.multiply(upper.inverse()).multiply(new_upper).translation - carried.translation, upper.translation + way * length - carried.translation)
-    new_palm = unreal.Transform(upper.translation + way * length, palm.rotation.rotator(), palm.scale3d)
+    new_palm = unreal.Transform(upper.translation + way * length, angle.rotator(), palm.scale3d)
     for bone, new, parent in zip(names[1:], (new_upper, new_lower, new_palm), (clavicle, new_upper, new_lower)):
         frame[bone] = new.multiply(parent.inverse())
 

@@ -8,6 +8,7 @@
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ARFootStands.h"
 #include "Core/ARHoldWall.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -172,6 +173,36 @@ bool FARHoldWallPickFootholdTest::RunTest(const FString& Parameters)
 	Stands(TEXT("a leg stretches farther down than it bends up"), {FVector2D(0.0, 30.0), FVector2D(0.0, -35.0)}, FVector2D(0.0, -35.0 + BallHeight));
 	TestFalse(TEXT("too far aside"), PickFoothold({FVector2D(BallAside + FootReachAside + 1.0, 0.0)}).IsSet());
 	TestFalse(TEXT("no holds"), PickFoothold({}).IsSet());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARHoldWallFootWayTest, "ActionRoguelike.HoldWall.FootWay", AR_TEST_FLAGS)
+bool FARHoldWallFootWayTest::RunTest(const FString& Parameters)
+{
+	// The clip steps 67 cm up in a quarter of a second, and the holds are 11 cm over both of its places.
+	const FVector Low = FVector::ZeroVector;
+	const FVector High(0.0, 0.0, 67.0);
+	const FVector Over(0.0, 0.0, 11.0);
+	const TArray<FARFootStand> Stands = {{FFloatInterval(0.f, 0.5f), Low, Low + Over}, {FFloatInterval(0.75f, MAX_flt), High, High + Over}};
+	const auto InClip = [&](float Time) { return FMath::Lerp(Low, High, FMath::SmoothStep(0.5f, 0.75f, Time)); };
+	constexpr float Frame = 1.f / 60.f;
+	double Fastest = 0.0;
+	double FastestInClip = 0.0;
+	for (float Time = Frame; Time < 1.f; Time += Frame)
+	{
+		const FVector Now = ARFootStands::Place(Stands, Time, InClip(Time));
+		Fastest = FMath::Max(Fastest, FVector::Dist(Now, ARFootStands::Place(Stands, Time - Frame, InClip(Time - Frame))));
+		FastestInClip = FMath::Max(FastestInClip, FVector::Dist(InClip(Time), InClip(Time - Frame)));
+	}
+	TestTrue(FString::Printf(TEXT("the foot (%.1f cm a frame) is about as fast as in the clip (%.1f)"), Fastest, FastestInClip), Fastest < FastestInClip * 1.25);
+	TestTrue(TEXT("stands on the first hold"), ARFootStands::Place(Stands, 0.2f, Low).Equals(Low + Over, 0.01));
+	TestTrue(TEXT("and on the next"), ARFootStands::Place(Stands, 0.9f, High).Equals(High + Over, 0.01));
+	TestTrue(TEXT("holds still while the foot of the clip drifts"), FVector::Dist(ARFootStands::Place(Stands, 0.2f, Low + FVector(0.0, 3.0, 0.0)), Low + Over) < 0.6);
+
+	TArray<FARFootStand> FromFloor = Stands;
+	FromFloor[0] = {FFloatInterval(0.f, 0.5f), FVector::ZeroVector, FVector::ZeroVector, false};
+	const FVector Anywhere(20.0, 30.0, -50.0);
+	TestTrue(TEXT("a foot that is not held is where the clip has it"), ARFootStands::Place(FromFloor, 0.2f, Anywhere).Equals(Anywhere, 0.01));
 	return true;
 }
 
