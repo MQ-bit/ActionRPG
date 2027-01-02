@@ -927,10 +927,11 @@ namespace
 				const FTransform Hand = Pose.GetComponentSpaceTransform(End);
 				const double Arm = FVector::Dist(Root, Bend) + FVector::Dist(Bend, Hand.GetLocation());
 				const FVector Seen = ARFirstPerson::HandInView(Eyes.InverseTransformPosition(Hand.GetLocation()) * Outward, EyeHandAir);
-				const FVector Target = Root + (Eyes.TransformPosition(Seen * Outward) - Root).GetClampedToMaxSize(MostReach * Arm);
-				const FVector Pole = (Root + Target) * 0.5 + Eyes.TransformVectorNoScale(ElbowFromMiddle * Outward);
+				// The hand is blended and not the turns of the arm: those take it round in a wide arc.
+				const FVector Target = FMath::Lerp(Hand.GetLocation(), Root + (Eyes.TransformPosition(Seen * Outward) - Root).GetClampedToMaxSize(MostReach * Arm), EyeHandAlpha);
+				const FVector Pole = FMath::Lerp(Bend, (Root + Target) * 0.5 + Eyes.TransformVectorNoScale(ElbowFromMiddle * Outward), EyeHandAlpha);
 				const FQuat Turned = ARMovement::PalmOnWall(PalmAxis[Side], FingerAxis[Side], Eyes.TransformVectorNoScale(BackOfHand * Outward), Eyes.TransformVectorNoScale((Seen - HandPointsFrom) * Outward));
-				SolveLimb(Local, Pose, Upper, Joint, End, Target, Pole, Turned, EyeHandAlpha);
+				SolveLimb(Local, Pose, Upper, Joint, End, Target, Pole, FQuat::Slerp(Hand.GetRotation(), Turned, EyeHandAlpha));
 			}
 		}
 
@@ -1033,8 +1034,8 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 void UARParkourIKAnimInstance::UpdateHandsInView(float DeltaSeconds)
 {
-	constexpr float InSeconds = 0.25f;
-	constexpr float OutSeconds = 0.15f;
+	constexpr float InSeconds = 0.35f;
+	constexpr float OutSeconds = 0.2f;
 	const ACharacter* Character = Cast<ACharacter>(GetOwningActor());
 	const UARFirstPersonViewComponent* View = Character ? Character->FindComponentByClass<UARFirstPersonViewComponent>() : nullptr;
 	const TOptional<FTransform> Eyes = View ? View->GetEyesForHands() : TOptional<FTransform>();
