@@ -171,6 +171,10 @@ protected:
 	/** Attacking, vaulting, aiming, holding or throwing a prop, or landing hard: those animate the body themselves. */
 	bool IsBodyBusy() const;
 
+	/** Rolls on from a hard landing when the body is steered on and has the room. A roll counts as a parkour move (State.Parkouring) until it blends out. */
+	bool TryLandingRoll();
+	bool IsRolling() const;
+
 	/**
 	 * Crouching moves the capsule (and the camera boom on it) by the height change in one frame. The boom takes the opposite
 	 * offset and eases it back to zero. It moves the boom's relative location: the parkour ability saves and restores TargetOffset.
@@ -536,6 +540,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))
 	float HardLandingMinHeight = 200.f;
+
+	/** Root-motion rolls that replace HardLandingMontage while the move key is held: landing with the left foot in front, then the mirrored twin. Optional. */
+	UPROPERTY(EditDefaultsOnly, Category = "Movement")
+	TObjectPtr<UAnimMontage> LandingRollMontages[2];
 
 	/** Without GASP locomotion: root-motion clip (run-in, slide, stop in a crouch) played when the crouch key is pressed in a sprint. Optional: without it the press only crouches. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide")

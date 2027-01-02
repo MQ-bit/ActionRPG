@@ -42,6 +42,23 @@ bool FARMovementJumpLegsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementLandingRollTest, "ActionRoguelike.Movement.LandingRoll", AR_TEST_FLAGS)
+bool FARMovementLandingRollTest::RunTest(const FString& Parameters)
+{
+	using ARMovement::RollsOnLanding;
+	const FVector Ahead = FVector::ForwardVector;
+	const FVector Falling(300.0, 0.0, -900.0);
+	const auto Turned = [](double Degrees) { return FRotator(0.0, Degrees, 0.0).Vector(); };
+	TestTrue(TEXT("walks off a roof with the key held: rolls"), RollsOnLanding(Falling, Ahead, Ahead));
+	TestFalse(TEXT("key let go: lands"), RollsOnLanding(Falling, FVector::ZeroVector, Ahead));
+	TestFalse(TEXT("straight down with the key held: nothing to roll with"), RollsOnLanding(FVector(100.0, 0.0, -900.0), Ahead, Ahead));
+	TestTrue(TEXT("steered a little aside: rolls"), RollsOnLanding(Falling, Turned(40.0), Ahead));
+	TestFalse(TEXT("steered away: lands"), RollsOnLanding(Falling, Turned(50.0), Ahead));
+	TestFalse(TEXT("carried sideways: lands"), RollsOnLanding(Turned(50.0) * 400.0, Ahead, Ahead));
+	TestFalse(TEXT("carried backwards: lands"), RollsOnLanding(-Falling, Ahead, Ahead));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARMovementCrouchSolesTest, "ActionRoguelike.Movement.CrouchSoles", AR_TEST_FLAGS)
 bool FARMovementCrouchSolesTest::RunTest(const FString& Parameters)
 {
