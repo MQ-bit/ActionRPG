@@ -115,6 +115,9 @@ private:
 	float AuthoredMaxPelvisOffset = 0.f;
 	bool bAuthoredFootTrace = true;
 
+	/** The player is in a landing roll. */
+	bool bRolling = false;
+
 	/** The graph's nodes that turn the legs the way the body moves, each with the clip speed (cm/s) from which it does. */
 	TArray<TPair<FAnimNode_OrientationWarping*, float>> LegTurners;
 

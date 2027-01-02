@@ -40,6 +40,19 @@ namespace ARMovement
 	/** A press this soon before the feet touch the floor jumps from there. */
 	constexpr float JumpBeforeLandingSeconds = 0.15f;
 
+	/** A landing roll travels this fast (cm/s) as its clip is made, and needs this much open floor ahead (cm). */
+	constexpr float RollClipSpeed = 500.f;
+	constexpr float RollRoomCm = 400.f;
+
+	/** Whether a hard landing rolls on: the body still moves, and both the way it goes and the way it is steered are within 45 degrees of where it faces. */
+	inline bool RollsOnLanding(const FVector& Velocity, const FVector& Push, const FVector& Facing)
+	{
+		constexpr double MinSpeed = 150.0;
+		const double Cone = FMath::Cos(FMath::DegreesToRadians(45.0));
+		return Velocity.Size2D() >= MinSpeed && FVector::DotProduct(Velocity.GetSafeNormal2D(), Facing) >= Cone
+			&& FVector::DotProduct(Push.GetSafeNormal2D(), Facing) >= Cone;
+	}
+
 	/** Whether the feet are over a top Height (cm) above them after Seconds in the air: on the last centimetres the edge is floor for the capsule's round bottom. */
 	inline bool FlightClears(double Height, double Seconds, double UpSpeed, double Gravity)
 	{

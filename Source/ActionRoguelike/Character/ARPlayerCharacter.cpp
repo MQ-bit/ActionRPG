@@ -212,6 +212,10 @@ void AARPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, u
 		{
 			GetMesh()->GetAnimInstance()->Montage_Stop(CrouchAnimCutBlendSeconds, SlideMontage);
 		}
+		else if (IsRolling())
+		{
+			StopAnimMontage();
+		}
 	}
 }
 
@@ -220,6 +224,10 @@ void AARPlayerCharacter::Landed(const FHitResult& Hit)
 	Super::Landed(Hit);
 	const float FallHeight = FallStartZ - GetActorLocation().Z;
 	ReportNoise(ARNoise::LandingRadius(FallHeight, LandingMinNoiseHeight, LandingMaxNoiseHeight, LandingMinNoiseRadius, LandingMaxNoiseRadius));
+	if (FallHeight >= HardLandingMinHeight && TryLandingRoll())
+	{
+		return;
+	}
 	if (HardLandingMontage && FallHeight >= HardLandingMinHeight)
 	{
 		CancelGunAim();
@@ -230,6 +238,30 @@ void AARPlayerCharacter::Landed(const FHitResult& Hit)
 		// The engine forgets a jump asked for before the body has changed to walking.
 		GetWorldTimerManager().SetTimerForNextTick(this, &AARPlayerCharacter::OnJumpInput);
 	}
+}
+
+bool AARPlayerCharacter::TryLandingRoll()
+{
+	const FVector Facing = GetActorForwardVector();
+	const FVector Feet = GetMesh()->GetSocketLocation(TEXT("foot_l")) - GetMesh()->GetSocketLocation(TEXT("foot_r"));
+	UAnimMontage* Roll = LandingRollMontages[FVector::DotProduct(Feet, Facing) >= 0.0 ? 0 : 1];
+	if (!Roll || IsDead() || bIsCrouched || UsesAimView() || LockOn->IsLockedOn() || !ARMovement::RollsOnLanding(GetVelocity(), GetHeldPush(), Facing)
+		|| !ARParkourProbe::ExitPathClear(*this, GetActorLocation(), Facing, ARMovement::RollRoomCm)
+		|| PlayAnimMontage(Roll, ARParkour::RunThroughPlayRate(GetVelocity().Size2D(), ARMovement::RollClipSpeed)) <= 0.f)
+	{
+		return false;
+	}
+	AbilitySystemComponent->AddLooseGameplayTag(TAG_State_Parkouring.GetTag());
+	FOnMontageBlendingOutStarted Done;
+	Done.BindWeakLambda(this, [this](UAnimMontage*, bool) { AbilitySystemComponent->RemoveLooseGameplayTag(TAG_State_Parkouring.GetTag()); });
+	GetMesh()->GetAnimInstance()->Montage_SetBlendingOutDelegate(Done, Roll);
+	return true;
+}
+
+bool AARPlayerCharacter::IsRolling() const
+{
+	const UAnimMontage* Montage = GetCurrentMontage();
+	return Montage && (Montage == LandingRollMontages[0] || Montage == LandingRollMontages[1]);
 }
 
 bool AARPlayerCharacter::IsBodyBusy() const
@@ -1306,7 +1338,7 @@ void AARPlayerCharacter::OnJumpInput()
 	{
 		bJumpPressedDuringParkour = true;
 		ParkourJumpPressTime = GetWorld()->GetTimeSeconds();
-		bJumpPressedOnTop = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() >= GaspTraversal->GetLedgeZ() - 5.0;
+		bJumpPressedOnTop = !IsRolling() && GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() >= GaspTraversal->GetLedgeZ() - 5.0;
 		ParkourBufferEnd = ParkourJumpPressTime + ParkourBufferSeconds;
 		StartParkourBuffer();
 		return;
