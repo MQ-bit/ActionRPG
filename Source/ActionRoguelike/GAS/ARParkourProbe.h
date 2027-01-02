@@ -44,6 +44,16 @@ struct FARHangLedge
 	TWeakObjectPtr<UPrimitiveComponent> Component;
 };
 
+/** A bar to swing from (ARBarSwing). */
+struct FARSwingBar
+{
+	/** Between the hands. */
+	FVector Middle = FVector::ZeroVector;
+	/** Across the bar, the way the body swings. */
+	FVector Forward = FVector::ForwardVector;
+	TWeakObjectPtr<UPrimitiveComponent> Component;
+};
+
 /** World queries of the parkour ability; the rules they feed (ARParkour::Classify and the rest) stay free of the world. */
 namespace ARParkourProbe
 {
@@ -88,6 +98,11 @@ namespace ARParkourProbe
 
 	/** Nothing is between the character and Center for its capsule. */
 	bool BodyPathClear(const ACharacter& Character, const FVector& Center);
+	/** The same from each of Centers to the next. */
+	bool BodyPathClear(const ACharacter& Character, std::initializer_list<FVector> Centers);
+
+	/** The bars that a body turned to Forward may swing from, in a box around Around with half the size Extent (ahead, aside, up). Their middle is where the body is along them. */
+	TArray<FARSwingBar> FindSwingBars(const ACharacter& Character, const FVector& Around, const FVector& Forward, const FVector& Extent);
 
 	/** Ledge has a top to stand on, and nothing is in the way there. */
 	bool ClimbPathClear(const ACharacter& Character, const FARHangLedge& Ledge);

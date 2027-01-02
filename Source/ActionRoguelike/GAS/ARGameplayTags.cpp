@@ -7,12 +7,14 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_Parkour, "Ability.Parkour", "Vault or
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_LedgeHang, "Ability.LedgeHang", "Jump to a ledge above, hang from it and climb up");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_NarrowPath, "Ability.NarrowPath", "Walk along a narrow ledge, through a narrow gap or over a beam");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_HoldWall, "Ability.HoldWall", "Climb a wall from hold to hold");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_BarSwing, "Ability.BarSwing", "Catch a bar, swing under it and fly on");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_Throw, "Ability.Throw", "Launch the held prop along the aimed arc");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Ability_StunGun, "Ability.StunGun", "Aim and shoot the stun gun");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Parkouring, "State.Parkouring", "Owner is vaulting or mantling");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Hanging, "State.Hanging", "Owner grabs, hangs from or climbs a ledge (always together with State.Parkouring)");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_NarrowPath, "State.NarrowPath", "Owner is on a narrow path (always together with State.Parkouring)");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_HoldWall, "State.HoldWall", "Owner climbs a wall of holds (always together with State.Parkouring)");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_BarSwing, "State.BarSwing", "Owner holds on to a bar (always together with State.Parkouring)");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Throwing, "State.Throwing", "Owner is launching a held prop");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_GunAiming, "State.GunAiming", "Owner aims the stun gun or has just shot it");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_State_Attacking, "State.Attacking", "Owner is currently attacking");

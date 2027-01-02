@@ -6,6 +6,7 @@
 #include "Algo/Sort.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Core/ARBarSwing.h"
 #include "Core/ARHoldWall.h"
 #include "Core/ARMovement.h"
 #include "Core/ARWallKick.h"
@@ -812,8 +813,64 @@ bool ARParkourProbe::FindTopOfHold(const ACharacter& Character, FARHangLedge& Ho
 
 bool ARParkourProbe::BodyPathClear(const ACharacter& Character, const FVector& Center)
 {
+	return BodyPathClear(Character, {Center});
+}
+
+bool ARParkourProbe::BodyPathClear(const ACharacter& Character, std::initializer_list<FVector> Centers)
+{
 	UWorld* World = Character.GetWorld();
-	return World && FProbeContext(Character, *World).PathClear(Character.GetActorLocation(), Center);
+	if (!World)
+	{
+		return false;
+	}
+	const FProbeContext Ctx(Character, *World);
+	FVector From = Character.GetActorLocation();
+	for (const FVector& Center : Centers)
+	{
+		if (!Ctx.PathClear(From, Center))
+		{
+			return false;
+		}
+		From = Center;
+	}
+	return true;
+}
+
+TArray<FARSwingBar> ARParkourProbe::FindSwingBars(const ACharacter& Character, const FVector& Around, const FVector& Forward, const FVector& Extent)
+{
+	TArray<FARSwingBar> Found;
+	UWorld* World = Character.GetWorld();
+	if (!World)
+	{
+		return Found;
+	}
+	constexpr double LevelAxisZ = 0.1;
+	TArray<FOverlapResult> Overlaps;
+	World->OverlapMultiByObjectType(Overlaps, Around, Forward.ToOrientationQuat(), FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllObjects),
+		FCollisionShape::MakeBox(Extent), FCollisionQueryParams(SCENE_QUERY_STAT(ARSwingBars), false, &Character));
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		UPrimitiveComponent* Component = Overlap.GetComponent();
+		if (!Component || !Component->ComponentHasTag(ARBarSwing::BarTag))
+		{
+			continue;
+		}
+		const FTransform& Place = Component->GetComponentTransform();
+		const FBoxSphereBounds Local = Component->CalcBounds(FTransform::Identity);
+		const FVector Half = Local.BoxExtent * Place.GetScale3D().GetAbs();
+		const EAxis::Type Longest = Half.X >= FMath::Max(Half.Y, Half.Z) ? EAxis::X : Half.Y >= Half.Z ? EAxis::Y : EAxis::Z;
+		const FVector Along = Place.GetUnitAxis(Longest);
+		const double Room = Half.GetMax() - ARBarSwing::HandsAside;
+		const FVector Across = FVector::CrossProduct(Along, FVector::UpVector).GetSafeNormal();
+		const double Facing = FVector::DotProduct(Across, Forward);
+		if (Room < 0.0 || FMath::Abs(Along.Z) > LevelAxisZ || FMath::Abs(Facing) < ARBarSwing::FacingBar)
+		{
+			continue;
+		}
+		const FVector Center = Place.TransformPosition(Local.Origin);
+		Found.Add({Center + Along * FMath::Clamp(FVector::DotProduct(Character.GetActorLocation() - Center, Along), -Room, Room), Across * FMath::Sign(Facing), Component});
+	}
+	return Found;
 }
 
 bool ARParkourProbe::ClimbPathClear(const ACharacter& Character, const FARHangLedge& Ledge)
