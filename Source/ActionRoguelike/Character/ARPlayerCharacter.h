@@ -88,6 +88,9 @@ public:
 	 */
 	bool IsSliding() const;
 
+	/** The camera is over the shoulder with the reticle on: aiming a throw, holding a prop or aiming the gun. */
+	bool UsesAimView() const;
+
 	/** In the roll of a hard landing, until it blends out. */
 	bool IsRolling() const;
 
@@ -269,9 +272,6 @@ protected:
 	/** ARThrowAt's path; bFollowsReticle: the throw goes where the reticle points when the prop leaves (an aimed release). */
 	void ThrowAt(const FVector& Target, bool bFollowsReticle);
 	void OnAimCanceled();
-
-	/** The camera is over the shoulder with the reticle on: aiming a throw, holding a prop or aiming the gun. */
-	bool UsesAimView() const;
 
 	/** Fire press draws the gun if it is away and aims it, the release shoots. Ignored while the body is busy. */
 	void OnFirePressed();

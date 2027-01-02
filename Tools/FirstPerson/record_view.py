@@ -1,7 +1,7 @@
 """Records the game's camera frame by frame while the player goes through view_cases.py (headless editor, PIE on L_Parkour).
 
 Run: Tools/FirstPerson/run_view_check.ps1 (editor must be closed). For looking closer: FPV_ONLY=<names, separated by ;> runs only those,
-FPV_FILM=<n> saves what the camera sees every nth frame, FPV_THIRD=1 records the third-person view for comparison, FPV_TRIAL=1 adds the moves of the trial player.
+FPV_FILM=<n> saves what the camera sees every nth frame, FPV_MOTION=<0 to 1> sets ar.FirstPerson.Motion, FPV_THIRD=1 records the third-person view for comparison, FPV_TRIAL=1 adds the moves of the trial player.
 """
 import builtins, json, os, sys, traceback
 import unreal as u
@@ -14,6 +14,7 @@ PART, PARTS = (int(number) for number in os.environ.get("FPV_PART", "0/1").split
 ONLY = [name for name in os.environ.get("FPV_ONLY", "").split(";") if name]
 FILM = int(os.environ.get("FPV_FILM", "0"))
 THIRD = os.environ.get("FPV_THIRD") == "1"
+MOTION = os.environ.get("FPV_MOTION", "")
 BASE_Z, LANE_GAP, WARM_UP = 3000.0, 1000.0, 30
 # Past the corners of the near plane (3 cm) at the widest view.
 NEAR_RADIUS = 5.0
@@ -120,6 +121,8 @@ def step(world):
             log("player %s, %s" % (player.get_class().get_name(), player.mesh.get_editor_property("visibility_based_anim_tick_option")))
             player.mesh.set_editor_property("visibility_based_anim_tick_option", u.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES)
             command("ar.FirstPerson %d" % (0 if THIRD else 1))
+            if MOTION:
+                command("ar.FirstPerson.Motion " + MOTION)
         S.update(frames=[], done=set())
     S["frame"] += 1
     if frame < 0:
@@ -134,7 +137,7 @@ def step(world):
     touched = u.SystemLibrary.sphere_overlap_components(world, camera, NEAR_RADIUS, [u.ObjectTypeQuery.OBJECT_TYPE_QUERY1, u.ObjectTypeQuery.OBJECT_TYPE_QUERY2], None, [player])
     # Flat and level: how close a wall is in front of the face, wherever the player looks.
     ahead = u.SystemLibrary.line_trace_single(world, camera, camera + player.get_actor_forward_vector() * 200.0, u.TraceTypeQuery.TRACE_TYPE_QUERY2, False, [player], u.DrawDebugTrace.NONE, True)
-    hands = [controller.project_world_location_to_screen(mesh.get_socket_location(bone), False) for bone in ("hand_l", "hand_r")]
+    hands = [controller.project_world_location_to_screen(mesh.get_socket_location(bone), False) for bone in ("hand_l", "hand_r", "middle_03_l", "middle_03_r")]
     size = controller.get_viewport_size()
     S["frames"].append({
         "cam": xyz(camera), "view": [round(view.pitch, 2), round(view.yaw, 2), round(view.roll, 2)], "control": [round(control.pitch, 2), round(control.yaw, 2)],

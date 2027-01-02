@@ -8,12 +8,14 @@
 #include "Animation/AnimNodeBase.h"
 #include "BonePose.h"
 #include "Character/ARCharacterMovementComponent.h"
+#include "Character/ARFirstPersonViewComponent.h"
 #include "Character/ARParkourIKComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ARCatch.h"
+#include "Core/ARFirstPerson.h"
 #include "Core/ARLedgeHang.h"
 #include "Core/ARMovement.h"
 #include "Core/ARParkour.h"
@@ -317,6 +319,10 @@ namespace
 		FPlane SoleFloor[2] = {FPlane(FVector::UpVector, 0.0), FPlane(FVector::UpVector, 0.0)};
 		/** Only out of the floor, never down onto it. */
 		bool bOnlyLiftsSoles = false;
+		/** The eyes (component space) the hands come into view of, with what weight, and how much (0 to 1) of a jump it is; set on the game thread. */
+		FTransform Eyes;
+		float EyeHandAlpha = 0.f;
+		float EyeHandAir = 0.f;
 
 		virtual bool Evaluate_WithRoot(FPoseContext& Output, FAnimNode_Base* InRootNode) override
 		{
@@ -328,7 +334,7 @@ namespace
 			if (!LedgeBox.IsValid)
 			{
 				const bool bClear = WallAlpha > 0.f && !WallNormal.IsNearlyZero();
-				if (!bClear && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f && PistolTwistAlpha <= 0.f && TurnStepAlpha <= 0.f && SoleAlpha[0] <= 0.f && SoleAlpha[1] <= 0.f
+				if (!bClear && EyeHandAlpha <= 0.f && HandAlpha[0] <= 0.f && HandAlpha[1] <= 0.f && LeanAngle <= 0.f && AirLegAlpha <= 0.f && TwistAlpha <= 0.f && PistolTwistAlpha <= 0.f && TurnStepAlpha <= 0.f && SoleAlpha[0] <= 0.f && SoleAlpha[1] <= 0.f
 					&& HandTurn[0].IsIdentity(0.f) && HandTurn[1].IsIdentity(0.f) && !UnfoldShare && UnfoldShift == 0.f && Pins[0].Alpha <= 0.f && Pins[1].Alpha <= 0.f)
 				{
 					bHasAirLeg = false;
@@ -344,6 +350,7 @@ namespace
 				LimitWaistTwists(Output.Pose);
 				StepFeet(Output.Pose);
 				PutSolesOnFloor(Output.Pose);
+				BringHandsIntoView(Output.Pose);
 				// The lean into the wall first, so the clearance can still take the head back out of it.
 				LeanIntoWall(Output.Pose);
 				if (bClear)
@@ -364,6 +371,7 @@ namespace
 			PutSolesOnFloor(Output.Pose);
 			// A move started holding a prop or a pistol: the twist limit eases out instead of snapping off.
 			LimitWaistTwists(Output.Pose);
+			BringHandsIntoView(Output.Pose);
 			// A parkour move started with the hands on the wall: they ease out into it instead of snapping.
 			LeanIntoWall(Output.Pose);
 			TouchWall(Output.Pose);
@@ -891,6 +899,42 @@ namespace
 		}
 
 		/** Puts each hand flat on the wall at TouchTarget, the elbow towards TouchElbow, blended by its HandAlpha. */
+		/** The run clips swing the hands below the view, palms in: both arms are solved to ARFirstPerson::HandInView, with the back of the hand to the eyes. */
+		void BringHandsIntoView(FCompactPose& Local) const
+		{
+			if (EyeHandAlpha <= 0.f)
+			{
+				return;
+			}
+			constexpr double MostReach = 0.92;
+			const FVector ElbowFromMiddle(0.0, 12.0, -30.0);
+			const FVector HandPointsFrom(-20.0, 28.0, -36.0);
+			const FVector BackOfHand(-0.1, 0.45, 0.9);
+			FCSPose<FCompactPose> Pose;
+			Pose.InitPose(Local);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FCompactPoseBoneIndex Upper = FindBone(Local, UpperArmBone[Side]);
+				const FCompactPoseBoneIndex Joint = FindBone(Local, LowerArmBone[Side]);
+				const FCompactPoseBoneIndex End = FindBone(Local, HandBone[Side]);
+				if (!Upper.IsValid() || !Joint.IsValid() || !End.IsValid() || Upper.GetInt() == 0)
+				{
+					continue;
+				}
+				const FVector Outward(1.0, Side == 0 ? -1.0 : 1.0, 1.0);
+				const FVector Root = Pose.GetComponentSpaceTransform(Upper).GetLocation();
+				const FVector Bend = Pose.GetComponentSpaceTransform(Joint).GetLocation();
+				const FTransform Hand = Pose.GetComponentSpaceTransform(End);
+				const double Arm = FVector::Dist(Root, Bend) + FVector::Dist(Bend, Hand.GetLocation());
+				const FVector Seen = ARFirstPerson::HandInView(Eyes.InverseTransformPosition(Hand.GetLocation()) * Outward, EyeHandAir);
+				// The hand is blended and not the turns of the arm: those take it round in a wide arc.
+				const FVector Target = FMath::Lerp(Hand.GetLocation(), Root + (Eyes.TransformPosition(Seen * Outward) - Root).GetClampedToMaxSize(MostReach * Arm), EyeHandAlpha);
+				const FVector Pole = FMath::Lerp(Bend, (Root + Target) * 0.5 + Eyes.TransformVectorNoScale(ElbowFromMiddle * Outward), EyeHandAlpha);
+				const FQuat Turned = ARMovement::PalmOnWall(PalmAxis[Side], FingerAxis[Side], Eyes.TransformVectorNoScale(BackOfHand * Outward), Eyes.TransformVectorNoScale((Seen - HandPointsFrom) * Outward));
+				SolveLimb(Local, Pose, Upper, Joint, End, Target, Pole, FQuat::Slerp(Hand.GetRotation(), Turned, EyeHandAlpha));
+			}
+		}
+
 		void TouchWall(FCompactPose& Local) const
 		{
 			const FTransform& Component = GetComponentTransform();
@@ -985,6 +1029,21 @@ void UARParkourIKAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateAirLegs(bActive, DeltaSeconds);
 	UpdateSoles(bActive, DeltaSeconds);
 	UpdateWaistTwist(bActive, DeltaSeconds);
+	UpdateHandsInView(DeltaSeconds);
+}
+
+void UARParkourIKAnimInstance::UpdateHandsInView(float DeltaSeconds)
+{
+	constexpr float InSeconds = 0.35f;
+	constexpr float OutSeconds = 0.2f;
+	const ACharacter* Character = Cast<ACharacter>(GetOwningActor());
+	const UARFirstPersonViewComponent* View = Character ? Character->FindComponentByClass<UARFirstPersonViewComponent>() : nullptr;
+	const TOptional<FTransform> Eyes = View ? View->GetEyesForHands() : TOptional<FTransform>();
+	FParkourIKProxy& Proxy = GetProxyOnGameThread<FParkourIKProxy>();
+	Proxy.Eyes = Eyes.Get(Proxy.Eyes);
+	EyeHandShare = FMath::FInterpConstantTo(EyeHandShare, Eyes ? 1.f : 0.f, DeltaSeconds, 1.f / (Eyes ? InSeconds : OutSeconds));
+	Proxy.EyeHandAlpha = FMath::SmoothStep(0.f, 1.f, EyeHandShare);
+	Proxy.EyeHandAir = FMath::FInterpConstantTo(Proxy.EyeHandAir, Character && Character->GetCharacterMovement()->IsFalling() ? 1.f : 0.f, DeltaSeconds, 1.f / InSeconds);
 }
 
 void UARParkourIKAnimInstance::UpdateWaistTwist(bool bParkourActive, float DeltaSeconds)

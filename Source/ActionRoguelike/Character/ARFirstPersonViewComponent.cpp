@@ -4,6 +4,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "Algo/AnyOf.h"
+#include "Animation/AnimInstance.h"
 #include "Camera/CameraTypes.h"
 #include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARPlayerCharacter.h"
@@ -18,16 +19,28 @@
 static TAutoConsoleVariable<bool> CVarFirstPerson(TEXT("ar.FirstPerson"), false, TEXT("1: the player looks from the character's eyes, 0: from behind. The view key changes it."));
 static TAutoConsoleVariable<float> CVarFieldOfView(TEXT("ar.FirstPerson.FieldOfView"), 0.f, TEXT("Horizontal field of view in first person (degrees); 0: the character's own."));
 static TAutoConsoleVariable<float> CVarHeadBob(TEXT("ar.FirstPerson.HeadBob"), 0.f, TEXT("How much of the head's bobbing the first-person view shows, 0 to 1."));
+static TAutoConsoleVariable<float> CVarMotion(TEXT("ar.FirstPerson.Motion"), 1.f, TEXT("How lively the first-person view is, 0 to 1: it tilts with the body, the hands come into view on the run, fast sights blur. 0: a level, calm view."));
 
 namespace
 {
 	const FName HeadBone(TEXT("head"));
 	/** Hidden with the head: its stump would stick into the view when the head bends back. */
 	const FName NeckBone(TEXT("neck_01"));
+	const FName ChestBone(TEXT("spine_05"));
 	/** From this near (cm) the head would fill the view. */
 	constexpr double HideHeadBelowCm = 60.0;
 	/** Reaches past the corners of the near plane at any allowed field of view. */
 	constexpr float EyeRadius = 7.f;
+
+	/** Length of the motion blur, as a share of an exposure: the engine's default, and that of a full sprint. */
+	constexpr float EngineBlur = 0.5f;
+	constexpr float SprintBlur = 0.9f;
+	constexpr double SprintSpeed = 720.0;
+
+	double GetMotion()
+	{
+		return FMath::Clamp(CVarMotion.GetValueOnGameThread(), 0.f, 1.f);
+	}
 
 	struct FLimb
 	{
@@ -61,6 +74,7 @@ void UARFirstPersonViewComponent::Apply(FMinimalViewInfo& View, float DeltaTime)
 	{
 		SteadyHead = {};
 		RoomToWall = {};
+		Tilt = {};
 		SetHeadHidden(false);
 		SetBodyHidden(false);
 		return;
@@ -96,10 +110,41 @@ void UARFirstPersonViewComponent::Apply(FMinimalViewInfo& View, float DeltaTime)
 	View.Location = FMath::Lerp(View.Location, Eyes, Share);
 	View.FOV = FMath::Lerp(View.FOV, WantedFieldOfView > 0.f ? FMath::Clamp(WantedFieldOfView, 60.f, 120.f) : FieldOfView, Share);
 	View.PerspectiveNearClipPlane = NearClipCm;
+	const double Motion = GetMotion();
+	View.Rotation.Roll += GetTilt(Head, bInMove, DeltaTime) * Motion * Share;
+	if (Motion > 0.0)
+	{
+		View.PostProcessBlendWeight = 1.f;
+		View.PostProcessSettings.bOverride_MotionBlurAmount = true;
+		View.PostProcessSettings.MotionBlurAmount = FMath::Lerp(EngineBlur, SprintBlur, Motion * Share * FMath::Min(Character.GetVelocity().Size() / SprintSpeed, 1.0));
+	}
+	EyesOnMesh = FTransform(FRotator(View.Rotation.Pitch * 0.5, View.Rotation.Yaw, 0.0), Eyes).GetRelativeTransform(Character.GetMesh()->GetComponentTransform());
 	SetHeadHidden(FVector::DistSquared(View.Location, Head) < FMath::Square(HideHeadBelowCm));
 	// On the way between the views the character itself hides its body.
 	SetBodyHidden(IsAtEyes() && IsInBody(Eyes));
 	UpdateShadowBody();
+}
+
+double UARFirstPersonViewComponent::GetTilt(const FVector& Head, bool bInMove, float DeltaTime)
+{
+	const AARPlayerCharacter& Character = GetCharacter();
+	const double Lean = ARFirstPerson::SideLean(Character.GetMesh()->GetBoneLocation(ChestBone), Head, Character.GetActorForwardVector());
+	// A level horizon to aim by.
+	return Tilt.Update(Character.UsesAimView() ? 0.0 : Lean, bInMove, DeltaTime);
+}
+
+TOptional<FTransform> UARFirstPersonViewComponent::GetEyesForHands() const
+{
+	// Between the fastest walk and the slowest run.
+	constexpr double RunSpeed = 300.0;
+	const AARPlayerCharacter& Character = GetCharacter();
+	const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
+	const UAbilitySystemComponent* AbilitySystem = Character.GetAbilitySystemComponent();
+	const bool bRuns = Movement->IsFalling() || Character.GetVelocity().SizeSquared2D() > FMath::Square(RunSpeed);
+	const UAnimInstance* Anim = Character.GetMesh()->GetAnimInstance();
+	const bool bArmsFree = !Character.UsesAimView() && !Character.bIsCrouched && !Character.IsSliding() && !AbilitySystem->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
+		&& !AbilitySystem->HasMatchingGameplayTag(TAG_State_Throwing.GetTag()) && Anim && !Anim->IsAnyMontagePlaying();
+	return IsAtEyes() && GetMotion() > 0.0 && bRuns && bArmsFree ? EyesOnMesh : TOptional<FTransform>();
 }
 
 double UARFirstPersonViewComponent::GetWantedBackFromWall(const FVector& Head) const
