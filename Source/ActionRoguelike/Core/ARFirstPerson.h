@@ -109,8 +109,8 @@ namespace ARFirstPerson
 		constexpr double ClipBackCm = -65.0;
 		constexpr double ClipFrontCm = 10.0;
 		constexpr double AirShare = 0.75;
-		const FVector Back(-5.0, 24.0, -42.0);
-		const FVector Front(26.0, 17.0, -18.0);
+		const FVector Back(0.0, 23.0, -36.0);
+		const FVector Front(27.0, 17.0, -17.0);
 		const double Swing = FMath::Clamp((Clip.X - ClipBackCm) / (ClipFrontCm - ClipBackCm), 0.0, 1.0);
 		return FMath::Lerp(Back, Front, FMath::Lerp(Swing, 1.0, InAir * AirShare));
 	}

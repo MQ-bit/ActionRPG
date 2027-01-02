@@ -239,8 +239,8 @@ bool FARFirstPersonTiltTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARFirstPersonHandsTest, "ActionRoguelike.FirstPerson.HandsInView", AR_TEST_FLAGS)
 bool FARFirstPersonHandsTest::RunTest(const FString& Parameters)
 {
-	// At 95 degrees across, 16:9.
-	const auto IsSeen = [](const FVector& Hand) { return Hand.X > 0.0 && FMath::Abs(Hand.Y) < 1.09 * Hand.X && FMath::Abs(Hand.Z) < 0.61 * Hand.X + 5.0; };
+	// At 95 degrees across, 16:9. The fingers reach 10 cm above the wrist.
+	const auto IsSeen = [](const FVector& Hand) { return Hand.X > 0.0 && FMath::Abs(Hand.Y) < 1.09 * Hand.X && FMath::Abs(Hand.Z) < 0.61 * Hand.X + 10.0; };
 	const FVector Forward = ARFirstPerson::HandInView(FVector(10.0, 20.0, -35.0), 0.0);
 	const FVector Behind = ARFirstPerson::HandInView(FVector(-50.0, 25.0, -60.0), 0.0);
 	TestTrue(TEXT("a hand that swings forward is seen"), IsSeen(Forward));
