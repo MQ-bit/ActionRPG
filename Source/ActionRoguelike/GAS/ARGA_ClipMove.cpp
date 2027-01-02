@@ -16,6 +16,8 @@
 namespace
 {
 	constexpr float MoveWithoutClipSeconds = 0.6f;
+	/** A free hand comes up from below the hips: a shorter blend throws it. */
+	constexpr float HandBackSeconds = 0.5f;
 }
 
 ACharacter* UARGA_ClipMove::GetCharacter() const
@@ -26,6 +28,7 @@ ACharacter* UARGA_ClipMove::GetCharacter() const
 UAnimMontage* UARGA_ClipMove::PlayClip(UAnimSequenceBase* Clip, float StartTime, float BlendIn, float BlendOutTrigger, float Rate, EMontageBlendMode BlendInMode)
 {
 	UAnimInstance* Anim = CurrentActorInfo->GetAnimInstance();
+	BlendIn = FMath::Max(BlendIn, static_cast<float>(HandBackTime - GetWorld()->GetTimeSeconds()));
 	UAnimMontage* Montage = Clip && Anim
 		? UAnimMontage::CreateSlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), BlendIn, BlendSeconds, 1.f, 1, BlendOutTrigger) : nullptr;
 	if (!Montage)
@@ -108,6 +111,28 @@ void UARGA_ClipMove::MoveWithoutClip(const FVector& Center, const FVector& Facin
 	Move->OnFinished.AddDynamic(this, &UARGA_ClipMove::HandleClipDone);
 	Move->OnBlocked.AddDynamic(this, &UARGA_ClipMove::HandleClipBroken);
 	Move->ReadyForActivation();
+}
+
+void UARGA_ClipMove::NotePush(int32 Side)
+{
+	if (Side != PushSide || GetPushedSeconds() <= 0.0)
+	{
+		PushSide = Side;
+		PushStartTime = GetWorld()->GetTimeSeconds();
+	}
+	LastPushTime = GetWorld()->GetTimeSeconds();
+}
+
+double UARGA_ClipMove::GetPushedSeconds() const
+{
+	const UWorld* World = GetWorld();
+	const double Now = World->GetTimeSeconds();
+	return Now - LastPushTime <= World->GetDeltaSeconds() * 1.5 ? FMath::Max(Now - PushStartTime, UE_DOUBLE_SMALL_NUMBER) : 0.0;
+}
+
+void UARGA_ClipMove::KeepHandFree()
+{
+	HandBackTime = GetWorld()->GetTimeSeconds() + HandBackSeconds;
 }
 
 void UARGA_ClipMove::HandleClipDone()

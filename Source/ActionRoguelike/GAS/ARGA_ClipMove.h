@@ -50,9 +50,25 @@ protected:
 
 	void MoveWithoutClip(const FVector& Center, const FVector& Facing);
 
+	/** Every frame a move key is held: to which side it leads, 0 for none. */
+	void NotePush(int32 Side);
+
+	/** How long (s) the side of the last NotePush has been held; 0 once it is not. */
+	double GetPushedSeconds() const;
+
 	ACharacter* GetCharacter() const;
 
 	static constexpr float BlendSeconds = 0.2f;
+
+	/** How long (s) a key is held at a gap before the body gets ready to leap over it: shorter, and a tap there or a leap pressed at once would twitch. */
+	static constexpr float ReadyAfterSeconds = 0.15f;
+
+	/** One hand hangs free, ready for a leap. Called as long as it does: the clip after that takes its time to bring it back up, unless it is one that starts so. */
+	void KeepHandFree();
+	void StartWithFreeHand() { HandBackTime = 0.0; }
+
+	int32 PushSide = 0;
+	double PushStartTime = 0.0;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAbilityTask_PlayMontageAndWait> ClipTask;
@@ -63,4 +79,8 @@ private:
 
 	UFUNCTION()
 	void HandleClipBroken();
+
+	double LastPushTime = 0.0;
+	/** When (world s) a hand that was free holds on again. */
+	double HandBackTime = 0.0;
 };

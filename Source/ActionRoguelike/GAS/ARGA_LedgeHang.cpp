@@ -59,10 +59,6 @@ namespace
 	constexpr float ShimmyChainBlendSeconds = 0.1f;
 	/** The same for a corner clip, at both its ends: it gets up to speed sooner. */
 	constexpr float CornerChainSeconds = 0.03f;
-	/** How long (s) the key is held at the end of the ledge before the body gets ready to leap: shorter, and a tap there or a leap pressed at once would twitch. */
-	constexpr float ReadyAfterSeconds = 0.15f;
-	/** Out of that pose the free hand comes up from below the hips: a shorter blend throws it. */
-	constexpr float ReadyEndSeconds = 0.5f;
 	/** Play rate of the steps after the first while the key is held, and of a step that a pressed key waits for. */
 	constexpr float ShimmyHeldRate = 1.3f;
 	constexpr float ShimmyHurryRate = 1.5f;
@@ -539,26 +535,20 @@ void UARGA_LedgeHang::IgnoreWalls(double Aside)
 	}
 }
 
-void UARGA_LedgeHang::Hang(float BlendIn)
+void UARGA_LedgeHang::Hang()
 {
 	Phase = EPhase::Hanging;
 	UCharacterMovementComponent* Movement = GetCharacter()->GetCharacterMovement();
 	// The move without a clip ends walking.
 	Movement->SetMovementMode(MOVE_Flying);
 	Movement->StopMovementImmediately();
-	PlayLoop(HangAnim, BlendIn);
+	PlayLoop(HangAnim, BlendSeconds);
 }
 
 void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 {
-	const double Now = GetWorld()->GetTimeSeconds();
 	const int32 Side = ARLedgeHang::ShimmySide(Direction, Ledge.Inward);
-	if (Side != PushSide || GetPushedSeconds() <= 0.0)
-	{
-		PushSide = Side;
-		PushStartTime = Now;
-	}
-	LastPushTime = Now;
+	NotePush(Side);
 	if (Phase == EPhase::Leaping && PushStartTime <= LeapStartTime && GetLeapTime() < SideLeapHeldCuts)
 	{
 		return;
@@ -577,14 +567,6 @@ void UARGA_LedgeHang::Shimmy(const FVector& Direction)
 	{
 		GetReady(Side);
 	}
-}
-
-double UARGA_LedgeHang::GetPushedSeconds() const
-{
-	// Shimmy is called every frame while a key is held.
-	const UWorld* World = GetWorld();
-	const double Now = World->GetTimeSeconds();
-	return Now - LastPushTime <= World->GetDeltaSeconds() * 1.5 ? FMath::Max(Now - PushStartTime, UE_DOUBLE_SMALL_NUMBER) : 0.0;
 }
 
 void UARGA_LedgeHang::GetReady(int32 Side)
@@ -612,9 +594,10 @@ void UARGA_LedgeHang::StayReady()
 	}
 	if (PushSide != StepSide || GetPushedSeconds() <= 0.0)
 	{
-		Hang(ReadyEndSeconds);
+		Hang();
 		return;
 	}
+	KeepHandFree();
 	GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UARGA_LedgeHang::StayReady);
 }
 
@@ -635,7 +618,7 @@ void UARGA_LedgeHang::PlayStep(int32 Side)
 {
 	const bool bChained = Phase == EPhase::Shimmying && Side == StepSide;
 	const float StartTime = !bChained ? 0.f : bStepTurnsCorner ? CornerChainSeconds : ShimmyChainStart;
-	const float BlendIn = Phase == EPhase::Hanging ? ShimmyBlendSeconds : Phase == EPhase::Leaping ? BlendSeconds : Phase == EPhase::Readying ? ReadyEndSeconds : ShimmyChainBlendSeconds;
+	const float BlendIn = Phase == EPhase::Hanging ? ShimmyBlendSeconds : Phase == EPhase::Leaping ? BlendSeconds : ShimmyChainBlendSeconds;
 	Phase = EPhase::Shimmying;
 	StepSide = Side;
 	if (UAnimMontage* Montage = PlayClip(StepClip, StartTime, BlendIn, ShimmyBlendOutTrigger, bChained && !bStepTurnsCorner ? ShimmyHeldRate : 1.f))
@@ -841,6 +824,10 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 	const float StartTime = bReady ? ReadyLeapStart : bUp ? UpStart : 0.f;
 	// Out of a leap, or ready for one, the body hangs under one hand.
 	const float BlendIn = Phase == EPhase::Leaping || Phase == EPhase::Readying || StartTime > 0.f ? BlendSeconds : ShimmyBlendSeconds;
+	if (bReady)
+	{
+		StartWithFreeHand();
+	}
 	Phase = EPhase::Leaping;
 	MoveOnTime = bAside ? SideLeapPressCuts : 0.f;
 	bLeapsUp = bUp;
@@ -1010,6 +997,7 @@ void UARGA_LedgeHang::OnMoveDone()
 	}
 	else if (Phase == EPhase::Readying)
 	{
+		StartWithFreeHand();
 		PlayReady(ReadyWaits, ShimmyChainBlendSeconds);
 	}
 	else if (Phase == EPhase::Climbing)
