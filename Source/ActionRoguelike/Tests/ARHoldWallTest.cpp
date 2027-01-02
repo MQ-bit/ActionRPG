@@ -95,6 +95,16 @@ namespace
 			Tick(0.8f);
 		}
 
+		void Hold(double X, double Y, float Seconds)
+		{
+			for (float Time = 0.f; Time < Seconds && IsOn(); Time += 0.02f)
+			{
+				Player->ARMove(X, Y);
+				Tick(0.02f);
+			}
+			Tick(0.1f);
+		}
+
 		void Leap(double X, double Y)
 		{
 			Ability()->Leap(FVector2D(X, Y));
@@ -233,8 +243,6 @@ bool FARHoldWallClimbTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("back to the first hold"), F.HoldsAt(0, 200));
 	F.Push(0, 1);
 	TestTrue(TEXT("up"), F.HoldsAt(0, 267));
-	F.Push(0, 1);
-	TestTrue(TEXT("no hold in reach and no top here"), F.HoldsAt(0, 267));
 
 	// Pressed during a move, a leap waits for its end.
 	F.Player->ARMove(0, -1);
@@ -351,7 +359,9 @@ bool FARHoldWallLeaveTest::RunTest(const FString& Parameters)
 	F.Push(0, 1);
 	TestTrue(TEXT("one higher"), F.HoldsAt(0, 267));
 	F.Leap(0, -1);
-	TestFalse(TEXT("jump with down held lets go"), F.IsOn());
+	TestTrue(TEXT("jump with down held goes down as down alone does"), F.HoldsAt(0, 200));
+	F.Push(0, 1);
+	F.Ability()->LetGo();
 	F.Tick(1.f);
 	TestTrue(TEXT("lands"), F.Mode() == MOVE_Walking && F.FeetZ() < 5.0);
 
@@ -376,7 +386,60 @@ bool FARHoldWallCatchInAirTest::RunTest(const FString& Parameters)
 	F.Player->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 	TestTrue(TEXT("caught in the air"), F.Grab() && F.HoldsAt(0, 334));
 	F.Push(0, -1);
-	TestTrue(TEXT("no floor near enough to step down to"), F.HoldsAt(0, 334));
+	TestFalse(TEXT("down lets go with nothing below"), F.IsOn());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARHoldWallFarHoldsTest, "ActionRoguelike.HoldWall.FarHolds", AR_TEST_FLAGS)
+bool FARHoldWallFarHoldsTest::RunTest(const FString& Parameters)
+{
+	FARHoldWallFixture F;
+	if (!F.Init(*this))
+	{
+		return false;
+	}
+	// 95 and 145 apart: too far for a step, near enough for a leap.
+	for (const double TopZ : {290.0, 385.0, 530.0, 597.0})
+	{
+		F.AddHold(0, TopZ);
+	}
+	F.AddHold(180, 530);
+	TestTrue(TEXT("grabs"), F.Grab() && F.HoldsAt(0, 290));
+	F.Hold(0, 1, 4.f);
+	TestTrue(TEXT("up held leaps from hold to hold"), F.HoldsAt(0, 597));
+	F.Hold(0, -1, 3.f);
+	TestTrue(TEXT("down held stops over a wide gap"), F.HoldsAt(0, 530));
+	F.Hold(1, 0, 1.f);
+	TestTrue(TEXT("a gap to the side needs the jump"), F.HoldsAt(0, 530));
+	F.Leap(1, 0);
+	TestTrue(TEXT("and gets over with it"), F.HoldsAt(180, 530));
+	F.Leap(-1, 0);
+	F.Hold(0, -1, 2.f);
+	TestTrue(TEXT("a new press of down leaps once"), F.HoldsAt(0, 385));
+	F.Push(1, -1);
+	TestTrue(TEXT("a slanting press neither leaps nor lets go"), F.HoldsAt(0, 385));
+	F.Push(0, -1);
+	TestTrue(TEXT("and once more"), F.HoldsAt(0, 290));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARHoldWallLetGoBelowTest, "ActionRoguelike.HoldWall.LetGoBelow", AR_TEST_FLAGS)
+bool FARHoldWallLetGoBelowTest::RunTest(const FString& Parameters)
+{
+	FARHoldWallFixture F;
+	if (!F.Init(*this))
+	{
+		return false;
+	}
+	// The feet end 70 over the floor: a small drop, but still one that only a press starts.
+	F.AddHold(0, 268);
+	F.AddHold(0, 335);
+	TestTrue(TEXT("grabs"), F.Grab() && F.HoldsAt(0, 268));
+	F.Push(0, 1);
+	F.Hold(0, -1, 2.f);
+	TestTrue(TEXT("down held stops at the lowest hold"), F.HoldsAt(0, 268));
+	F.Hold(0, -1, 0.1f);
+	TestFalse(TEXT("a new press lets go"), F.IsOn());
 	return true;
 }
 

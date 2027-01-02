@@ -26,6 +26,7 @@ CLIPS.update({
     "WallJumpInPlace": "Traversal_Movement_Jump_InPlace_to_Wall_Climb_4Limbs_Hold_Idle",
     "WallStartJumpfromRunning": WALL_CLIMB + "Start_Jump_fromRunning",
     "LeapUp": "Traversal_Climb_Leap_Up",
+    "LeapDown": "Traversal_Climb_ReleaseGrip_Recover_Hold",
     "LeapLeft": "Traversal_Climb_Leap_Left",
     "LeapRight": "Traversal_Climb_Leap_Right",
 })
@@ -34,6 +35,7 @@ WALL = 43.0
 # See LEAPS in import_ledge_hang.py.
 LEAPS = {
     "LeapUp": ((0.0, 0.3, 0.6, 1.0), "b", "l", (0, 0, 134), 0, 11, 3, 6),
+    "LeapDown": ((0.2, 0.2, 0.4, 0.55), "b", "b", (0, 0, -134), 0, 12, 9, 11),
     "LeapLeft": ((0.2, 0.767, 1.033, 1.333), "r", "l", (180, 0, 0), 0, 11, 9, 6),
     "LeapRight": ((0.2, 0.767, 1.033, 1.333), "l", "r", (-180, 0, 0), 0, 11, 9, 6),
 }
@@ -240,8 +242,8 @@ def bake():
     save("Top", "BracedClimb", frames, True)
 
     for name, how in LEAPS.items():
-        frames = leap_frames(name, how, idle, None if name == "LeapUp" else swing_on(how[2], idle), wall=WALL)
-        save(name, name, frames, name == "LeapUp")
+        up_down = name in ("LeapUp", "LeapDown")
+        save(name, name, leap_frames(name, how, idle, None if up_down else swing_on(how[2], idle), wall=WALL), up_down)
 
 
 def run():

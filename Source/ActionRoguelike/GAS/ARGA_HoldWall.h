@@ -83,10 +83,14 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
-	/** Every frame a move key is held (X right, Y forward): takes the next hold that way, climbs onto the top or steps down to the floor. */
-	void Climb(const FVector2D& Keys);
+	/**
+	 * Every frame a move key is held (X right, Y forward): takes the next hold that way, climbs onto the top or steps down to the floor. Up leaps to a hold past
+	 * the reach of a step too. Down does so only for a new press, which also lets go where nothing is below: a held key must not end in a fall.
+	 * @return It did something: the same press is not new any more.
+	 */
+	bool Climb(const FVector2D& Keys, bool bNewPress);
 
-	/** To a hold past the reach of a step, or else to the next one; down lets go. During a move it waits for its end. */
+	/** To a hold past the reach of a step, or else what a new press of the keys alone does. During a move it waits for its end. */
 	void Leap(const FVector2D& Keys);
 
 	void LetGo();
@@ -171,10 +175,10 @@ private:
 	bool HasReachedHold() const;
 	bool CanMoveOn() const;
 	bool TakeHold(const FVector2D& Way, bool bLeap);
-	/** From the hold at the edge of the top, if this is one. */
-	void ClimbOntoTop();
-	/** From the lowest hold: with the clip where the floor is right under the body, and by letting go where it is a little lower. */
-	void StepOff();
+	/** Up from the hold at the edge of the top, or down from the lowest one: a step to the floor, or for a new press straight down a fall. */
+	bool Leave(const FVector2D& Way, bool bNewPress);
+	bool ClimbOntoTop();
+	bool StepOff();
 	void Hold();
 	void StopInAir();
 	/** Plays the clip of Moves that goes nearest to Offset, so that the feet end at Feet. A body that comes with a Velocity brakes from it on the way. */

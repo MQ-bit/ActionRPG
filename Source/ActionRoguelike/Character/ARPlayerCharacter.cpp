@@ -470,7 +470,8 @@ void AARPlayerCharacter::UpdateHangKeys(float DeltaSeconds)
 	UARGA_LedgeHang* LedgeHang = AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()) ? FindAbility<UARGA_LedgeHang>() : nullptr;
 	// Input comes every frame while a key is held.
 	const bool bHeld = FMath::Abs(LastMoveInput.Y) > 0.2 && GetWorld()->GetTimeSeconds() - LastMoveInputTime < DeltaSeconds * 1.5;
-	bHangUpDownReady = LedgeHang && (bHangUpDownReady || !bHeld);
+	const bool bHanging = LedgeHang || AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag());
+	bHangUpDownReady = bHanging && (bHangUpDownReady || !bHeld);
 
 	if (HangDownWaitLeft > 0.f)
 	{
@@ -901,7 +902,10 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag()))
 	{
-		FindAbility<UARGA_HoldWall>()->Climb(FVector2D(X, Y));
+		if (FindAbility<UARGA_HoldWall>()->Climb(FVector2D(X, Y), bHangUpDownReady))
+		{
+			bHangUpDownReady = false;
+		}
 		return;
 	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Hanging.GetTag()))
