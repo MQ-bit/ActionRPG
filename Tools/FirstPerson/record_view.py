@@ -1,13 +1,13 @@
 """Records the game's camera frame by frame while the player goes through view_cases.py (headless editor, PIE on L_Parkour).
 
 Run: Tools/FirstPerson/run_view_check.ps1 (editor must be closed). For looking closer: FPV_ONLY=<names, separated by ;> runs only those,
-FPV_FILM=<n> saves what the camera sees every nth frame, FPV_THIRD=1 records the third-person view for comparison.
+FPV_FILM=<n> saves what the camera sees every nth frame, FPV_THIRD=1 records the third-person view for comparison, FPV_TRIAL=1 adds the moves of the trial player.
 """
 import builtins, json, os, sys, traceback
 import unreal as u
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from view_cases import CASES as ALL
+from view_cases import CASES, TRIAL
 
 OUT = os.environ["FPV_OUT"]
 PART, PARTS = (int(number) for number in os.environ.get("FPV_PART", "0/1").split("/"))
@@ -18,6 +18,7 @@ BASE_Z, LANE_GAP, WARM_UP = 3000.0, 1000.0, 30
 # Past the corners of the near plane (3 cm) at the widest view.
 NEAR_RADIUS = 5.0
 BONES = ["head", "neck_01", "spine_05", "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "hand_l", "hand_r"]
+ALL = CASES + (TRIAL if os.environ.get("FPV_TRIAL") == "1" else [])
 CASES = [case for case in ALL if not ONLY or case["name"] in ONLY][PART::PARTS]
 S = {"state": "load", "ticks": 0, "run": 0, "frame": 0, "records": [], "time": -1.0}
 
@@ -65,6 +66,16 @@ def place(world):
             strip = block(y, case["blocks"][0][0] - 8, 8, top - 12, top)
             strip.set_editor_property("component_tags", ["LedgeHold"])
             strip.set_collision_profile_name("IgnoreOnlyPawn")
+        for right, top in case["climb_holds"]:
+            hold = block(y, case["blocks"][0][0] - 14, 14, top - 8, top, right - 20, right + 20)
+            hold.set_editor_property("component_tags", ["ClimbHold"])
+            hold.set_collision_profile_name("IgnoreOnlyPawn")
+        for front, top in case["bars"]:
+            bar = block(y, front - 3, 6, top - 3, top + 3, -150.0, 150.0)
+            bar.set_editor_property("component_tags", ["SwingBar"])
+            bar.set_editor_property("use_default_collision", False)
+            bar.set_collision_enabled(u.CollisionEnabled.QUERY_ONLY)
+            bar.set_collision_response_to_all_channels(u.CollisionResponseType.ECR_IGNORE)
         if case["path"]:
             narrow_path(y, *case["path"])
     if FILM:
@@ -106,7 +117,7 @@ def step(world):
     command = lambda text: u.SystemLibrary.execute_console_command(world, text, controller)
     if S["frame"] == 0:
         if S["run"] == 0:
-            log("player %s" % player.get_class().get_name())
+            log("player %s, %s" % (player.get_class().get_name(), player.mesh.get_editor_property("visibility_based_anim_tick_option")))
             player.mesh.set_editor_property("visibility_based_anim_tick_option", u.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES)
             command("ar.FirstPerson %d" % (0 if THIRD else 1))
         S.update(frames=[], done=set())

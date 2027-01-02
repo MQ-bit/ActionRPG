@@ -68,6 +68,18 @@ namespace ARFirstPerson
 		return FMath::SmoothStep(0.f, 1.f, Blend);
 	}
 
+	enum class ERide : uint8
+	{
+		/** Walks or stands, with nothing else going on. */
+		OnFoot,
+		/** In the air, in a move, in a slide. */
+		InMove,
+		/** Swings on a bar: the head flies to and fro and the eyes only trail it. */
+		OnBar,
+		/** Climbs holds: the raised arms lift the shoulders around the eyes within a few frames. */
+		OnHolds,
+	};
+
 	/**
 	 * Follows the head without its bobbing, as two parts. The feet carry the view: rigidly along the ground, softly over stairs. The head over the
 	 * feet moves it only slowly: the clips duck the head by 40 cm at the start of a run. One spring for both either floats up after the last stair
@@ -75,17 +87,23 @@ namespace ARFirstPerson
 	 */
 	struct FSteadyHead
 	{
-		/** Tall: height (cm) of the stance. bOnFoot: walks or stands, with nothing else going on. */
-		FVector Update(const FVector& Head, const FVector& Feet, double Tall, bool bOnFoot, float DeltaTime)
+		/** Tall: height (cm) of the stance. */
+		FVector Update(const FVector& Head, const FVector& Feet, double Tall, ERide Ride, float DeltaTime)
 		{
+			const bool bOnFoot = Ride == ERide::OnFoot;
+			const bool bSwings = Ride == ERide::OnBar;
 			constexpr double CloseStiffness = 12.0;
 			constexpr double StairStiffness = 6.0;
 			constexpr double BobStiffness = 2.5;
+			constexpr double SwingStiffness = 10.0;
+			constexpr double RiseStiffness = 16.0;
 			constexpr double ChangeRate = 5.0;
 			constexpr double ClimbRate = 10.0;
 			constexpr double TakeOffShare = 0.3;
 			constexpr double BobCm = 6.0;
 			constexpr double SunkCm = 15.0;
+			constexpr double RiseFromCm = 2.0;
+			constexpr double RiseFullCm = 10.0;
 			// Some clips throw the head by 15 cm in two frames (cm/s²).
 			constexpr double MostHeadPush = 10000.0;
 
@@ -141,9 +159,18 @@ namespace ARFirstPerson
 			SpringTo(FeetView, FeetViewSpeed, Feet, Along, FMath::Lerp(StairStiffness, CloseStiffness, InMove), DeltaTime);
 
 			// Eyes that stay below the head end up between the shoulders; above it they are only tall.
-			const double Sunk = FMath::GetMappedRangeValueClamped(FVector2D(BobCm, SunkCm), FVector2D(0.0, 1.0), Neck.Z - NeckView.Z);
+			const double Below = Neck.Z - NeckView.Z;
+			const double Sunk = FMath::GetMappedRangeValueClamped(FVector2D(BobCm, SunkCm), FVector2D(0.0, 1.0), Below);
+			const double Lift = Ride != ERide::OnHolds ? 0.0 : InMove * FMath::GetMappedRangeValueClamped(FVector2D(RiseFromCm, RiseFullCm), FVector2D(0.0, 1.0), Below);
 			NeckRate = FMath::VInterpConstantTo(NeckRate, NeckMove / DeltaTime, DeltaTime, MostHeadPush);
-			SpringTo(NeckView, NeckSpeed, Neck, NeckRate * InMove, FMath::Lerp(BobStiffness, CloseStiffness, FMath::Max(InMove, Sunk)), DeltaTime);
+			const double Stiffness = bSwings ? SwingStiffness : FMath::Lerp(BobStiffness, CloseStiffness, FMath::Max(InMove, Sunk));
+			const FVector Rate = bSwings ? FVector::ZeroVector : NeckRate * InMove;
+			double Height = NeckView.Z;
+			double Rise = NeckSpeed.Z;
+			SpringTo(NeckView, NeckSpeed, Neck, Rate, Stiffness, DeltaTime);
+			SpringTo(Height, Rise, Neck.Z, Rate.Z, FMath::Lerp(Stiffness, RiseStiffness, Lift), DeltaTime);
+			NeckView.Z = Height;
+			NeckSpeed.Z = Rise;
 			return FeetView + NeckView;
 		}
 

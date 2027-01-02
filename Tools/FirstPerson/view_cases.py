@@ -24,10 +24,10 @@ GAP = [(500, 600, 0, 300, 23, 300), (500, 600, 0, 300, -300, -29)]
 GAP_PATH = ("GAP", [(500, 0, 0), (1100, 0, 0)])
 
 
-def case(name, kind, keys, blocks=(), at=0.0, seconds=None, view=(-10.0, 0.0), look=None, height=0.0, path=None, holds=()):
+def case(name, kind, keys, blocks=(), at=0.0, seconds=None, view=(-10.0, 0.0), look=None, height=0.0, path=None, holds=(), climb_holds=(), bars=()):
     """keys: (from s, to s, command), held when the command is a move. press "ARJump@<cm>" happens that far before the first block.
-    holds: tops of the strips for the hands on the first block. look: function of the time to the view's (pitch, yaw), for a player who moves the mouse."""
-    return {"name": name, "kind": kind, "keys": keys, "blocks": list(blocks), "at": at, "seconds": seconds or (6.0 if kind == "steady" else 3.0), "view": view, "look": look, "height": height, "path": path, "holds": holds}
+    holds: tops of the strips for the hands on the first block. climb_holds: (right, top) of the holds on it. bars: (front, top) of the bars across the lane. look: function of the time to the view's (pitch, yaw), for a player who moves the mouse."""
+    return {"name": name, "kind": kind, "keys": keys, "blocks": list(blocks), "at": at, "seconds": seconds or (6.0 if kind == "steady" else 3.0), "view": view, "look": look, "height": height, "path": path, "holds": holds, "climb_holds": climb_holds, "bars": bars}
 
 
 FORWARD = (0.0, 99.0, "ARMove 0 1")
@@ -101,4 +101,38 @@ CASES = [
     case("switch while jogging", "switch", [FORWARD, (1.0, 1.0, "ARToggleView"), (2.0, 2.0, "ARToggleView")]),
     case("switch while hanging", "switch", [(0.5, 0.5, "ARJump"), (2.0, 2.0, "ARToggleView"), (3.0, 3.0, "ARToggleView")], WALL[300], at=520.0, seconds=4.0, view=(20.0, 0.0)),
     case("switch in a climb", "switch", [FORWARD, jump(200), (1.5, 1.5, "ARToggleView"), (2.2, 2.2, "ARToggleView")], WALL[300], seconds=3.5, view=(20.0, 0.0)),
+]
+
+# The moves only the trial player has (run_view_check.ps1 -Trial).
+HOLD_WALL = [(600, 400, 0, 468)]
+COLUMNS = [(right, top) for right in (-52, 52) for top in (200, 267, 334, 401, 468)]
+WIDE_HOLDS = [(right, top) for right in (0, 180) for top in (200, 292, 436)]
+
+
+def bars(count, far=300):
+    """From a roof to one that is so far along the bars. The bars hang 250 cm above the first."""
+    beyond = 450 * (count - 1)
+    return {"blocks": [(1350 + beyond, 3000, far - 300, far), (-300, 900, 0, 300)], "bars": [(930 + 450 * i, 550) for i in range(count)], "height": 300.0}
+
+
+def aside(time):
+    """To the right and back, hanging."""
+    return -10.0, 90.0 * max(0.0, min((time - 2.2) / 0.3, 1.0, (3.4 - time) / 0.3))
+
+
+TRIAL = [
+    case("bar jog", "move", [FORWARD, jump(770)], seconds=4.0, **bars(1)),
+    case("bar sprint", "move", [SPRINT, FORWARD, jump(770)], seconds=4.0, **bars(1)),
+    case("three bars", "move", [FORWARD, jump(1670)], seconds=6.0, **bars(3)),
+    case("bar, hang and go on", "move", [(0.0, 1.4, "ARMove 0 1"), jump(770), (3.8, 99.0, "ARMove 0 1")], seconds=6.5, **bars(1)),
+    case("bar, hang and look aside", "move", [(0.0, 1.4, "ARMove 0 1"), jump(770)], seconds=4.5, look=aside, **bars(1)),
+    case("bar overhead", "move", [(0.5, 0.5, "ARJump"), (2.0, 99.0, "ARMove 0 1")], seconds=4.5, bars=[(0, 290)]),
+    case("bar and roll", "move", [FORWARD, jump(770)], seconds=4.5, **bars(1, 0)),
+    case("roll 300 jog", "air", [FORWARD], ROOF[300], height=300.0),
+    case("roll 300 sprint", "air", [SPRINT, FORWARD], ROOF[300], height=300.0),
+    case("holds up", "move", [(0.5, 0.5, "ARJump"), (2.0, 99.0, "ARMove 0 1")], HOLD_WALL, at=520.0, seconds=7.0, view=(35.0, 0.0), climb_holds=COLUMNS),
+    case("holds around", "move", [(0.5, 0.5, "ARJump"), (2.0, 2.2, "ARMove 1 0"), (3.2, 3.4, "ARMove -1 1"), (4.4, 4.6, "ARMove 0 -1")], HOLD_WALL, at=520.0, seconds=6.0, view=(20.0, 0.0), climb_holds=COLUMNS),
+    case("holds, run at", "move", [FORWARD, jump(150)], HOLD_WALL, seconds=4.0, view=(20.0, 0.0), climb_holds=COLUMNS),
+    case("holds, ready and leap aside", "move", [(0.5, 0.5, "ARJump"), (2.0, 4.0, "ARMove 1 0"), (3.3, 3.3, "ARJump")], HOLD_WALL, at=520.0, seconds=5.0, view=(20.0, 0.0), climb_holds=WIDE_HOLDS),
+    case("holds, leap up and down", "move", [(0.5, 0.5, "ARJump"), (2.0, 3.0, "ARMove 0 1"), (4.5, 4.7, "ARMove 0 -1")], HOLD_WALL, at=520.0, seconds=6.0, view=(20.0, 0.0), climb_holds=WIDE_HOLDS),
 ]

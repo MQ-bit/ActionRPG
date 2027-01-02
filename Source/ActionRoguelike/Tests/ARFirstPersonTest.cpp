@@ -8,6 +8,7 @@
 #include "AIController.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraTypes.h"
+#include "Character/ARFirstPersonViewComponent.h"
 #include "Character/ARPlayerCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/ARFirstPerson.h"
@@ -32,7 +33,7 @@ namespace
 		{
 			const FVector Feet(RunSpeed * Time, 0.0, 0.0);
 			const FVector Head = Feet + FVector(20.0, 0.0, 160.0 + 4.0 * FMath::Sin(Time * 2.0 * UE_DOUBLE_PI * 3.0));
-			const FVector View = Steady.Update(Head, Feet, 180.0, true, DeltaTime);
+			const FVector View = Steady.Update(Head, Feet, 180.0, ARFirstPerson::ERide::OnFoot, DeltaTime);
 			if (Time > 2.0)
 			{
 				Lowest = FMath::Min(Lowest, View.Z);
@@ -40,6 +41,25 @@ namespace
 			}
 		}
 		return Highest - Lowest;
+	}
+
+	/** The hardest push (cm/s in one frame) the eyes get from a head that swings to and fro by 45 cm on a bar. */
+	double SwingJolt(ARFirstPerson::ERide Ride)
+	{
+		constexpr float DeltaTime = 1.f / 60.f;
+		ARFirstPerson::FSteadyHead Steady;
+		double LastX = 0.0;
+		double LastAlong = 0.0;
+		double Jolt = 0.0;
+		for (int32 Frame = 0; Frame < 180; ++Frame)
+		{
+			const double X = Steady.Update(FVector(45.0 * FMath::Sin(Frame * DeltaTime * 8.0), 0.0, 150.0), FVector::ZeroVector, 180.0, Ride, DeltaTime).X;
+			const double Along = (X - LastX) / DeltaTime;
+			Jolt = Frame > 30 ? FMath::Max(Jolt, FMath::Abs(Along - LastAlong)) : 0.0;
+			LastX = X;
+			LastAlong = Along;
+		}
+		return Jolt;
 	}
 
 	/** The setting is global: a test must not leave it on for the next one. */
@@ -91,7 +111,7 @@ bool FARFirstPersonSteadyHeadTest::RunTest(const FString& Parameters)
 		{
 			Feet += Move;
 			const FVector Before = View;
-			View = Steady.Update(Feet + Neck, Feet, Tall, bOnFoot, DeltaTime);
+			View = Steady.Update(Feet + Neck, Feet, Tall, bOnFoot ? ERide::OnFoot : ERide::InMove, DeltaTime);
 			const FVector NewSpeed = (View - Before) / DeltaTime;
 			Jolt = FMath::Max(Jolt, FMath::Abs(NewSpeed.Z - Speed.Z));
 			Speed = NewSpeed;
@@ -154,13 +174,25 @@ bool FARFirstPersonSteadyHeadTest::RunTest(const FString& Parameters)
 	for (int32 Frame = 0; Frame < 90; ++Frame)
 	{
 		const double Thrown = Frame < 60 ? 0.0 : Frame == 60 ? 7.0 : 15.0;
-		const double X = Steady.Update(FVector(20.0 - Thrown, 0.0, 160.0), FVector::ZeroVector, 180.0, false, DeltaTime).X;
+		const double X = Steady.Update(FVector(20.0 - Thrown, 0.0, 160.0), FVector::ZeroVector, 180.0, ERide::InMove, DeltaTime).X;
 		const double Along = (X - LastX) / DeltaTime;
 		Jolt = Frame > 1 ? FMath::Max(Jolt, FMath::Abs(Along - LastAlong)) : 0.0;
 		LastX = X;
 		LastAlong = Along;
 	}
 	TestTrue(FString::Printf(TEXT("a clip that throws the head back by 15 cm in two frames jolts the view by %.0f"), Jolt), Jolt < 100.0);
+	const double Close = SwingJolt(ERide::InMove);
+	const double Trailing = SwingJolt(ERide::OnBar);
+	TestTrue(FString::Printf(TEXT("on a bar the eyes trail the head: %.0f instead of %.0f"), Trailing, Close), Trailing < Close * 0.7);
+
+	Steady = {};
+	double Sunk = 0.0;
+	for (int32 Frame = 0; Frame < 90; ++Frame)
+	{
+		const double Height = 142.0 + 47.0 * FMath::Clamp((Frame - 60) / 5.0, 0.0, 1.0);
+		Sunk = FMath::Max(Sunk, Height - Steady.Update(FVector(0.0, 0.0, Height), FVector::ZeroVector, 180.0, ERide::OnHolds, DeltaTime).Z);
+	}
+	TestTrue(FString::Printf(TEXT("on holds a head that shoots up by 47 cm in five frames leaves the eyes at most %.1f cm below"), Sunk), Sunk < 22.0);
 	FRoomToWall Room;
 	TestTrue(TEXT("a wall that appears in one frame does not throw the eyes back"), Room.Update(25.0, DeltaTime) < 1.0);
 	return true;
@@ -220,6 +252,21 @@ bool FARFirstPersonSwitchTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the body is not"), Mesh->IsVisible());
 	TestTrue(TEXT("a dot to hold on to"), Player->GetReticle() == EARReticle::Dot);
 	TestTrue(TEXT("the body faces the view"), Player->GetCharacterMovement()->bUseControllerDesiredRotation);
+
+	UARFirstPersonViewComponent* EyesOnBody = Player->FindComponentByClass<UARFirstPersonViewComponent>();
+	const auto PutEyes = [&](double Forward, double Up)
+	{
+		const UClass* Class = UARFirstPersonViewComponent::StaticClass();
+		FindFProperty<FFloatProperty>(Class, TEXT("EyeForward"))->SetPropertyValue_InContainer(EyesOnBody, Forward);
+		FindFProperty<FFloatProperty>(Class, TEXT("EyeUp"))->SetPropertyValue_InContainer(EyesOnBody, Up);
+		Look(0.1f);
+	};
+	const FVector ToShoulder = Mesh->GetBoneLocation(TEXT("clavicle_l")) - Mesh->GetBoneLocation(TEXT("head"));
+	PutEyes(ToShoulder | Player->GetActorForwardVector(), ToShoulder.Z);
+	TestFalse(TEXT("eyes that are inside a shoulder do not show it"), Mesh->IsVisible());
+	TestTrue(TEXT("the hidden body keeps moving"), Mesh->VisibilityBasedAnimTickOption == EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones);
+	PutEyes(10.0, 10.0);
+	TestTrue(TEXT("out of it the body is there again"), Mesh->IsVisible());
 
 	Player->ARToggleView();
 	const FMinimalViewInfo Back = Look(0.5f);

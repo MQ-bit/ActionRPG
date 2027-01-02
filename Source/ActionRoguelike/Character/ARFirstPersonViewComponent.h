@@ -34,10 +34,13 @@ public:
 
 private:
 	void SetHeadHidden(bool bHide);
+	void SetBodyHidden(bool bHide);
 	void UpdateShadowBody();
 	/** How far (cm) the eyes should be back from the wall in front of the head. */
 	double GetWantedBackFromWall(const FVector& Head) const;
 	FVector KeepOutOfWalls(const FVector& Head, const FVector& Eyes) const;
+	/** The eyes would see the inside of a shoulder or an arm. */
+	bool IsInBody(const FVector& Eyes) const;
 	AARPlayerCharacter& GetCharacter() const;
 
 	/** Horizontal, in degrees. `ar.FirstPerson.FieldOfView` overrides it. */
@@ -67,4 +70,5 @@ private:
 	ARFirstPerson::FRoomToWall RoomToWall;
 	float Blend = 0.f;
 	bool bHeadHidden = false;
+	bool bBodyHidden = false;
 };
