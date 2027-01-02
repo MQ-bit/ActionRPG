@@ -100,6 +100,12 @@ def finger_bend(mesh):
     return round(most, 1)
 
 
+def thumb_off(mesh, side):
+    """How far the thumb stands off the first finger at its root (deg)."""
+    at = lambda bone: mesh.get_socket_location("%s_%s" % (bone, side))
+    return round(u.MathLibrary.deg_acos((at("thumb_02") - at("thumb_01")).normal().dot((at("index_02") - at("index_01")).normal())), 1)
+
+
 def film(world, case, frame, manager):
     camera = u.GameplayStatics.get_actor_of_class(world, u.SceneCapture2D)
     capture = camera.get_component_by_class(u.SceneCaptureComponent2D)
@@ -155,7 +161,7 @@ def step(world):
         "speed": round(player.get_velocity().length(), 1), "clip": montage.get_name() if montage else "", "in_wall": bool(touched), "shown": mesh.is_visible(), "fov": round(manager.get_fov_angle(), 2),
         "ahead": round(ahead.to_tuple()[3], 1) if ahead else 999.0,
         "bones": [xyz(mesh.get_socket_location(bone)) for bone in BONES],
-        "fingers": finger_bend(mesh), "hands": [bool(at) and 0 <= at.x <= size[0] and 0 <= at.y <= size[1] for at in hands]})
+        "fingers": finger_bend(mesh), "thumbs": [thumb_off(mesh, side) for side in "lr"], "hands": [bool(at) and 0 <= at.x <= size[0] and 0 <= at.y <= size[1] for at in hands]})
     if FILM and frame % FILM == 0:
         film(world, case, frame, manager)
     if case["look"]:
