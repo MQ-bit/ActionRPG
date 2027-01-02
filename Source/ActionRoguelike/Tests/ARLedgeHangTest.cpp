@@ -1461,6 +1461,40 @@ bool FARLedgeHangLeapTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangLeapOnTest, "ActionRoguelike.LedgeHang.HeldKeyLeapsOn", AR_TEST_FLAGS)
+bool FARLedgeHangLeapOnTest::RunTest(const FString& Parameters)
+{
+	FARLedgeHangFixture F;
+	if (!F.Init(*this, AARPlayerCharacter::StaticClass())) { return false; }
+	F.AddWall(570.f);
+	for (const float TopZ : {300.f, 390.f, 480.f})
+	{
+		F.AddHold(0.f, TopZ);
+	}
+	const auto HoldUp = [&F](float Seconds)
+	{
+		for (float Time = 0.f; Time < Seconds && F.HasHangTags(); Time += 0.02f)
+		{
+			F.HoldKeys(0.f, 1.f, 0.02f);
+		}
+		F.Tick(1.5f);
+	};
+	const auto HangsFrom = [&F](double TopZ) { return F.Ability()->IsOnLedge() && FMath::IsNearlyEqual(F.FeetZ(), TopZ - ARLedgeHang::LedgeAboveFeet, 1.0); };
+	if (!TestTrue(TEXT("hangs"), F.HangAtOrigin())) { return false; }
+	HoldUp(5.f);
+	TestTrue(TEXT("without the cut: one leap a press"), HangsFrom(390.0));
+
+	CastFieldChecked<FFloatProperty>(UARGA_LedgeHang::StaticClass()->FindPropertyByName(TEXT("UpLeapCuts")))->SetPropertyValue_InContainer(F.Ability(), 0.9f);
+	F.Ability()->LetGo();
+	F.Tick(1.5f);
+	TestTrue(TEXT("hangs again"), F.HangAtOrigin());
+	HoldUp(0.1f);
+	TestTrue(TEXT("a tap: one ledge"), HangsFrom(390.0));
+	HoldUp(6.f);
+	TestTrue(TEXT("held: over the rest and onto the wall"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), 570.0, 4.0));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARLedgeHangReadyTest, "ActionRoguelike.LedgeHang.ReadyToLeap", AR_TEST_FLAGS)
 bool FARLedgeHangReadyTest::RunTest(const FString& Parameters)
 {
