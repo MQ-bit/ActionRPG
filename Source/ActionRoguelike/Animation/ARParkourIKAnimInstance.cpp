@@ -190,6 +190,12 @@ namespace
 	const FVector PalmAxis[2] = {FVector(0.f, -1.f, 0.f), FVector(0.f, 1.f, 0.f)};
 	const FVector FingerAxis[2] = {FVector(1.f, 0.f, 0.f), FVector(-1.f, 0.f, 0.f)};
 	const FName FingerBone[2] = {TEXT("middle_03_l"), TEXT("middle_03_r")};
+	const FName OpenFingerBone[2][4][3] = {
+		{{TEXT("index_01_l"), TEXT("index_02_l"), TEXT("index_03_l")}, {TEXT("middle_01_l"), TEXT("middle_02_l"), TEXT("middle_03_l")},
+			{TEXT("ring_01_l"), TEXT("ring_02_l"), TEXT("ring_03_l")}, {TEXT("pinky_01_l"), TEXT("pinky_02_l"), TEXT("pinky_03_l")}},
+		{{TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r")}, {TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r")},
+			{TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r")}, {TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r")}}};
+	const FName ThumbBone[2][3] = {{TEXT("thumb_01_l"), TEXT("thumb_02_l"), TEXT("thumb_03_l")}, {TEXT("thumb_01_r"), TEXT("thumb_02_r"), TEXT("thumb_03_r")}};
 	/** From the last joint of the middle finger to its tip. */
 	constexpr float FingertipCm = 2.5f;
 	/** Leaves a wrist that lies exactly on a face of the ledge outside it after the conversion back to local rotations. */
@@ -908,8 +914,6 @@ namespace
 			}
 			constexpr double MostReach = 0.92;
 			const FVector ElbowFromMiddle(0.0, 12.0, -30.0);
-			const FVector HandPointsFrom(-20.0, 28.0, -36.0);
-			const FVector BackOfHand(-0.1, 0.45, 0.9);
 			FCSPose<FCompactPose> Pose;
 			Pose.InitPose(Local);
 			for (int32 Side = 0; Side < 2; ++Side)
@@ -926,12 +930,41 @@ namespace
 				const FVector Bend = Pose.GetComponentSpaceTransform(Joint).GetLocation();
 				const FTransform Hand = Pose.GetComponentSpaceTransform(End);
 				const double Arm = FVector::Dist(Root, Bend) + FVector::Dist(Bend, Hand.GetLocation());
-				const FVector Seen = ARFirstPerson::HandInView(Eyes.InverseTransformPosition(Hand.GetLocation()) * Outward, EyeHandAir);
+				const ARFirstPerson::FSeenHand Seen = ARFirstPerson::HandInView(Eyes.InverseTransformPosition(Hand.GetLocation()) * Outward, EyeHandAir);
 				// The hand is blended and not the turns of the arm: those take it round in a wide arc.
-				const FVector Target = FMath::Lerp(Hand.GetLocation(), Root + (Eyes.TransformPosition(Seen * Outward) - Root).GetClampedToMaxSize(MostReach * Arm), EyeHandAlpha);
+				const FVector Target = FMath::Lerp(Hand.GetLocation(), Root + (Eyes.TransformPosition(Seen.Wrist * Outward) - Root).GetClampedToMaxSize(MostReach * Arm), EyeHandAlpha);
 				const FVector Pole = FMath::Lerp(Bend, (Root + Target) * 0.5 + Eyes.TransformVectorNoScale(ElbowFromMiddle * Outward), EyeHandAlpha);
-				const FQuat Turned = ARMovement::PalmOnWall(PalmAxis[Side], FingerAxis[Side], Eyes.TransformVectorNoScale(BackOfHand * Outward), Eyes.TransformVectorNoScale((Seen - HandPointsFrom) * Outward));
+				const FQuat Turned = ARMovement::PalmOnWall(PalmAxis[Side], FingerAxis[Side], Eyes.TransformVectorNoScale(Seen.Back * Outward), Eyes.TransformVectorNoScale(Seen.Fingers * Outward));
 				SolveLimb(Local, Pose, Upper, Joint, End, Target, Pole, FQuat::Slerp(Hand.GetRotation(), Turned, EyeHandAlpha));
+				OpenFingers(Local, Side);
+			}
+		}
+
+		/** The clips run with half-closed hands, which look like claws from this near. */
+		void OpenFingers(FCompactPose& Local, int32 Side) const
+		{
+			// The rest keeps a little of the clip's life in the fingers.
+			constexpr float OpenShare = 0.85f;
+			// The fingers of the reference pose are slightly bent: this much at each joint straightens them.
+			constexpr double StraightenDegrees[3] = {12.0, 12.0, 8.0};
+			const double SpreadDegrees = FMath::Lerp(-2.0, 8.0, double(EyeHandAir));
+			const auto Open = [&](FName Name, const FQuat& Turn)
+			{
+				const FCompactPoseBoneIndex Bone = FindBone(Local, Name);
+				if (Bone.IsValid())
+				{
+					const FQuat Opened = Local.GetBoneContainer().GetRefPoseTransform(Bone).GetRotation() * Turn;
+					Local[Bone].SetRotation(FQuat::Slerp(Local[Bone].GetRotation(), Opened, EyeHandAlpha * OpenShare));
+				}
+			};
+			for (int32 Part = 0; Part < 3; ++Part)
+			{
+				Open(ThumbBone[Side][Part], FQuat::Identity);
+				for (int32 Finger = 0; Finger < 4; ++Finger)
+				{
+					const double Aside = Part == 0 ? (Finger - 1.5) * SpreadDegrees : 0.0;
+					Open(OpenFingerBone[Side][Finger][Part], FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(StraightenDegrees[Part])) * FQuat(FVector::YAxisVector, FMath::DegreesToRadians(Aside)));
+				}
 			}
 		}
 
@@ -1036,6 +1069,7 @@ void UARParkourIKAnimInstance::UpdateHandsInView(float DeltaSeconds)
 {
 	constexpr float InSeconds = 0.35f;
 	constexpr float OutSeconds = 0.2f;
+	constexpr float LandedSeconds = 0.6f;
 	const ACharacter* Character = Cast<ACharacter>(GetOwningActor());
 	const UARFirstPersonViewComponent* View = Character ? Character->FindComponentByClass<UARFirstPersonViewComponent>() : nullptr;
 	const TOptional<FTransform> Eyes = View ? View->GetEyesForHands() : TOptional<FTransform>();
@@ -1043,7 +1077,8 @@ void UARParkourIKAnimInstance::UpdateHandsInView(float DeltaSeconds)
 	Proxy.Eyes = Eyes.Get(Proxy.Eyes);
 	EyeHandShare = FMath::FInterpConstantTo(EyeHandShare, Eyes ? 1.f : 0.f, DeltaSeconds, 1.f / (Eyes ? InSeconds : OutSeconds));
 	Proxy.EyeHandAlpha = FMath::SmoothStep(0.f, 1.f, EyeHandShare);
-	Proxy.EyeHandAir = FMath::FInterpConstantTo(Proxy.EyeHandAir, Character && Character->GetCharacterMovement()->IsFalling() ? 1.f : 0.f, DeltaSeconds, 1.f / InSeconds);
+	const bool bInAir = Character && Character->GetCharacterMovement()->IsFalling();
+	Proxy.EyeHandAir = FMath::FInterpConstantTo(Proxy.EyeHandAir, bInAir ? 1.f : 0.f, DeltaSeconds, 1.f / (bInAir ? InSeconds : LandedSeconds));
 }
 
 void UARParkourIKAnimInstance::UpdateWaistTwist(bool bParkourActive, float DeltaSeconds)

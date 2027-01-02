@@ -283,13 +283,21 @@ bool FARFirstPersonNodTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARFirstPersonHandsTest, "ActionRoguelike.FirstPerson.HandsInView", AR_TEST_FLAGS)
 bool FARFirstPersonHandsTest::RunTest(const FString& Parameters)
 {
-	// At 95 degrees across, 16:9. The fingers reach 10 cm above the wrist.
-	const auto IsSeen = [](const FVector& Hand) { return Hand.X > 0.0 && FMath::Abs(Hand.Y) < 1.09 * Hand.X && FMath::Abs(Hand.Z) < 0.61 * Hand.X + 10.0; };
-	const FVector Forward = ARFirstPerson::HandInView(FVector(10.0, 20.0, -35.0), 0.0);
-	const FVector Behind = ARFirstPerson::HandInView(FVector(-50.0, 25.0, -60.0), 0.0);
+	// At 95 degrees across, 16:9.
+	const auto IsSeen = [](const ARFirstPerson::FSeenHand& Hand)
+	{
+		constexpr double FingersCm = 15.0;
+		const FVector Tip = Hand.Wrist + Hand.Fingers.GetSafeNormal() * FingersCm;
+		return Tip.X > 0.0 && FMath::Abs(Tip.Y) < 1.09 * Tip.X && FMath::Abs(Tip.Z) < 0.61 * Tip.X;
+	};
+	const ARFirstPerson::FSeenHand Forward = ARFirstPerson::HandInView(FVector(10.0, 20.0, -35.0), 0.0);
+	const ARFirstPerson::FSeenHand Behind = ARFirstPerson::HandInView(FVector(-50.0, 25.0, -60.0), 0.0);
+	const ARFirstPerson::FSeenHand InAir = ARFirstPerson::HandInView(FVector(-50.0, 25.0, -60.0), 1.0);
 	TestTrue(TEXT("a hand that swings forward is seen"), IsSeen(Forward));
 	TestFalse(TEXT("one that swings back is not"), IsSeen(Behind));
-	TestTrue(TEXT("in the air it stays up"), IsSeen(ARFirstPerson::HandInView(FVector(-50.0, 25.0, -60.0), 1.0)));
+	TestTrue(TEXT("in the air it stays up"), IsSeen(InAir));
+	TestTrue(TEXT("its fingers point ahead and up"), Forward.Fingers.X > 0.5 && Forward.Fingers.Z > 0.3);
+	TestTrue(TEXT("the palm faces inward on the run and down in the air"), Forward.Back.Y > Forward.Back.Z && InAir.Back.Z > InAir.Back.Y);
 	return true;
 }
 
