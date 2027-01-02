@@ -899,7 +899,7 @@ namespace
 		}
 
 		/** Puts each hand flat on the wall at TouchTarget, the elbow towards TouchElbow, blended by its HandAlpha. */
-		/** The run clips swing the hands below the view: both arms are solved to ARFirstPerson::HandInView. The wrists keep the clip's bend. */
+		/** The run clips swing the hands below the view, palms in: both arms are solved to ARFirstPerson::HandInView, with the back of the hand to the eyes. */
 		void BringHandsIntoView(FCompactPose& Local) const
 		{
 			if (EyeHandAlpha <= 0.f)
@@ -908,6 +908,8 @@ namespace
 			}
 			constexpr double MostReach = 0.92;
 			const FVector ElbowFromMiddle(0.0, 12.0, -30.0);
+			const FVector HandPointsFrom(-20.0, 28.0, -36.0);
+			const FVector BackOfHand(-0.1, 0.45, 0.9);
 			FCSPose<FCompactPose> Pose;
 			Pose.InitPose(Local);
 			for (int32 Side = 0; Side < 2; ++Side)
@@ -924,12 +926,11 @@ namespace
 				const FVector Bend = Pose.GetComponentSpaceTransform(Joint).GetLocation();
 				const FTransform Hand = Pose.GetComponentSpaceTransform(End);
 				const double Arm = FVector::Dist(Root, Bend) + FVector::Dist(Bend, Hand.GetLocation());
-				const FVector Seen = Eyes.TransformPosition(ARFirstPerson::HandInView(Eyes.InverseTransformPosition(Hand.GetLocation()) * Outward, EyeHandAir) * Outward);
-				const FVector Target = Root + (Seen - Root).GetClampedToMaxSize(MostReach * Arm);
+				const FVector Seen = ARFirstPerson::HandInView(Eyes.InverseTransformPosition(Hand.GetLocation()) * Outward, EyeHandAir);
+				const FVector Target = Root + (Eyes.TransformPosition(Seen * Outward) - Root).GetClampedToMaxSize(MostReach * Arm);
 				const FVector Pole = (Root + Target) * 0.5 + Eyes.TransformVectorNoScale(ElbowFromMiddle * Outward);
-				const FQuat Wrist = Local[End].GetRotation();
-				SolveLimb(Local, Pose, Upper, Joint, End, Target, Pole, Hand.GetRotation(), EyeHandAlpha);
-				Local[End].SetRotation(Wrist);
+				const FQuat Turned = ARMovement::PalmOnWall(PalmAxis[Side], FingerAxis[Side], Eyes.TransformVectorNoScale(BackOfHand * Outward), Eyes.TransformVectorNoScale((Seen - HandPointsFrom) * Outward));
+				SolveLimb(Local, Pose, Upper, Joint, End, Target, Pole, Turned, EyeHandAlpha);
 			}
 		}
 
