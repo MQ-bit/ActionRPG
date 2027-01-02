@@ -236,6 +236,50 @@ bool FARFirstPersonTiltTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARFirstPersonNodTest, "ActionRoguelike.FirstPerson.NodsWithTheBody", AR_TEST_FLAGS)
+bool FARFirstPersonNodTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("an upright head does not lean"), ARFirstPerson::ForwardLean(FVector::ZeroVector, FVector(0.0, 10.0, 30.0), FVector::ForwardVector), 0.0);
+	TestTrue(TEXT("a head in front of the chest leans forward"), ARFirstPerson::ForwardLean(FVector::ZeroVector, FVector(30.0, 0.0, 30.0), FVector::ForwardVector) > 40.0);
+
+	// A run leans 40 degrees, a few more at each step. It jumps after two seconds, is in the air for 0.8 and bows by 40 more for 0.3 at the landing.
+	struct FRun
+	{
+		double Steps = 0.0;
+		double Up = 0.0;
+		double Down = 0.0;
+		double Fastest = 0.0;
+		double Last = 0.0;
+	};
+	const auto Run = [](float FramesPerSecond, bool bLevel)
+	{
+		const float Step = 1.f / FramesPerSecond;
+		ARFirstPerson::FNod Nod;
+		FRun Out;
+		for (float Time = 0.f; Time < 5.f; Time += Step)
+		{
+			const bool bInAir = Time >= 2.f && Time < 2.8f;
+			const double Bow = Time >= 2.8f && Time < 3.1f ? 40.0 : 0.0;
+			const double Before = Out.Last;
+			Out.Last = Nod.Update(40.0 + 4.0 * FMath::Sin(Time * 2.0 * UE_DOUBLE_PI * 3.0) + Bow, bInAir ? 400.0 - 1000.0 * (Time - 2.0) : 0.0, false, bInAir, bLevel, Step);
+			Out.Fastest = FMath::Max(Out.Fastest, FMath::Abs(Out.Last - Before) * FramesPerSecond);
+			Out.Steps = Time > 1.f && Time < 2.f ? FMath::Max(Out.Steps, FMath::Abs(Out.Last)) : Out.Steps;
+			Out.Up = bInAir ? FMath::Max(Out.Up, Out.Last) : Out.Up;
+			Out.Down = Time >= 2.8f ? FMath::Max(Out.Down, -Out.Last) : Out.Down;
+		}
+		return Out;
+	};
+	const FRun Jump = Run(60.f, false);
+	TestTrue(FString::Printf(TEXT("the steps hardly rock it: %.2f degrees"), Jump.Steps), Jump.Steps < 0.3);
+	TestTrue(FString::Printf(TEXT("it looks up on the way up: %.1f"), Jump.Up), Jump.Up > 2.0);
+	TestTrue(FString::Printf(TEXT("and bows at the landing: %.1f"), Jump.Down), Jump.Down > 5.0 && Jump.Down <= 12.0);
+	TestTrue(FString::Printf(TEXT("without a flick: %.0f degrees/s"), Jump.Fastest), Jump.Fastest <= 90.0);
+	TestTrue(TEXT("and comes back up by itself"), FMath::Abs(Jump.Last) < 0.5);
+	TestTrue(TEXT("at any frame rate"), FMath::Abs(Run(30.f, false).Down - Run(144.f, false).Down) < 1.0);
+	TestEqual(TEXT("aiming, the view stays where the player points it"), Run(60.f, true).Down, 0.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARFirstPersonHandsTest, "ActionRoguelike.FirstPerson.HandsInView", AR_TEST_FLAGS)
 bool FARFirstPersonHandsTest::RunTest(const FString& Parameters)
 {
@@ -271,8 +315,9 @@ bool FARFirstPersonSwitchTest::RunTest(const FString& Parameters)
 	}
 	USkeletalMeshComponent* Mesh = Player->GetMesh();
 	Mesh->SetSkeletalMeshAsset(Body);
-	Player->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
 	Controller->Possess(Player);
+	// After Possess, which puts it back to the default mode: a fall nods the view.
+	Player->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
 
 	constexpr float DeltaTime = 1.f / 60.f;
 	const auto Look = [&](float Seconds)

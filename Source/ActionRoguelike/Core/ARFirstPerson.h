@@ -100,6 +100,63 @@ namespace ARFirstPerson
 		double InMove = 0.0;
 	};
 
+	/** How far (degrees) the head leans forward over the chest, for a body that faces Forward. */
+	inline double ForwardLean(const FVector& Chest, const FVector& Head, const FVector& Forward)
+	{
+		const FVector Neck = Head - Chest;
+		return FMath::RadiansToDegrees(FMath::Atan2(Neck | Forward, Neck.Z));
+	}
+
+	/**
+	 * Nods the view by a share of how much farther than usual the body leans forward: it bows at a landing and over a fence and comes back up by
+	 * itself. In the air the view follows the jump instead, up and then down. Running barely shows, or every step would rock the picture.
+	 */
+	struct FNod
+	{
+		/** In degrees, up is positive. RiseSpeed: cm/s. */
+		double Update(double Lean, double RiseSpeed, bool bInMove, bool bInAir, bool bLevel, float DeltaTime)
+		{
+			constexpr double FootShare = 0.1;
+			constexpr double LooseShare = 1.0;
+			constexpr double SmallLean = 15.0;
+			constexpr double UsualRate = 1.5;
+			constexpr double LoosenRate = 8.0;
+			constexpr double SettleRate = 2.5;
+			constexpr double AirDegrees = 10.0;
+			constexpr double AirSpeed = 400.0;
+			constexpr double MostDegrees = 12.0;
+			constexpr double MostTurnRate = 90.0;
+			constexpr double Stiffness = 16.0;
+			if (!bKnowsUsual)
+			{
+				bKnowsUsual = true;
+				Usual = Lean;
+			}
+			if (DeltaTime > 0.f)
+			{
+				const bool bLoose = bInMove || bInAir;
+				Usual = FMath::Lerp(Lean, Usual, FMath::Exp(-UsualRate * DeltaTime));
+				Loose = FMath::Lerp(bLoose ? 1.0 : 0.0, Loose, FMath::Exp(-(bLoose ? LoosenRate : SettleRate) * DeltaTime));
+				InAir = FMath::Lerp(bInAir ? 1.0 : 0.0, InAir, FMath::Exp(-LoosenRate * DeltaTime));
+				const double More = Lean - Usual;
+				const double Bow = FMath::Lerp(FootShare, LooseShare, Loose) * More * FMath::Abs(More) / (FMath::Abs(More) + SmallLean);
+				const double Wanted = FMath::Lerp(-Bow, AirDegrees * FMath::Tanh(RiseSpeed / AirSpeed), InAir);
+				Aim = FMath::FInterpConstantTo(Aim, bLevel ? 0.0 : MostDegrees * FMath::Tanh(Wanted / MostDegrees), DeltaTime, MostTurnRate);
+				SpringTo(Degrees, Speed, Aim, 0.0, Stiffness, DeltaTime);
+			}
+			return Degrees;
+		}
+
+	private:
+		double Degrees = 0.0;
+		double Speed = 0.0;
+		double Aim = 0.0;
+		double Usual = 0.0;
+		double Loose = 0.0;
+		double InAir = 0.0;
+		bool bKnowsUsual = false;
+	};
+
 	/**
 	 * Where a running or jumping hand goes to be seen, from the eyes (cm: forward, outward, up). Clip is where the clip has it: the swing keeps its
 	 * rhythm and only comes up into the view. InAir (0 to 1): both hands stay up.
