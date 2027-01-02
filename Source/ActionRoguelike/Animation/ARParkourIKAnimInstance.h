@@ -95,6 +95,10 @@ private:
 
 	void UpdateFoot(int32 Side, const class UARParkourIKComponent* IK, float DeltaSeconds);
 
+	/** Running and jumping in first person, the hands swing where the eyes see them. */
+	void UpdateHandsInView(float DeltaSeconds);
+	float EyeHandShare = 0.f;
+
 	/** 0..1 weight of the locomotion wall clearance (lean back, limbs out), eased in and out; see UpdateWallClearance. */
 	float WallAlpha = 0.f;
 

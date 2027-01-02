@@ -8,7 +8,7 @@ import json, math, sys
 FPS = 60.0
 # The criterion each number belongs to, and the most it may be. Why these values: the README.
 LIMITS = {
-    "turned": 0.1,      # A1: view away from where the player points it (deg), roll included
+    "turned": 0.1,      # A1: view away from where the player points it (deg)
     "forced": 240.0,    # A2: turn of the view that the player did not ask for (deg/s)
     "bob": 2.0,         # B1: up and down in a steady gait, lowest to highest (cm)
     "sway": 2.0,        # B1: the same sideways (cm)
@@ -18,7 +18,13 @@ LIMITS = {
     "in_wall": 0,       # C1: frames with something inside the near plane
     "in_body": 0,       # C2: frames with the own arms or shoulders inside the near plane
     "wall_ahead": 20.0, # C3: nearest a wall may be in front of the eyes in a move (cm), at least
+    "tilt_swing": 1.5,  # E1: tilt from side to side in a steady gait (deg)
+    "tilt": 12.0,       # E2: farthest tilt (deg)
+    "tilt_speed": 60.0, # E2: how fast it tilts (deg/s)
+    "hands_run": 50.0,  # E3: frames of a run with a hand in view (%), at least
 }
+AT_LEAST = ("wall_ahead", "hands_run")
+RUN_SPEED = 300.0
 BONES = ["head", "neck_01", "spine_05", "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "hand_l", "hand_r"]
 SEGMENTS = [("clavicle_l", "upperarm_l", 5.0), ("clavicle_r", "upperarm_r", 5.0), ("upperarm_l", "lowerarm_l", 5.5), ("upperarm_r", "lowerarm_r", 5.5),
             ("lowerarm_l", "hand_l", 4.5), ("lowerarm_r", "hand_r", 4.5)]
@@ -65,7 +71,9 @@ def measure(case):
     frames = case["frames"]
     cameras = [f["cam"] for f in frames]
     result = {
-        "turned": max(max(degrees(f["view"][0], f["control"][0]), degrees(f["view"][1], f["control"][1]), abs(f["view"][2])) for f in frames),
+        "turned": max(max(degrees(f["view"][0], f["control"][0]), degrees(f["view"][1], f["control"][1])) for f in frames),
+        "tilt": max(abs(f["view"][2]) for f in frames),
+        "tilt_speed": max(degrees(a["view"][2], b["view"][2]) * FPS for a, b in zip(frames, frames[1:])),
         "forced": 0.0 if case["looks"] else max(degrees(a["control"][i], b["control"][i]) * FPS for a, b in zip(frames, frames[1:]) for i in (0, 1)),
         "in_wall": sum(f["in_wall"] for f in frames),
 "along": jolt(cameras, (0, 1)), "up": jolt(cameras, (2,)),
@@ -91,6 +99,9 @@ def measure(case):
             side = [-way[1], way[0]] if size(way) else [0.0, 1.0]
             result[name + "sway"], across = swing([sum(x * y for x, y in zip(minus(of(f), f["feet"]), side)) for f in late])
             result[name + "bob_speed"] = math.hypot(up, across)
+        result["tilt_swing"], _ = swing([f["view"][2] for f in late])
+        if late[-1]["speed"] > RUN_SPEED:
+            result["hands_run"] = 100.0 * sum(any(f["hands"]) for f in late) / len(late)
     if case["kind"] == "move":
         result["wall_ahead"] = min((f["ahead"] for f in frames if f["clip"]), default=999.0)
     return result
@@ -104,11 +115,15 @@ def main(paths, report):
     bad = 0
     for case in cases:
         numbers = measure(case)
-        over = [name for name, limit in LIMITS.items() if name in numbers and (numbers[name] < limit if name == "wall_ahead" else numbers[name] > limit)]
+        over = [name for name, limit in LIMITS.items() if name in numbers and (numbers[name] < limit if name in AT_LEAST else numbers[name] > limit)]
         bad += bool(over)
-        shown = ["jolt along %.0f@%.2f up %.0f@%.2f" % (*numbers["along"], *numbers["up"]), "off head %.0f" % numbers["off_head"], "hands %.0f%%" % numbers["hands"]]
+        shown = ["jolt along %.0f@%.2f up %.0f@%.2f" % (*numbers["along"], *numbers["up"]), "off head %.0f" % numbers["off_head"], "hands %.0f%%" % numbers["hands"], "tilt %.1f at %.0f/s" % (numbers["tilt"], numbers["tilt_speed"])]
         if "bob" in numbers:
             shown.append("bob %.1f sway %.1f at %.1f cm/s (head %.1f %.1f %.1f)" % tuple(numbers[k] for k in ("bob", "sway", "bob_speed", "head_bob", "head_sway", "head_bob_speed")))
+        if "tilt_swing" in numbers:
+            shown.append("tilt swing %.2f" % numbers["tilt_swing"])
+        if "hands_run" in numbers:
+            shown.append("hands on the run %.0f%%" % numbers["hands_run"])
         if "wall_ahead" in numbers:
             shown.append("wall %.0f ahead" % numbers["wall_ahead"])
         shown += ["%s %.4g" % (k, numbers[k]) for k in ("turned", "forced", "in_wall", "in_body") if numbers[k]]

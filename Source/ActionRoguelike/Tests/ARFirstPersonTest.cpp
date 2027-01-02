@@ -198,6 +198,57 @@ bool FARFirstPersonSteadyHeadTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARFirstPersonTiltTest, "ActionRoguelike.FirstPerson.TiltsWithTheBody", AR_TEST_FLAGS)
+bool FARFirstPersonTiltTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("a head over the chest does not lean"), ARFirstPerson::SideLean(FVector::ZeroVector, FVector(20.0, 0.0, 30.0), FVector::ForwardVector), 0.0);
+	TestTrue(TEXT("a head to the right leans right"), ARFirstPerson::SideLean(FVector::ZeroVector, FVector(0.0, 10.0, 30.0), FVector::ForwardVector) > 15.0);
+
+	// A sprint leans by 10 degrees to each side, twice a second.
+	const auto RunSwing = [](float FramesPerSecond)
+	{
+		ARFirstPerson::FTilt Tilt;
+		double Most = 0.0;
+		for (float Time = 0.f; Time < 4.f; Time += 1.f / FramesPerSecond)
+		{
+			const double Degrees = Tilt.Update(10.0 * FMath::Sin(Time * 2.0 * UE_DOUBLE_PI * 2.0), false, 1.f / FramesPerSecond);
+			Most = Time > 2.f ? FMath::Max(Most, Degrees) : 0.0;
+		}
+		return Most * 2.0;
+	};
+	TestTrue(FString::Printf(TEXT("each stride shows: %.2f degrees"), RunSwing(60.f)), RunSwing(60.f) > 0.7 && RunSwing(60.f) < 1.5);
+	TestTrue(TEXT("at any frame rate"), FMath::Abs(RunSwing(30.f) - RunSwing(144.f)) < 0.1);
+
+	ARFirstPerson::FTilt Tilt;
+	double Most = 0.0;
+	double Fastest = 0.0;
+	double Last = 0.0;
+	for (int32 Frame = 0; Frame < 180; ++Frame)
+	{
+		const double Degrees = Tilt.Update(Frame < 60 ? 70.0 : 0.0, Frame < 60, 1.f / 60.f);
+		Most = FMath::Max(Most, Degrees);
+		Fastest = FMath::Max(Fastest, FMath::Abs(Degrees - Last) * 60.0);
+		Last = Degrees;
+	}
+	TestTrue(FString::Printf(TEXT("a body flung over a fence tilts the view by %.1f degrees"), Most), Most > 6.0 && Most <= 12.0);
+	TestTrue(FString::Printf(TEXT("without a flick: %.0f degrees/s"), Fastest), Fastest < 60.0);
+	TestTrue(TEXT("and it is level again"), FMath::Abs(Last) < 0.05);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARFirstPersonHandsTest, "ActionRoguelike.FirstPerson.HandsInView", AR_TEST_FLAGS)
+bool FARFirstPersonHandsTest::RunTest(const FString& Parameters)
+{
+	// At 95 degrees across, 16:9.
+	const auto IsSeen = [](const FVector& Hand) { return Hand.X > 0.0 && FMath::Abs(Hand.Y) < 1.09 * Hand.X && FMath::Abs(Hand.Z) < 0.61 * Hand.X + 5.0; };
+	const FVector Forward = ARFirstPerson::HandInView(FVector(10.0, 20.0, -35.0), 0.0);
+	const FVector Behind = ARFirstPerson::HandInView(FVector(-50.0, 25.0, -60.0), 0.0);
+	TestTrue(TEXT("a hand that swings forward is seen"), IsSeen(Forward));
+	TestFalse(TEXT("one that swings back is not"), IsSeen(Behind));
+	TestTrue(TEXT("in the air it stays up"), IsSeen(ARFirstPerson::HandInView(FVector(-50.0, 25.0, -60.0), 1.0)));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARFirstPersonSwitchTest, "ActionRoguelike.FirstPerson.SwitchThereAndBack", AR_TEST_FLAGS)
 bool FARFirstPersonSwitchTest::RunTest(const FString& Parameters)
 {

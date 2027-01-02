@@ -29,6 +29,9 @@ public:
 
 	void Toggle();
 
+	/** The eyes in the space of the mesh, last frame. Only while the hands have to come into their view: on the run and in a jump. */
+	TOptional<FTransform> GetEyesForHands() const;
+
 	/** Moves the finished third-person View to the eyes. Call once a frame after the pose is final. */
 	void Apply(FMinimalViewInfo& View, float DeltaTime);
 
@@ -41,6 +44,8 @@ private:
 	FVector KeepOutOfWalls(const FVector& Head, const FVector& Eyes) const;
 	/** The eyes would see the inside of a shoulder or an arm. */
 	bool IsInBody(const FVector& Eyes) const;
+	/** Tilt (degrees) of the view with the body. */
+	double GetTilt(const FVector& Head, bool bInMove, float DeltaTime);
 	AARPlayerCharacter& GetCharacter() const;
 
 	/** Horizontal, in degrees. `ar.FirstPerson.FieldOfView` overrides it. */
@@ -68,6 +73,8 @@ private:
 
 	ARFirstPerson::FSteadyHead SteadyHead;
 	ARFirstPerson::FRoomToWall RoomToWall;
+	ARFirstPerson::FTilt Tilt;
+	FTransform EyesOnMesh;
 	float Blend = 0.f;
 	bool bHeadHidden = false;
 	bool bBodyHidden = false;

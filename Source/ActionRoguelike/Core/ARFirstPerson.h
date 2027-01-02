@@ -68,6 +68,53 @@ namespace ARFirstPerson
 		return FMath::SmoothStep(0.f, 1.f, Blend);
 	}
 
+	/** How far (degrees) the head leans to the right over the chest, for a body that faces Forward. */
+	inline double SideLean(const FVector& Chest, const FVector& Head, const FVector& Forward)
+	{
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+		return FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp((Head - Chest).GetSafeNormal() | Right, -1.0, 1.0)));
+	}
+
+	/** Tilts the view by a share of the body's lean. The clips lean with every stride and into a vault, so the view does it in step with them. */
+	struct FTilt
+	{
+		double Update(double Lean, bool bInMove, float DeltaTime)
+		{
+			constexpr double FootShare = 0.1;
+			constexpr double MoveShare = 0.3;
+			constexpr double MostDegrees = 12.0;
+			constexpr double Stiffness = 14.0;
+			constexpr double ChangeRate = 5.0;
+			if (DeltaTime > 0.f)
+			{
+				InMove = FMath::Lerp(bInMove ? 1.0 : 0.0, InMove, FMath::Exp(-ChangeRate * DeltaTime));
+				const double Wanted = MostDegrees * FMath::Tanh(Lean * FMath::Lerp(FootShare, MoveShare, InMove) / MostDegrees);
+				SpringTo(Degrees, Speed, Wanted, 0.0, Stiffness, DeltaTime);
+			}
+			return Degrees;
+		}
+
+	private:
+		double Degrees = 0.0;
+		double Speed = 0.0;
+		double InMove = 0.0;
+	};
+
+	/**
+	 * Where a running or jumping hand goes to be seen, from the eyes (cm: forward, outward, up). Clip is where the clip has it: the swing keeps its
+	 * rhythm and only comes up into the view. InAir (0 to 1): both hands stay up.
+	 */
+	inline FVector HandInView(const FVector& Clip, double InAir)
+	{
+		constexpr double ClipBackCm = -45.0;
+		constexpr double ClipFrontCm = 8.0;
+		constexpr double AirShare = 0.75;
+		const FVector Back(-5.0, 24.0, -42.0);
+		const FVector Front(26.0, 17.0, -18.0);
+		const double Swing = FMath::SmoothStep(ClipBackCm, ClipFrontCm, Clip.X);
+		return FMath::Lerp(Back, Front, FMath::Lerp(Swing, 1.0, InAir * AirShare));
+	}
+
 	enum class ERide : uint8
 	{
 		/** Walks or stands, with nothing else going on. */
