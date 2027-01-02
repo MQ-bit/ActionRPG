@@ -45,7 +45,7 @@ namespace ARHoldWall
 	constexpr double FootReachUp = 20.0;
 	constexpr double FootReachDown = 40.0;
 
-	/** Farthest to the side and up that a hand reaches for the next hold, and that a leap carries the body; in between on an ellipse. The clips step 103 aside or 67 up, and leap 180 or 134. */
+	/** Farthest to the side and up that a hand reaches for the next hold, and that a leap carries the body; in between on an ellipse. The clips step 103 aside or 67 up and down, and leap 180 or 134. */
 	inline const FVector2D StepReach(115.0, 90.0);
 	inline const FVector2D LeapReach(210.0, 150.0);
 	/** Cosine of how far a hold may be off the way pushed: for a step about 50 degrees, so that a wall without a hold straight that way is still climbed. */

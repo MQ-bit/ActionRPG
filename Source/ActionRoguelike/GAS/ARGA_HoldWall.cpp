@@ -32,8 +32,6 @@ namespace
 	constexpr double MovingGrabSpeed = 50.0;
 	/** Farther than this (cm) from where a move should end, something held the body up. */
 	constexpr double MissedCm = 25.0;
-	/** With the floor at most this much (cm) under the capsule, down from the lowest hold lets go. */
-	constexpr double DropHeight = 100.0;
 	/** From the front of the hold to the body that stands under it (cm). */
 	constexpr double StepOffDistance = 31.0;
 
@@ -205,41 +203,27 @@ bool UARGA_HoldWall::CanMoveOn() const
 	return Phase == EPhase::Holding || (Phase == EPhase::Moving && GetClipTime().Get(-1.f) >= MoveOnTime && HasReachedHold());
 }
 
-void UARGA_HoldWall::Climb(const FVector2D& Keys)
+bool UARGA_HoldWall::Climb(const FVector2D& Keys, bool bNewPress)
 {
 	const FVector2D Way = ARHoldWall::WayOf(Keys, GetCharacter()->GetControlRotation().Vector(), Current.Inward);
-	if (Way.IsZero() || PressedLeap || !CanMoveOn() || TakeHold(Way, false))
+	if (Way.IsZero() || PressedLeap || !CanMoveOn())
 	{
-		return;
+		return false;
 	}
-	if (Way.Y > ARHoldWall::MostlyUpDown)
-	{
-		ClimbOntoTop();
-	}
-	else if (Way.Y < -ARHoldWall::MostlyUpDown)
-	{
-		StepOff();
-	}
+	const bool bLeaps = Way.Y > ARHoldWall::MostlyUpDown || (bNewPress && Way.Y < -ARHoldWall::MostlyUpDown);
+	return TakeHold(Way, false) || (bLeaps && TakeHold(Way, true)) || Leave(Way, bNewPress);
 }
 
 void UARGA_HoldWall::Leap(const FVector2D& Keys)
 {
 	const FVector2D Way = ARHoldWall::WayOf(Keys, GetCharacter()->GetControlRotation().Vector(), Current.Inward);
-	if (Way.Y < -ARHoldWall::MostlyUpDown)
-	{
-		LetGo();
-		return;
-	}
 	if (!CanMoveOn())
 	{
 		PressedLeap = Keys;
 		return;
 	}
 	PressedLeap.Reset();
-	if (!TakeHold(Way, true) && !TakeHold(Way, false) && Way.Y > ARHoldWall::MostlyUpDown)
-	{
-		ClimbOntoTop();
-	}
+	TakeHold(Way, true) || TakeHold(Way, false) || Leave(Way, true);
 }
 
 void UARGA_HoldWall::LetGo()
@@ -278,30 +262,48 @@ bool UARGA_HoldWall::TakeHold(const FVector2D& Way, bool bLeap)
 	return true;
 }
 
-void UARGA_HoldWall::ClimbOntoTop()
+bool UARGA_HoldWall::Leave(const FVector2D& Way, bool bNewPress)
 {
-	const ACharacter& Character = *GetCharacter();
-	if (ARParkourProbe::FindTopOfHold(Character, Current))
+	if (Way.Y > ARHoldWall::MostlyUpDown)
 	{
-		Phase = EPhase::Leaving;
-		PlayMove(TopOuts, FVector2D::ZeroVector, Current.StandCenter - FVector::UpVector * Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), 1.f);
+		return ClimbOntoTop();
 	}
+	if (Way.Y < -ARHoldWall::MostlyUpDown && StepOff())
+	{
+		return true;
+	}
+	if (!bNewPress || Way.Y > -ARHoldWall::LeapFacing)
+	{
+		return false;
+	}
+	LetGo();
+	return true;
 }
 
-void UARGA_HoldWall::StepOff()
+bool UARGA_HoldWall::ClimbOntoTop()
+{
+	const ACharacter& Character = *GetCharacter();
+	if (!ARParkourProbe::FindTopOfHold(Character, Current))
+	{
+		return false;
+	}
+	Phase = EPhase::Leaving;
+	PlayMove(TopOuts, FVector2D::ZeroVector, Current.StandCenter - FVector::UpVector * Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), 1.f);
+	return true;
+}
+
+bool UARGA_HoldWall::StepOff()
 {
 	const ACharacter& Character = *GetCharacter();
 	const FVector Under = Current.Edge - Current.Inward * StepOffDistance;
 	FHitResult Floor;
-	if (ARParkourProbe::FloorUnder(Character, Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), FVector(Under.X, Under.Y, Character.GetActorLocation().Z), Floor))
+	if (!ARParkourProbe::FloorUnder(Character, Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), FVector(Under.X, Under.Y, Character.GetActorLocation().Z), Floor))
 	{
-		Phase = EPhase::Leaving;
-		PlayMove(StepsOff, FVector2D::ZeroVector, Floor.ImpactPoint, 1.f);
+		return false;
 	}
-	else if (ARParkourProbe::FloorBelow(Character, DropHeight))
-	{
-		LetGo();
-	}
+	Phase = EPhase::Leaving;
+	PlayMove(StepsOff, FVector2D::ZeroVector, Floor.ImpactPoint, 1.f);
+	return true;
 }
 
 void UARGA_HoldWall::StopInAir()
