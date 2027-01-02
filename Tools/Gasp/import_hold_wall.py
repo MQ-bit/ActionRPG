@@ -6,6 +6,7 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from import_leap_swing import READY_IN, READY_MIX_IN, ready
 from import_ledge_hang import LEG_SIZES, bend_limb, fingertip, from_root, held, leap_frames, reach, sample, shift_body
 from pack_clips import FPS, log, mix, put_root, read_clip, read_frames, retarget_clips, smooth, start as run_in_editor, write, write_mirror
 
@@ -119,12 +120,16 @@ def slow_feet(frames, times):
             there = sample(frames, (was_a + (was_b - was_a) * (index - a) / (b - a)) / FPS)
             places.append((from_root(there, foot).multiply(there["root"]), from_root(there, "calf_" + side).translation - from_root(there, "thigh_" + side).translation))
         for frame, (place, knee) in zip(frames, places):
-            ground = frame["ik_foot_root"]
-            target = frame["ik_foot_" + side].multiply(ground).multiply(from_root(frame, foot).inverse())
-            place = place.multiply(frame["root"].inverse())
-            bend_limb(frame, ["pelvis", "thigh_" + side, "calf_" + side, foot], place.translation, place.rotation, knee)
-            frame["ik_foot_" + side] = target.multiply(from_root(frame, foot)).multiply(ground.inverse())
+            put_foot(frame, side, place.multiply(frame["root"].inverse()), knee)
     return frames
+
+
+def put_foot(frame, side, place, knee=None):
+    """Bends the leg so that the foot is at place, seen from the root. knee: see side of bend_limb."""
+    foot, ground = "foot_" + side, frame["ik_foot_root"]
+    target = frame["ik_foot_" + side].multiply(ground).multiply(from_root(frame, foot).inverse())
+    bend_limb(frame, ["pelvis", "thigh_" + side, "calf_" + side, foot], place.translation, place.rotation, knee)
+    frame["ik_foot_" + side] = target.multiply(from_root(frame, foot)).multiply(ground.inverse())
 
 
 def ground_at_root(frames):
@@ -196,6 +201,22 @@ def swing_on(after, idle):
     return settle
 
 
+def wait_for_leap(name, idle):
+    """The pose before a side leap, with both feet where they stand, and the leap out of it."""
+    times, *how, _, mix_out = LEAPS[name]
+    waiting, wound_up = ready(name, LEAPS[name], idle, WALL)
+    for side in "lr":
+        for frame in waiting:
+            put_foot(frame, side, from_root(idle, "foot_" + side))
+    leap = leap_frames(name, ((wound_up, *times[1:]), *how, READY_MIX_IN, mix_out), idle, swing_on(how[1], idle), out_of=waiting[READY_IN], wall=WALL)
+    in_air = next(i for i, frame in enumerate(leap) if (frame["root"].translation - leap[0]["root"].translation).length() > 0.1)
+    for side in "lr":
+        for frame in leap[:in_air]:
+            put_foot(frame, side, from_root(idle, "foot_" + side))
+    save("Ready" + name[len("Leap"):], name, waiting)
+    save("Ready" + name, name, leap)
+
+
 def bake():
     idle = read_frames("BracedIdle")
     save("Idle", "BracedIdle", idle)
@@ -244,6 +265,8 @@ def bake():
     for name, how in LEAPS.items():
         up_down = name in ("LeapUp", "LeapDown")
         save(name, name, leap_frames(name, how, idle, None if up_down else swing_on(how[2], idle), wall=WALL), up_down)
+        if not up_down:
+            wait_for_leap(name, idle)
 
 
 def run():

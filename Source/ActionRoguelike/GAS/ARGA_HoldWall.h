@@ -85,7 +85,8 @@ public:
 
 	/**
 	 * Every frame a move key is held (X right, Y forward): takes the next hold that way, climbs onto the top or steps down to the floor. Up leaps to a hold past
-	 * the reach of a step too. Down does so only for a new press, which also lets go where nothing is below: a held key must not end in a fall.
+	 * the reach of a step too. Down does so only for a new press, which also lets go where nothing is below: a held key must not end in a fall. At a gap to a side
+	 * that only a leap gets over, the body gets ready for it and waits.
 	 * @return It did something: the same press is not new any more.
 	 */
 	bool Climb(const FVector2D& Keys, bool bNewPress);
@@ -139,6 +140,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Hold Wall")
 	TArray<FARHoldMove> Leaps;
 
+	/** At a gap, before a leap to the left [0] and to the right [1]: pulled back under one hand. Without these the body just holds on. */
+	UPROPERTY(EditDefaultsOnly, Category = "Hold Wall")
+	TObjectPtr<UAnimSequenceBase> ReadyAnim[2];
+
+	/** From when on those clips wait in that pose (s); they start over from here. */
+	UPROPERTY(EditDefaultsOnly, Category = "Hold Wall", meta = (ClampMin = "0"))
+	float ReadyWaits = 0.f;
+
+	/** The leaps out of that pose. */
+	UPROPERTY(EditDefaultsOnly, Category = "Hold Wall")
+	TArray<FARHoldMove> ReadyLeaps;
+
 	/** From the highest hold onto the top. */
 	UPROPERTY(EditDefaultsOnly, Category = "Hold Wall")
 	TArray<FARHoldMove> TopOuts;
@@ -174,13 +187,21 @@ private:
 	FVector2D OffsetTo(const FARHangLedge& Next) const;
 	bool HasReachedHold() const;
 	bool CanMoveOn() const;
+	bool FindNextHold(const FVector2D& Way, bool bLeap, FARHangLedge& Out) const;
 	bool TakeHold(const FVector2D& Way, bool bLeap);
+	/** Pulls the body back for a leap to Side, if only that gets over a gap there. */
+	void GetReady(int32 Side);
+	void PlayReady(float StartTime);
+	/** Holds on with both hands again once the key is up. */
+	void StayReady();
 	/** Up from the hold at the edge of the top, or down from the lowest one: a step to the floor, or for a new press straight down a fall. */
 	bool Leave(const FVector2D& Way, bool bNewPress);
 	bool ClimbOntoTop();
 	bool StepOff();
 	void Hold();
 	void StopInAir();
+	/** Keeps the feet where they are while the clip that plays now goes on. */
+	void StandStill();
 	/** Plays the clip of Moves that goes nearest to Offset, so that the feet end at Feet. A body that comes with a Velocity brakes from it on the way. */
 	void PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D& Offset, const FVector& Feet, float Rate, float StartTime = 0.f, const FVector& Velocity = FVector::ZeroVector);
 
@@ -199,6 +220,8 @@ private:
 	/** Where the feet are after the last move, on holds or against the wall; not held before the first one. */
 	FARFootStand Footholds[2];
 	EPhase Phase = EPhase::None;
+	/** To which side the body is pulled back for a leap while it holds on; 0: not. */
+	int32 ReadySide = 0;
 	float MoveOnTime = 0.f;
 	/** The clip that played last, to change hands. */
 	int32 LastClip = INDEX_NONE;

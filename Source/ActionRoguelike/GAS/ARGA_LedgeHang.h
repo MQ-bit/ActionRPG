@@ -275,7 +275,7 @@ private:
 	/** When this Misses: lets go after Seconds. */
 	void MissAfter(float Seconds);
 	void Drop();
-	void Hang(float BlendIn = BlendSeconds);
+	void Hang();
 	/** Moves Ledge one step to Side, or around the corner there, and picks StepClip; false when there is no way on. */
 	bool TakeNextLedge(int32 Side);
 	/** Lets the capsule overlap the pieces of wall it hangs on and climbs over at Ledge, or Aside (cm) to the right of it, until the ability ends. */
@@ -304,8 +304,6 @@ private:
 	void PlayReady(float StartTime, float BlendIn);
 	/** Hangs from both hands again once the key is up. */
 	void StayReady();
-	/** How long (s) the direction of the last Shimmy has been held; 0 once it is not. */
-	double GetPushedSeconds() const;
 	void GoAfterMove(ARLedgeHang::EWay Way);
 	void GoWhenReady();
 	void FinishClimb();
@@ -324,10 +322,6 @@ private:
 	EPhase Phase = EPhase::None;
 	/** Where in the clip (s) of a grab, a step or a leap CanMoveOn starts. 0 in a leap: nowhere. */
 	float MoveOnTime = 0.f;
-	/** Of the direction key: to which side, since when and until when (s) it is held. */
-	int32 PushSide = 0;
-	double PushStartTime = 0.0;
-	double LastPushTime = 0.0;
 	double LeapStartTime = 0.0;
 	bool bLeapsUp = false;
 	/** Pressed during a move. */

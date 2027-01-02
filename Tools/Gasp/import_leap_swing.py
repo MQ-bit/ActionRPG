@@ -95,11 +95,11 @@ def hold_on(frame, idle, hands):
         reach(frame, hand, now + (fingertip(idle, hand) - now) * holds)
 
 
-def ready(name, idle):
-    """The body pulled back under the hand that stays, as far as the leap's clip winds up, and swaying there; that pose, and when (s) the clip has it."""
-    (start, off, _, _), before, _, way, *_ = LEAPS["Leap" + name]
+def ready(role, how, idle, wall=WALL):
+    """The body pulled back under the hand that stays, as far as the leap's clip winds up, and swaying there from the frame READY_IN on, and when (s) the clip has that pose. how: see LEAPS."""
+    (start, off, _, _), before, _, way, *_ = how
     other = "l" if before == "r" else "r"
-    clip = read_frames("Leap" + name)
+    clip = read_frames(role)
     hold_root(clip, idle["root"])
     back = lambda time: -sample(clip, time)["pelvis"].translation.dot(unreal.Vector(*way).normal())
     wound_up = max((start + step / 240 for step in range(int((off - start) * 240))), key=back)
@@ -112,14 +112,12 @@ def ready(name, idle):
             turns = 2 * math.pi * (index - READY_IN) / FPS / SWAY_TIME
             swing(frame, idle, before, lean(frame, before)[0] + SWAY * math.sin(turns), LEGS * SWAY * math.sin(turns), 0.0)
         frames.append(frame)
-    clear_wall(frames, idle["root"])
+    clear_wall(frames, idle["root"], wall)
     del frames[last + 1:]
     for index, frame in enumerate(frames):
         hold_on(frame, idle, ((other, 1.0 - smooth(index / READY_LETS_GO)), (before, 1.0)))
-    write(OUT + "Ready" + name, "Leap" + name, frames)
-    log("Ready%s winds up at %.3f s of the pack's clip, %.0f cm back, waits from %.3f s on, %.3f s long" % (name, wound_up, back(wound_up) - back(start), READY_IN / FPS, (len(frames) - 1) / FPS))
-    report("Ready" + name, frames, idle, [(before, 0)])
-    return frames[READY_IN], wound_up
+    log("%s winds up at %.3f s of the pack's clip, %.0f cm back; the pose waits from %.3f s on, %.3f s long" % (role, wound_up, back(wound_up) - back(start), READY_IN / FPS, (len(frames) - 1) / FPS))
+    return frames, wound_up
 
 
 def bake(side, idle):
@@ -159,8 +157,10 @@ def bake(side, idle):
     holds = [(after, comes), (before, comes + hand_off + RETURN)]
     report("Swing" + name, frames, idle, holds)
 
-    pose, wound_up = ready(name, idle)
-    quick = leap(wound_up, READY_MIX_IN, out_of=pose)
+    waiting, wound_up = ready("Leap" + name, LEAPS["Leap" + name], idle)
+    write(OUT + "Ready" + name, "Leap" + name, waiting)
+    report("Ready" + name, waiting, idle, [(before, 0)])
+    quick = leap(wound_up, READY_MIX_IN, out_of=waiting[READY_IN])
     # Waits in the pose first, so that the hands leave and hold at the same times as in the other leap.
     waits = len(frames) - len(quick)
     if waits < 0:
