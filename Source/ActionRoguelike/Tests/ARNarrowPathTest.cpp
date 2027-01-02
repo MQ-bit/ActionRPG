@@ -11,6 +11,8 @@
 #include "Core/ARNarrowPathActor.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
 #include "GAS/ARAbilitySystemComponent.h"
 #include "GAS/ARGA_NarrowPath.h"
 #include "GAS/ARGameplayTags.h"
@@ -299,6 +301,26 @@ bool FARNarrowPathCornerTest::RunTest(const FString& Parameters)
 		TestTrue(Case + TEXT("the view does not jump"), FastestTurn < 20.0);
 		TestTrue(Case + TEXT("looks along the path again"), FMath::Abs(FMath::FindDeltaAngleDegrees(ViewYaw, 0.f)) < 2.f);
 		TestFalse(Case + TEXT("collides with the walls again"), F.IgnoresAnything());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FARNarrowPathFirstPersonTest, "ActionRoguelike.NarrowPath.FirstPersonView", AR_TEST_FLAGS)
+bool FARNarrowPathFirstPersonTest::RunTest(const FString& Parameters)
+{
+	IConsoleVariable* FirstPerson = IConsoleManager::Get().FindConsoleVariable(TEXT("ar.FirstPerson"));
+	ON_SCOPE_EXIT { FirstPerson->Set(false, ECVF_SetByConsole); };
+	for (const bool bFirstPerson : {false, true})
+	{
+		FARNarrowPathFixture F;
+		if (!F.Init(*this)) { return false; }
+		FirstPerson->Set(bFirstPerson, ECVF_SetByConsole);
+		F.AddStraightPath(EARNarrowPathKind::Ledge);
+		F.StandAt(60.0, 0.0);
+		F.HoldUp(1, 2.f);
+		if (!TestTrue(TEXT("walks the ledge"), F.IsOnPath())) { return false; }
+		const double Turned = FMath::Abs(F.Ability()->GetViewYaw());
+		TestEqual(bFirstPerson ? TEXT("the eyes look along the ledge, not into the wall") : TEXT("from behind the view turns to the wall"), Turned, bFirstPerson ? 0.0 : ARNarrowPath::MinViewToWall, 1.0);
 	}
 	return true;
 }

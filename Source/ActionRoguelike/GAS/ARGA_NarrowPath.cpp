@@ -5,6 +5,7 @@
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Character/ARFirstPersonViewComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/ARNarrowPathActor.h"
@@ -293,8 +294,9 @@ float UARGA_NarrowPath::GetViewYaw() const
 float UARGA_NarrowPath::ViewYawAt(double At) const
 {
 	const double Along = (Path->DirectionAt(At) * ViewWay).Rotation().Yaw;
-	// Off the end the held key has to lead straight on.
-	if (Path->Kind != EARNarrowPathKind::Ledge || Phase == EPhase::Leaving)
+	const UARFirstPersonViewComponent* Eyes = GetCharacter()->FindComponentByClass<UARFirstPersonViewComponent>();
+	// Off the end the held key has to lead straight on. The wall is where the eyes of a first-person view are: turned to it they see nothing else.
+	if (Path->Kind != EARNarrowPathKind::Ledge || Phase == EPhase::Leaving || (Eyes && Eyes->IsFirstPerson()))
 	{
 		return Along;
 	}
