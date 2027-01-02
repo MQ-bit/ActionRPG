@@ -47,7 +47,7 @@ namespace ARMovement
 	/** Whether a hard landing rolls on: the body still moves, and both the way it goes and the way it is steered are within 45 degrees of where it faces. */
 	inline bool RollsOnLanding(const FVector& Velocity, const FVector& Push, const FVector& Facing)
 	{
-		constexpr double MinSpeed = 200.0;
+		constexpr double MinSpeed = 150.0;
 		const double Cone = FMath::Cos(FMath::DegreesToRadians(45.0));
 		return Velocity.Size2D() >= MinSpeed && FVector::DotProduct(Velocity.GetSafeNormal2D(), Facing) >= Cone
 			&& FVector::DotProduct(Push.GetSafeNormal2D(), Facing) >= Cone;
