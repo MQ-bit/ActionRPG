@@ -166,20 +166,70 @@ namespace ARFirstPerson
 	};
 
 	/**
-	 * How a running or jumping hand is held to be seen. Clip is where the clip has the wrist: the swing keeps its rhythm and only comes up into the
-	 * view, as a blade with the palm inward. InAir (0 to 1): both hands stay up, farther apart and palm down.
+	 * Takes the swing of a hand in any direction of running to the one of a run straight ahead. Sideways the clips hold one hand in front and swing it little,
+	 * which would leave it standing still in the picture.
 	 */
-	inline FSeenHand HandInView(const FVector& Clip, double InAir)
+	struct FHandSwing
 	{
-		constexpr double ClipBackCm = -65.0;
-		constexpr double ClipFrontCm = 10.0;
-		constexpr double AirShare = 0.75;
-		const FVector Back(0.0, 23.0, -36.0);
-		const FVector Front(30.0, 21.0, -23.0);
-		const FVector Air(30.0, 27.0, -19.0);
-		const double Swing = FMath::Clamp((Clip.X - ClipBackCm) / (ClipFrontCm - ClipBackCm), 0.0, 1.0);
-		return {FMath::Lerp(Back, FMath::Lerp(Front, Air, InAir), FMath::Lerp(Swing, 1.0, InAir * AirShare)),
-			FMath::Lerp(FVector(0.8, -0.3, 0.5), FVector(0.85, -0.15, 0.5), InAir), FMath::Lerp(FVector(-0.2, 0.75, 0.6), FVector(-0.35, 0.35, 0.85), InAir)};
+		static constexpr double AheadMiddleCm = -17.0;
+		static constexpr double AheadSpreadCm = 18.0;
+		double MiddleCm = AheadMiddleCm;
+		double SpreadCm = AheadSpreadCm;
+
+		/** ClipX: how far in front of the eyes the clip has the wrist (cm). Returns how far that is in front of the middle of the swing. */
+		double Update(double ClipX, double DeltaSeconds)
+		{
+			constexpr double FollowSpeed = 1.0;
+			constexpr double MostShiftCm = 5.0;
+			constexpr double MostScale = 2.0;
+			const double Share = FMath::Min(FollowSpeed * DeltaSeconds, 1.0);
+			MiddleCm += (ClipX - MiddleCm) * Share;
+			SpreadCm += (FMath::Abs(ClipX - MiddleCm) - SpreadCm) * Share;
+			const double Scale = FMath::Clamp(AheadSpreadCm / FMath::Max(SpreadCm, 1.0), 1.0, MostScale);
+			return (ClipX - MiddleCm) * Scale + FMath::Clamp(MiddleCm - AheadMiddleCm, -MostShiftCm, MostShiftCm);
+		}
+	};
+
+	/** How far (0 to 1) a running hand has swung up into the picture. FromMiddle is how far the clip has its wrist in front of the middle of its swing (cm). */
+	inline double RunSwing(double FromMiddle)
+	{
+		constexpr double BackCm = -48.0;
+		constexpr double FrontCm = 27.0;
+		// Cubed: the hands of the clips linger in front.
+		const double Swing = FMath::Cube(FMath::Clamp((FromMiddle - BackCm) / (FrontCm - BackCm), 0.0, 1.0));
+		// Eases into the top instead of stopping dead there.
+		return Swing + (1.0 - Swing) * FMath::Pow(Swing, 5.0);
+	}
+
+	/** The same in the air, where only the hand in front of the other comes up: two hands held out look like leaning on nothing. A fast fall (cm/s) brings both up for the landing. */
+	inline double AirSwing(double ClipX, double OtherClipX, double FallSpeed)
+	{
+		const double Leads = FMath::SmoothStep(-4.0, 16.0, ClipX - OtherClipX) * FMath::SmoothStep(-36.0, 0.0, ClipX);
+		return FMath::Max(Leads, 0.55 * FMath::SmoothStep(350.0, 525.0, FallSpeed));
+	}
+
+	/**
+	 * How a running or jumping hand is held to be seen: it flicks up from below the picture with each Swing and is gone again. Trail is the swing a moment ago:
+	 * the fingers come after the wrist, and the wrist goes out of the picture further outside than it came in. Sway (-1 to 1 each: turn, aside, up) tells one
+	 * swing from the next. The back of the hand faces the eyes: seen from the side, the thumb and the first finger look like a claw.
+	 */
+	inline FSeenHand HandInView(double Swing, double Trail, double InAir, const FVector& Sway)
+	{
+		const FVector RunLow(-5.0, 24.0, -58.0);
+		const FVector RunHigh(28.0, 17.0, -16.5);
+		const FVector AirLow(12.0, 26.0, -39.0);
+		const FVector AirHigh(26.0, 22.0, -11.0);
+		const FVector LowFingers(0.66, -0.4, 0.64);
+		const FVector HighFingers(0.55, -0.6, 0.58);
+		const FVector MostBack(-0.62, -0.3, 0.7);
+		const double Late = FMath::Clamp(Trail - 0.6, -0.3, 0.3);
+		const FVector Arc(0.0, 8.0 * Late, -36.0 * FMath::Square(Late));
+		const FVector Aside(0.0, Sway.Y, Sway.Z);
+		const FVector Fingers = (FMath::Lerp(LowFingers, HighFingers, Trail) + Aside * 0.25).GetSafeNormal();
+		const double TurnDegrees = FMath::Lerp(18.0 + 10.0 * FMath::SmoothStep(0.45, 0.85, Trail), 10.0, InAir) + 12.0 * Sway.X;
+		const FVector Back = FQuat(Fingers, -FMath::DegreesToRadians(TurnDegrees)).RotateVector(FVector::VectorPlaneProject(MostBack, Fingers).GetSafeNormal());
+		const FVector Wrist = FMath::Lerp(FMath::Lerp(RunLow, RunHigh + Arc, Swing), FMath::Lerp(AirLow, AirHigh, Swing), InAir);
+		return {Wrist + Aside * 3.0, Fingers, Back};
 	}
 
 	enum class ERide : uint8

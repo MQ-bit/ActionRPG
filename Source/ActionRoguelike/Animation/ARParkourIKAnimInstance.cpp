@@ -329,6 +329,14 @@ namespace
 		FTransform Eyes;
 		float EyeHandAlpha = 0.f;
 		float EyeHandAir = 0.f;
+		/** How fast the body falls (cm/s). */
+		float EyeHandFall = 0.f;
+		ARFirstPerson::FHandSwing HandSwing[2];
+		/** Per hand: its swing a moment ago. */
+		double HandTrail[2] = {0.0, 0.0};
+		/** Per hand: how far it is up in the air. */
+		double HandAir[2] = {0.0, 0.0};
+		double HandSeconds = 0.0;
 
 		virtual bool Evaluate_WithRoot(FPoseContext& Output, FAnimNode_Base* InRootNode) override
 		{
@@ -904,18 +912,29 @@ namespace
 			}
 		}
 
-		/** Puts each hand flat on the wall at TouchTarget, the elbow towards TouchElbow, blended by its HandAlpha. */
 		/** The run clips swing the hands below the view, palms in: both arms are solved to ARFirstPerson::HandInView, with the back of the hand to the eyes. */
-		void BringHandsIntoView(FCompactPose& Local) const
+		void BringHandsIntoView(FCompactPose& Local)
 		{
 			if (EyeHandAlpha <= 0.f)
 			{
+				HandSwing[0] = HandSwing[1] = {};
 				return;
 			}
 			constexpr double MostReach = 0.92;
-			const FVector ElbowFromMiddle(0.0, 12.0, -30.0);
+			constexpr double TrailSpeed = 11.0;
+			constexpr double AirSwingsPerSecond = 10.0;
+			constexpr double SwayPerSecond = 1.3;
+			// Out to the side, so that the forearm comes into the picture at a slant.
+			const FVector ElbowFromMiddle(0.0, 24.0, -20.0);
+			HandSeconds += GetDeltaSeconds();
 			FCSPose<FCompactPose> Pose;
 			Pose.InitPose(Local);
+			double ClipX[2] = {0.0, 0.0};
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FCompactPoseBoneIndex End = FindBone(Local, HandBone[Side]);
+				ClipX[Side] = End.IsValid() ? Eyes.InverseTransformPosition(Pose.GetComponentSpaceTransform(End).GetLocation()).X : 0.0;
+			}
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				const FCompactPoseBoneIndex Upper = FindBone(Local, UpperArmBone[Side]);
@@ -930,24 +949,38 @@ namespace
 				const FVector Bend = Pose.GetComponentSpaceTransform(Joint).GetLocation();
 				const FTransform Hand = Pose.GetComponentSpaceTransform(End);
 				const double Arm = FVector::Dist(Root, Bend) + FVector::Dist(Bend, Hand.GetLocation());
-				const ARFirstPerson::FSeenHand Seen = ARFirstPerson::HandInView(Eyes.InverseTransformPosition(Hand.GetLocation()) * Outward, EyeHandAir);
+				const double Run = ARFirstPerson::RunSwing(HandSwing[Side].Update(ClipX[Side], GetDeltaSeconds() * (1.0 - EyeHandAir)));
+				const double Air = ARFirstPerson::AirSwing(ClipX[Side], ClipX[1 - Side], EyeHandFall);
+				HandAir[Side] = EyeHandAir > 0.f ? FMath::FInterpConstantTo(HandAir[Side], Air, GetDeltaSeconds(), AirSwingsPerSecond) : Run;
+				const double Swing = FMath::Lerp(Run, HandAir[Side], double(EyeHandAir));
+				HandTrail[Side] = FMath::FInterpTo(HandTrail[Side], Swing, GetDeltaSeconds(), TrailSpeed);
+				// The clip repeats itself to the millimetre, which looks mechanical this near.
+				const float SwayAt = HandSeconds * SwayPerSecond + Side * 20.0;
+				const FVector Sway(FMath::PerlinNoise1D(SwayAt + 100.f), FMath::PerlinNoise1D(SwayAt), FMath::PerlinNoise1D(SwayAt + 50.f));
+				const ARFirstPerson::FSeenHand Seen = ARFirstPerson::HandInView(Swing, HandTrail[Side], EyeHandAir, Sway);
 				// The hand is blended and not the turns of the arm: those take it round in a wide arc.
 				const FVector Target = FMath::Lerp(Hand.GetLocation(), Root + (Eyes.TransformPosition(Seen.Wrist * Outward) - Root).GetClampedToMaxSize(MostReach * Arm), EyeHandAlpha);
 				const FVector Pole = FMath::Lerp(Bend, (Root + Target) * 0.5 + Eyes.TransformVectorNoScale(ElbowFromMiddle * Outward), EyeHandAlpha);
 				const FQuat Turned = ARMovement::PalmOnWall(PalmAxis[Side], FingerAxis[Side], Eyes.TransformVectorNoScale(Seen.Back * Outward), Eyes.TransformVectorNoScale(Seen.Fingers * Outward));
 				SolveLimb(Local, Pose, Upper, Joint, End, Target, Pole, FQuat::Slerp(Hand.GetRotation(), Turned, EyeHandAlpha));
-				OpenFingers(Local, Side);
+				OpenFingers(Local, Side, HandTrail[Side]);
 			}
 		}
 
-		/** The clips run with half-closed hands, which look like claws from this near. */
-		void OpenFingers(FCompactPose& Local, int32 Side) const
+		/** The clips run with half-closed hands, which look like claws from this near: these open on the way up (Trail, 0 to 1). */
+		void OpenFingers(FCompactPose& Local, int32 Side, double Trail) const
 		{
 			// The rest keeps a little of the clip's life in the fingers.
-			constexpr float OpenShare = 0.85f;
-			// The fingers of the reference pose are slightly bent: this much at each joint straightens them.
-			constexpr double StraightenDegrees[3] = {12.0, 12.0, 8.0};
-			const double SpreadDegrees = FMath::Lerp(-2.0, 8.0, double(EyeHandAir));
+			constexpr float OpenShare = 0.9f;
+			// Degrees per joint, from the knuckle out. The fingers of the reference pose are slightly bent: this much straightens them.
+			constexpr double Straighten[3] = {20.0, 12.0, 6.0};
+			constexpr double LowCurl[3] = {10.0, 14.0, 6.0};
+			// A relaxed hand bends each finger more than the one before, most at the middle joint.
+			constexpr double Curl[4][3] = {{6.0, 11.0, 4.0}, {8.0, 15.0, 6.0}, {11.0, 19.0, 8.0}, {14.0, 23.0, 10.0}};
+			// The fingers of the reference pose are spread: this much from one to the next brings them together.
+			const double TogetherDegrees = FMath::Lerp(6.0, 3.0, double(EyeHandAir));
+			// The thumb towards the first finger, then bent a little: standing off, it makes pincers of the hand.
+			const double ThumbTurn[3] = {FMath::Lerp(-20.0, -10.0, double(EyeHandAir)), -6.0, -3.0};
 			const auto Open = [&](FName Name, const FQuat& Turn)
 			{
 				const FCompactPoseBoneIndex Bone = FindBone(Local, Name);
@@ -959,15 +992,17 @@ namespace
 			};
 			for (int32 Part = 0; Part < 3; ++Part)
 			{
-				Open(ThumbBone[Side][Part], FQuat::Identity);
+				Open(ThumbBone[Side][Part], FQuat(Part == 0 ? FVector::YAxisVector : FVector::ZAxisVector, FMath::DegreesToRadians(ThumbTurn[Part])));
 				for (int32 Finger = 0; Finger < 4; ++Finger)
 				{
-					const double Aside = Part == 0 ? (Finger - 1.5) * SpreadDegrees : 0.0;
-					Open(OpenFingerBone[Side][Finger][Part], FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(StraightenDegrees[Part])) * FQuat(FVector::YAxisVector, FMath::DegreesToRadians(Aside)));
+					const double Aside = Part == 0 ? (Finger - 1.5) * TogetherDegrees : 0.0;
+					const double Bend = Straighten[Part] - Curl[Finger][Part] - LowCurl[Part] * (1.0 - Trail);
+					Open(OpenFingerBone[Side][Finger][Part], FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Bend)) * FQuat(FVector::YAxisVector, FMath::DegreesToRadians(Aside)));
 				}
 			}
 		}
 
+		/** Puts each hand flat on the wall at TouchTarget, the elbow towards TouchElbow, blended by its HandAlpha. */
 		void TouchWall(FCompactPose& Local) const
 		{
 			const FTransform& Component = GetComponentTransform();
@@ -1078,6 +1113,7 @@ void UARParkourIKAnimInstance::UpdateHandsInView(float DeltaSeconds)
 	EyeHandShare = FMath::FInterpConstantTo(EyeHandShare, Eyes ? 1.f : 0.f, DeltaSeconds, 1.f / (Eyes ? InSeconds : OutSeconds));
 	Proxy.EyeHandAlpha = FMath::SmoothStep(0.f, 1.f, EyeHandShare);
 	const bool bInAir = Character && Character->GetCharacterMovement()->IsFalling();
+	Proxy.EyeHandFall = bInAir ? -Character->GetVelocity().Z : 0.f;
 	Proxy.EyeHandAir = FMath::FInterpConstantTo(Proxy.EyeHandAir, bInAir ? 1.f : 0.f, DeltaSeconds, 1.f / (bInAir ? InSeconds : LandedSeconds));
 }
 
