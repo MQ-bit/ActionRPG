@@ -112,7 +112,8 @@ void UARFirstPersonViewComponent::Apply(FMinimalViewInfo& View, float DeltaTime)
 	View.FOV = FMath::Lerp(View.FOV, WantedFieldOfView > 0.f ? FMath::Clamp(WantedFieldOfView, 60.f, 120.f) : FieldOfView, Share);
 	View.PerspectiveNearClipPlane = NearClipCm;
 	const double Motion = GetMotion();
-	EyesOnMesh = FTransform(FRotator(FRotator::NormalizeAxis(View.Rotation.Pitch) * 0.5, View.Rotation.Yaw, 0.0), Eyes).GetRelativeTransform(Character.GetMesh()->GetComponentTransform());
+	EyesStep = Eyes - LastEyes;
+	LastEyes = Eyes;
 	View.Rotation += GetLean(Head, bInMove, DeltaTime) * (Motion * Share);
 	if (Motion > 0.0)
 	{
@@ -153,7 +154,13 @@ TOptional<FTransform> UARFirstPersonViewComponent::GetEyesForHands() const
 	const UAnimInstance* Anim = Character.GetMesh()->GetAnimInstance();
 	const bool bArmsFree = !Character.UsesAimView() && !Character.bIsCrouched && !Character.IsSliding() && !AbilitySystem->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag())
 		&& !AbilitySystem->HasMatchingGameplayTag(TAG_State_Throwing.GetTag()) && Anim && !Anim->IsAnyMontagePlaying();
-	return IsAtEyes() && GetMotion() > 0.0 && bRuns && bArmsFree ? EyesOnMesh : TOptional<FTransform>();
+	if (!IsAtEyes() || GetMotion() <= 0.0 || !bRuns || !bArmsFree)
+	{
+		return {};
+	}
+	// The pose is made before the camera moves: hands held to the eyes of the last frame jump up at every landing.
+	const FRotator View = Character.GetControlRotation();
+	return FTransform(FRotator(FRotator::NormalizeAxis(View.Pitch) * 0.5, View.Yaw, 0.0), LastEyes + EyesStep).GetRelativeTransform(Character.GetMesh()->GetComponentTransform());
 }
 
 double UARFirstPersonViewComponent::GetWantedBackFromWall(const FVector& Head) const

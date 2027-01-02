@@ -26,6 +26,9 @@ LIMITS = {
     "nod_speed": 90.0,  # E5: how fast it nods (deg/s)
     "hands_run": 50.0,  # E3: frames of a run with a hand in view (%), at least
     "fingers": 110.0,   # E4: farthest bend of a finger at its root in a steady gait (deg)
+    "hands_still": 15.0, # E6: swings of a run in which the hand stands still in the picture (%)
+    "hands_pop": 40.0,  # E7: both hands jumping up together in the frame of a landing (px of a picture 1280 wide)
+    "thumb": 42.0,      # E8: farthest the thumb stands off the first finger on the run (deg)
 }
 AT_LEAST = ("wall_ahead", "hands_run")
 RUN_SPEED = 300.0
@@ -71,6 +74,43 @@ def jolt(places, axes):
     return max(((size(minus(b, a)), (i + 1) / FPS) for i, (a, b) in enumerate(zip(speeds, speeds[1:]))), default=(0.0, 0.0))
 
 
+def in_picture(frame, bone):
+    """Where a bone is in a picture 1280 wide and 720 high, or None behind the eyes."""
+    (pitch, yaw, roll), way = map(math.radians, frame["view"]), minus(frame["bones"][BONES.index(bone)], frame["cam"])
+    ahead, side = way[0] * math.cos(yaw) + way[1] * math.sin(yaw), way[1] * math.cos(yaw) - way[0] * math.sin(yaw)
+    depth, rise = ahead * math.cos(pitch) + way[2] * math.sin(pitch), way[2] * math.cos(pitch) - ahead * math.sin(pitch)
+    scale = 640.0 / math.tan(math.radians(frame["fov"] / 2.0)) / depth if depth > 1.0 else 0.0
+    return (640.0 + scale * (side * math.cos(roll) - rise * math.sin(roll)), 360.0 - scale * (rise * math.cos(roll) + side * math.sin(roll))) if scale else None
+
+
+def still_swings(frames):
+    """The share of the swings into the picture in which a wrist stays within 10 px for 5 frames (%)."""
+    swings = []
+    for bone in ("hand_l", "hand_r"):
+        swings.append([])
+        for at in (in_picture(frame, bone) for frame in frames):
+            if at and 0.0 <= at[0] <= 1280.0 and 0.0 <= at[1] <= 720.0:
+                swings[-1].append(at)
+            elif swings[-1]:
+                swings.append([])
+    swings = [swing for swing in swings if swing]
+    still = lambda ats: any(max(math.dist(a, b) for a in ats[i:i + 5] for b in ats[i:i + 5]) < 10.0 for i in range(len(ats) - 4))
+    return 100.0 * sum(map(still, swings)) / len(swings) if swings else 0.0
+
+
+def landing_pop(frames):
+    """The most both wrists jump up together, into the picture, in the frame of a landing or the next (px)."""
+    fall = [0.0] + [a["feet"][2] - b["feet"][2] for a, b in zip(frames, frames[1:])]
+    # Two frames of falling: a step of a stair is one.
+    landed = [i for i in range(3, len(frames)) if min(fall[i - 2], fall[i - 1]) > 4.0 and fall[i] < fall[i - 1] / 2.0]
+    most = 0.0
+    for i in {k for first in landed for k in (first, first + 1) if k < len(frames)}:
+        ats = [(in_picture(frames[i - 1], bone), in_picture(frames[i], bone)) for bone in ("hand_l", "hand_r")]
+        if not frames[i]["clip"] and all(a and b and b[1] <= 720.0 for a, b in ats):
+            most = max(most, min(a[1] - b[1] for a, b in ats))
+    return most
+
+
 def measure(case):
     frames = case["frames"]
     cameras = [f["cam"] for f in frames]
@@ -85,6 +125,7 @@ def measure(case):
         "in_wall": sum(f["in_wall"] for f in frames),
 "along": jolt(cameras, (0, 1)), "up": jolt(cameras, (2,)),
         "off_head": max(size(minus(f["cam"], f["bones"][0])) for f in frames),
+        "hands_pop": landing_pop(frames),
         "hands": 100.0 * sum(any(f["hands"]) for f in frames) / len(frames),
     }
     feet = [f["feet"] for f in frames]
@@ -110,6 +151,8 @@ def measure(case):
         result["tilt_swing"], _ = swing([f["view"][2] for f in late])
         result["nod_swing"], _ = swing(nods[-len(late):])
         if late[-1]["speed"] > RUN_SPEED:
+            result["hands_still"] = still_swings(late)
+            result["thumb"] = max((thumb for f in late for thumb, wrist in zip(f.get("thumbs", []), f["hands"]) if wrist), default=0.0)
             result["hands_run"] = 100.0 * sum(any(f["hands"]) for f in late) / len(late)
     if case["kind"] == "move":
         result["wall_ahead"] = min((f["ahead"] for f in frames if f["clip"]), default=999.0)
@@ -134,10 +177,10 @@ def main(paths, report):
         if "fingers" in numbers:
             shown.append("fingers %.0f" % numbers["fingers"])
         if "hands_run" in numbers:
-            shown.append("hands on the run %.0f%%" % numbers["hands_run"])
+            shown.append("hands on the run %.0f%% still %.0f%% thumb %.0f" % (numbers["hands_run"], numbers["hands_still"], numbers["thumb"]))
         if "wall_ahead" in numbers:
             shown.append("wall %.0f ahead" % numbers["wall_ahead"])
-        shown += ["%s %.4g" % (k, numbers[k]) for k in ("turned", "forced", "in_wall", "in_body") if numbers[k]]
+        shown += ["%s %.4g" % (k, numbers[k]) for k in ("hands_pop", "turned", "forced", "in_wall", "in_body") if numbers[k]]
         print("%-4s %-20s %s%s" % ("-" if report else "FAIL" if over else "ok", case["name"], " | ".join(shown), "" if report or not over else "   <- " + ", ".join(over)))
     print("SUMMARY %d of %d within the limits" % (len(cases) - bad, len(cases)))
     return 0 if report or not bad else 1

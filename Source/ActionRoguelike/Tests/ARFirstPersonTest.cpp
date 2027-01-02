@@ -290,14 +290,46 @@ bool FARFirstPersonHandsTest::RunTest(const FString& Parameters)
 		const FVector Tip = Hand.Wrist + Hand.Fingers.GetSafeNormal() * FingersCm;
 		return Tip.X > 0.0 && FMath::Abs(Tip.Y) < 1.09 * Tip.X && FMath::Abs(Tip.Z) < 0.61 * Tip.X;
 	};
-	const ARFirstPerson::FSeenHand Forward = ARFirstPerson::HandInView(FVector(10.0, 20.0, -35.0), 0.0);
-	const ARFirstPerson::FSeenHand Behind = ARFirstPerson::HandInView(FVector(-50.0, 25.0, -60.0), 0.0);
-	const ARFirstPerson::FSeenHand InAir = ARFirstPerson::HandInView(FVector(-50.0, 25.0, -60.0), 1.0);
+	const auto OnTheRun = [](double FromMiddle)
+	{
+		const double Swing = ARFirstPerson::RunSwing(FromMiddle);
+		return ARFirstPerson::HandInView(Swing, Swing, 0.0, FVector::ZeroVector);
+	};
+	const auto InTheAir = [](double ClipX, double OtherClipX, double FallSpeed)
+	{
+		const double Swing = ARFirstPerson::AirSwing(ClipX, OtherClipX, FallSpeed);
+		return ARFirstPerson::HandInView(Swing, Swing, 1.0, FVector::ZeroVector);
+	};
+	const ARFirstPerson::FSeenHand Forward = OnTheRun(27.0);
 	TestTrue(TEXT("a hand that swings forward is seen"), IsSeen(Forward));
-	TestFalse(TEXT("one that swings back is not"), IsSeen(Behind));
-	TestTrue(TEXT("in the air it stays up"), IsSeen(InAir));
+	TestFalse(TEXT("one that swings back is not"), IsSeen(OnTheRun(-33.0)));
+	TestFalse(TEXT("nor one on its way: it only flicks up at the end of the swing"), IsSeen(OnTheRun(2.0)));
+	const auto SwingsBetween = [](double BackCm, double FrontCm)
+	{
+		constexpr double StridesPerSecond = 1.5;
+		ARFirstPerson::FHandSwing Hand;
+		FVector2D Range(1.0, 0.0);
+		for (int32 Frame = 0; Frame < 360; ++Frame)
+		{
+			const double Share = 0.5 + 0.5 * FMath::Sin(Frame / 60.0 * StridesPerSecond * UE_DOUBLE_TWO_PI);
+			const double Swing = ARFirstPerson::RunSwing(Hand.Update(FMath::Lerp(BackCm, FrontCm, Share), 1.0 / 60.0));
+			Range = Frame < 240 ? Range : FVector2D(FMath::Min(Range.X, Swing), FMath::Max(Range.Y, Swing));
+		}
+		return Range;
+	};
+	for (const FVector2D Clip : {FVector2D(-45.0, 12.0), FVector2D(4.0, 31.0), FVector2D(-35.0, 5.0)})
+	{
+		const FVector2D Swing = SwingsBetween(Clip.X, Clip.Y);
+		TestTrue(FString::Printf(TEXT("a hand between %.0f and %.0f cm comes up and goes down again (%.2f to %.2f)"), Clip.X, Clip.Y, Swing.X, Swing.Y), Swing.X < 0.2 && Swing.Y > 0.8);
+	}
+	const ARFirstPerson::FSeenHand Leading = InTheAir(10.0, -30.0, 0.0);
+	TestTrue(TEXT("in the air the hand in front is seen"), IsSeen(Leading));
+	TestFalse(TEXT("the one behind is not"), IsSeen(InTheAir(-30.0, 10.0, 0.0)));
+	TestTrue(TEXT("until a fast fall, which brings up both"), InTheAir(-30.0, 10.0, 600.0).Wrist.Z > InTheAir(-30.0, 10.0, 0.0).Wrist.Z + 10.0);
 	TestTrue(TEXT("its fingers point ahead and up"), Forward.Fingers.X > 0.5 && Forward.Fingers.Z > 0.3);
-	TestTrue(TEXT("the palm faces inward on the run and down in the air"), Forward.Back.Y > Forward.Back.Z && InAir.Back.Z > InAir.Back.Y);
+	const auto FacesEyes = [](const ARFirstPerson::FSeenHand& Hand) { return (Hand.Back.GetSafeNormal() | -Hand.Wrist.GetSafeNormal()) > 0.6; };
+	TestTrue(TEXT("the back of the hand faces the eyes on the run"), FacesEyes(Forward));
+	TestTrue(TEXT("and in the air"), FacesEyes(Leading));
 	return true;
 }
 
