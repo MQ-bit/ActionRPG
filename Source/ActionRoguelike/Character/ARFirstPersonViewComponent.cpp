@@ -32,9 +32,10 @@ namespace
 	/** Reaches past the corners of the near plane at any allowed field of view. */
 	constexpr float EyeRadius = 7.f;
 
-	/** Share of the screen's width a point crosses in an exposure, times this, is blurred: the engine's default, and what makes speed felt. */
+	/** Length of the motion blur, as a share of an exposure: the engine's default, and that of a full sprint. */
 	constexpr float EngineBlur = 0.5f;
-	constexpr float RunBlur = 0.9f;
+	constexpr float SprintBlur = 0.9f;
+	constexpr double SprintSpeed = 720.0;
 
 	double GetMotion()
 	{
@@ -115,7 +116,7 @@ void UARFirstPersonViewComponent::Apply(FMinimalViewInfo& View, float DeltaTime)
 	{
 		View.PostProcessBlendWeight = 1.f;
 		View.PostProcessSettings.bOverride_MotionBlurAmount = true;
-		View.PostProcessSettings.MotionBlurAmount = FMath::Lerp(EngineBlur, RunBlur, Motion * Share);
+		View.PostProcessSettings.MotionBlurAmount = FMath::Lerp(EngineBlur, SprintBlur, Motion * Share * FMath::Min(Character.GetVelocity().Size() / SprintSpeed, 1.0));
 	}
 	EyesOnMesh = FTransform(FRotator(View.Rotation.Pitch * 0.5, View.Rotation.Yaw, 0.0), Eyes).GetRelativeTransform(Character.GetMesh()->GetComponentTransform());
 	SetHeadHidden(FVector::DistSquared(View.Location, Head) < FMath::Square(HideHeadBelowCm));
