@@ -89,7 +89,8 @@ namespace ARLedgeHang
 	};
 	constexpr FLeap LeapAside{120.0, 155.0, 185.0};
 	constexpr FLeap LeapUp{70.0, 88.0, 105.0};
-	constexpr FLeap LeapDown{90.0, 120.0, 150.0};
+	/** From as near as up: a key that leads up to a ledge must not drop the body on the way back. */
+	constexpr FLeap LeapDown{LeapUp.Nearest, 120.0, 150.0};
 	/** From wall to wall. */
 	constexpr FLeap LeapBack{235.0, 265.0, 295.0};
 	/** How much higher or lower the hold to the side or behind may be. */

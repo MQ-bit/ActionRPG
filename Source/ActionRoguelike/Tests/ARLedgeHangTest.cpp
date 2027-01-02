@@ -1422,6 +1422,12 @@ bool FARLedgeHangLeapTest::RunTest(const FString& Parameters)
 	F.Tick(1.5f);
 	TestTrue(TEXT("and onto it"), !F.HasHangTags() && FMath::IsNearlyEqual(F.FeetZ(), 470.0, 4.0));
 	Upper->Destroy();
+	Upper = F.AddHold(0.f, 300.f + ARLedgeHang::LeapUp.Nearest + 2.0);
+	TestTrue(TEXT("to the nearest hold above"), Leaps(EWay::Up).Equals(FVector(0.0, 0.0, ARLedgeHang::LeapUp.Nearest + 2.0), 1.0));
+	F.Ability()->Go(EWay::Down);
+	F.Tick(1.5f);
+	TestTrue(TEXT("and back down instead of letting go"), F.Ability()->IsOnLedge() && FMath::IsNearlyEqual(F.FeetZ(), 300.0 - ARLedgeHang::LedgeAboveFeet, 1.0));
+	Upper->Destroy();
 	Upper = F.AddHold(0.f, 420.f);
 	TestTrue(TEXT("120 cm up is too far: hangs on"), Leaps(EWay::Up).IsNearlyZero(1.0) && F.Ability()->IsOnLedge());
 	Upper->Destroy();
