@@ -75,7 +75,9 @@ private:
 	ARFirstPerson::FRoomToWall RoomToWall;
 	ARFirstPerson::FTilt Tilt;
 	ARFirstPerson::FNod Nod;
-	FTransform EyesOnMesh;
+	/** Where the eyes are (world) and how far they moved in the last frame. */
+	FVector LastEyes = FVector::ZeroVector;
+	FVector EyesStep = FVector::ZeroVector;
 	float Blend = 0.f;
 	bool bHeadHidden = false;
 	bool bBodyHidden = false;
