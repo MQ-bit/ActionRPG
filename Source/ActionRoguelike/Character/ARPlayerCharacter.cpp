@@ -30,6 +30,7 @@
 #include "InputActionValue.h"
 #include "Character/ARCameraBoomComponent.h"
 #include "Character/ARCharacterMovementComponent.h"
+#include "Character/ARFirstPersonViewComponent.h"
 #include "Character/ARGaspTraversalComponent.h"
 #include "Character/ARLockOnComponent.h"
 #include "Character/ARParkourIKComponent.h"
@@ -82,6 +83,7 @@ AARPlayerCharacter::AARPlayerCharacter()
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
+	FirstPersonView = CreateDefaultSubobject<UARFirstPersonViewComponent>(TEXT("FirstPersonView"));
 
 	ParkourIK = CreateDefaultSubobject<UARParkourIKComponent>(TEXT("ParkourIK"));
 	GaspTraversal = CreateDefaultSubobject<UARGaspTraversalComponent>(TEXT("GaspTraversal"));
@@ -93,6 +95,8 @@ AARPlayerCharacter::AARPlayerCharacter()
 	NarrowPathAbilityClass = UARGA_NarrowPath::StaticClass();
 	static ConstructorHelpers::FObjectFinder<UInputAction> Fire(TEXT("/Game/Input/IA_Fire.IA_Fire"));
 	FireAction = Fire.Object;
+	static ConstructorHelpers::FObjectFinder<UInputAction> View(TEXT("/Game/Input/IA_View.IA_View"));
+	ViewAction = View.Object;
 
 	PistolMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PistolMesh"));
 	PistolMeshComponent->SetupAttachment(GetMesh(), TEXT("weapon_r"));
@@ -433,17 +437,32 @@ void AARPlayerCharacter::UpdateFacing()
 	// Set from the state every tick: lock-on and aiming overlap, so saved-and-restored flags would go stale.
 	// Through the throw too: orienting to movement right after the release spins a backpedalling body to face the camera.
 	const bool bAiming = UsesAimView() || AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Throwing.GetTag());
-	const bool bFaceCamera = LockOn->IsLockedOn() || bAiming;
+	// Not in a slide: the body glides on where it was heading while the eyes look around.
+	const bool bFirstPerson = FirstPersonView->IsFirstPerson() && !IsSliding();
+	const bool bFaceCamera = LockOn->IsLockedOn() || bAiming || bFirstPerson;
 	if (UsesGaspLocomotion())
 	{
 		// The rotation mode sets the movement flags and tells the anim instance to strafe. Only Aim turns the legs in place
 		// when standing (UGASPAnimInstance::ShouldTurnInPlace); under Strafe they keep the old facing and the waist twists.
-		SetRotationMode(bAiming ? RotationTags::Aim : bFaceCamera ? RotationTags::Strafe : RotationTags::OrientToMovement);
+		// Aim also forbids the sprint, so a first-person sprint strafes.
+		const bool bTurnsLegs = bAiming || (bFirstPerson && !(IsSprinting() && IsMoveInputHeld()));
+		SetRotationMode(bTurnsLegs ? RotationTags::Aim : bFaceCamera ? RotationTags::Strafe : RotationTags::OrientToMovement);
 		return;
 	}
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	Movement->bOrientRotationToMovement = !bFaceCamera;
 	Movement->bUseControllerDesiredRotation = bFaceCamera;
+}
+
+void AARPlayerCharacter::ARToggleView()
+{
+	FirstPersonView->Toggle();
+}
+
+void AARPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	Super::CalcCamera(DeltaTime, OutResult);
+	FirstPersonView->Apply(OutResult, DeltaTime);
 }
 
 void AARPlayerCharacter::UpdateAimCamera(float DeltaSeconds)
@@ -578,7 +597,9 @@ void AARPlayerCharacter::UpdateCameraHiddenBodies()
 		return FMath::PointDistToSegment(Camera, Center - Axis, Center + Axis);
 	};
 
-	const bool bHideSelf = ARCamera::ShouldHideBody(DistanceToBody(this), bSelfHiddenForCamera);
+	// The eyes are always that close to the own body and to an enemy in a fight, and both have to be seen. On its way there the camera passes through the back.
+	const bool bAtEyes = FirstPersonView->IsAtEyes();
+	const bool bHideSelf = !bAtEyes && ARCamera::ShouldHideBody(DistanceToBody(this), bSelfHiddenForCamera);
 	if (bHideSelf != bSelfHiddenForCamera)
 	{
 		bSelfHiddenForCamera = bHideSelf;
@@ -593,7 +614,7 @@ void AARPlayerCharacter::UpdateCameraHiddenBodies()
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		ACharacter* Other = Cast<ACharacter>(Overlap.GetActor());
-		if (!Other || Other == this || StillHidden.Contains(Other))
+		if (bAtEyes || !Other || Other == this || StillHidden.Contains(Other))
 		{
 			continue;
 		}
@@ -892,6 +913,10 @@ void AARPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		if (EquipPistolAction)
 		{
 			EIC->BindAction(EquipPistolAction, ETriggerEvent::Started, this, &AARPlayerCharacter::ARPistol);
+		}
+		if (ViewAction)
+		{
+			EIC->BindAction(ViewAction, ETriggerEvent::Started, this, &AARPlayerCharacter::ARToggleView);
 		}
 	}
 }
@@ -1194,7 +1219,7 @@ EARReticle AARPlayerCharacter::GetReticle() const
 {
 	if (!UsesAimView())
 	{
-		return EARReticle::Hidden;
+		return FirstPersonView->IsFirstPerson() ? EARReticle::Dot : EARReticle::Hidden;
 	}
 	const UARGA_StunGun* Gun = IsAimingGun() ? FindAbility<UARGA_StunGun>() : nullptr;
 	if (!Gun)

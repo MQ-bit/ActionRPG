@@ -19,10 +19,12 @@ enum class EARReticle : uint8
 	KnockOut,
 	/** The stun gun cannot shoot yet. */
 	Recharging,
+	/** First person without aiming: a still point for the eyes eases motion sickness. */
+	Dot,
 };
 
 /**
- * Reticle at the screen centre, shown only while aiming: a dot and four short ticks. The throw traces from the view centre
+ * Reticle at the screen centre, shown while aiming: a dot and four short ticks. First person always keeps the dot. The throw traces from the view centre
  * (UARThrowComponent::GetAimTarget), so the prop lands where the dot points. Built in code, so it needs no widget asset.
  */
 UCLASS()
