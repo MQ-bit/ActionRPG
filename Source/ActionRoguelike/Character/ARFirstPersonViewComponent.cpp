@@ -3,6 +3,7 @@
 #include "Character/ARFirstPersonViewComponent.h"
 
 #include "AbilitySystemComponent.h"
+#include "Algo/AnyOf.h"
 #include "Camera/CameraTypes.h"
 #include "Character/ARCharacterMovementComponent.h"
 #include "Character/ARPlayerCharacter.h"
@@ -27,6 +28,18 @@ namespace
 	constexpr double HideHeadBelowCm = 60.0;
 	/** Reaches past the corners of the near plane at any allowed field of view. */
 	constexpr float EyeRadius = 7.f;
+
+	struct FLimb
+	{
+		FName From;
+		FName To;
+		double Radius;
+	};
+	const FLimb Limbs[] = {
+		{TEXT("clavicle_l"), TEXT("upperarm_l"), 5.0}, {TEXT("clavicle_r"), TEXT("upperarm_r"), 5.0},
+		{TEXT("upperarm_l"), TEXT("lowerarm_l"), 5.5}, {TEXT("upperarm_r"), TEXT("lowerarm_r"), 5.5},
+		{TEXT("lowerarm_l"), TEXT("hand_l"), 4.5}, {TEXT("lowerarm_r"), TEXT("hand_r"), 4.5},
+	};
 }
 
 bool UARFirstPersonViewComponent::IsFirstPerson() const
@@ -49,18 +62,29 @@ void UARFirstPersonViewComponent::Apply(FMinimalViewInfo& View, float DeltaTime)
 		SteadyHead = {};
 		RoomToWall = {};
 		SetHeadHidden(false);
+		SetBodyHidden(false);
 		return;
 	}
 
 	const AARPlayerCharacter& Character = GetCharacter();
 	const UARCharacterMovementComponent* Movement = CastChecked<UARCharacterMovementComponent>(Character.GetCharacterMovement());
 	// The eyes only duck in a roll: with the head they would go to the floor and back under the body.
-	const bool bInMove = Character.GetAbilitySystemComponent()->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()) && !Character.IsRolling();
+	const UAbilitySystemComponent* AbilitySystem = Character.GetAbilitySystemComponent();
+	const bool bInMove = AbilitySystem->HasMatchingGameplayTag(TAG_State_Parkouring.GetTag()) && !Character.IsRolling();
 	const bool bOnFoot = Movement->IsMovingOnGround() && !bInMove && Movement->GetSlidePhase() == EARSlidePhase::None;
+	ARFirstPerson::ERide Ride = bOnFoot ? ARFirstPerson::ERide::OnFoot : ARFirstPerson::ERide::InMove;
+	if (AbilitySystem->HasMatchingGameplayTag(TAG_State_BarSwing.GetTag()))
+	{
+		Ride = ARFirstPerson::ERide::OnBar;
+	}
+	else if (AbilitySystem->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag()))
+	{
+		Ride = ARFirstPerson::ERide::OnHolds;
+	}
 	const double HalfHeight = Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const FVector Head = Character.GetMesh()->GetBoneLocation(HeadBone);
 	const FVector Feet = Character.GetActorLocation() - FVector(0.0, 0.0, HalfHeight);
-	const FVector Steady = SteadyHead.Update(Head, Feet, HalfHeight * 2.0, bOnFoot, DeltaTime);
+	const FVector Steady = SteadyHead.Update(Head, Feet, HalfHeight * 2.0, Ride, DeltaTime);
 	const FVector Neck = FMath::Lerp(Steady, Head, FMath::Clamp(CVarHeadBob.GetValueOnGameThread(), 0.f, 1.f));
 	// A jump at a wall only becomes a move when the hands are there, too late to back off gently.
 	const double Back = RoomToWall.Update(bInMove || Movement->IsFalling() ? GetWantedBackFromWall(Head) : 0.0, DeltaTime);
@@ -73,6 +97,8 @@ void UARFirstPersonViewComponent::Apply(FMinimalViewInfo& View, float DeltaTime)
 	View.FOV = FMath::Lerp(View.FOV, WantedFieldOfView > 0.f ? FMath::Clamp(WantedFieldOfView, 60.f, 120.f) : FieldOfView, Share);
 	View.PerspectiveNearClipPlane = NearClipCm;
 	SetHeadHidden(FVector::DistSquared(View.Location, Head) < FMath::Square(HideHeadBelowCm));
+	// On the way between the views the character itself hides its body.
+	SetBodyHidden(IsAtEyes() && IsInBody(Eyes));
 	UpdateShadowBody();
 }
 
@@ -106,6 +132,25 @@ FVector UARFirstPersonViewComponent::KeepOutOfWalls(const FVector& Head, const F
 		Out += Hit.Normal * (Hit.PenetrationDepth + Gap);
 	}
 	return Out;
+}
+
+bool UARFirstPersonViewComponent::IsInBody(const FVector& Eyes) const
+{
+	const USkeletalMeshComponent* Mesh = GetCharacter().GetMesh();
+	return Algo::AnyOf(Limbs, [&](const FLimb& Limb)
+	{
+		return FMath::PointDistToSegment(Eyes, Mesh->GetBoneLocation(Limb.From), Mesh->GetBoneLocation(Limb.To)) < Limb.Radius + NearClipCm;
+	});
+}
+
+void UARFirstPersonViewComponent::SetBodyHidden(bool bHide)
+{
+	// Every frame while hidden: at the end of a switch the character shows its body again.
+	if (bHide || bBodyHidden)
+	{
+		GetCharacter().GetMesh()->SetVisibility(!bHide, true);
+	}
+	bBodyHidden = bHide;
 }
 
 void UARFirstPersonViewComponent::SetHeadHidden(bool bHide)

@@ -1,8 +1,9 @@
 # Records the first-person camera in every case of view_cases.py (record_view.py) and judges it against the limits in judge_view.py.
 # Exit code: 0 = all within the limits, 1 = something is over, 2 = could not run (editor open, timeout, missing records).
 # -Only "jog;hang and climb" runs just those, -Film 8 saves every 8th frame as the camera sees it, -ThirdPerson records the other view and only prints its numbers.
+# -Trial takes the trial player and adds its moves (bar, holds, roll). Its clips are not in the repository.
 # Two editors share the work, at once when the memory allows it (about 7 GB each).
-param([int]$TimeoutSeconds = 600, [string]$Only = "", [int]$Film = 0, [switch]$ThirdPerson, [string]$GameMode = "")
+param([int]$TimeoutSeconds = 600, [string]$Only = "", [int]$Film = 0, [switch]$ThirdPerson, [switch]$Trial, [string]$GameMode = "")
 
 $Root = Resolve-Path "$PSScriptRoot\..\.."
 $Project = Join-Path $Root "ActionRoguelike.uproject"
@@ -23,7 +24,8 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $env:FPV_ONLY = $Only
 $env:FPV_FILM = "$Film"
 $env:FPV_THIRD = if ($ThirdPerson) { "1" } else { "" }
-$env:MREG_GAMEMODE = $GameMode
+$env:FPV_TRIAL = if ($Trial) { "1" } else { "" }
+$env:MREG_GAMEMODE = if ($Trial -and -not $GameMode) { "/Game/Parkour/HoldWall/BP_GameMode_HoldWall.BP_GameMode_HoldWall_C" } else { $GameMode }
 $Cheap = if ($Film) { @() } else { "-dpcvars=r.DynamicGlobalIlluminationMethod=0,r.ReflectionMethod=0,r.Shadow.Virtual.Enable=0,r.ScreenPercentage=50" }
 $Runs = foreach ($Part in 0..($Parts - 1)) {
     $Name = Join-Path $Out "part$Part"

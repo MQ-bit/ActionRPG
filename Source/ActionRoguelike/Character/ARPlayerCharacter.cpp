@@ -85,6 +85,8 @@ AARPlayerCharacter::AARPlayerCharacter()
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
 	FirstPersonView = CreateDefaultSubobject<UARFirstPersonViewComponent>(TEXT("FirstPersonView"));
+	// The eyes follow the head bone, and a body they are inside of is hidden: with still bones it would stay hidden.
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
 	ParkourIK = CreateDefaultSubobject<UARParkourIKComponent>(TEXT("ParkourIK"));
 	GaspTraversal = CreateDefaultSubobject<UARGaspTraversalComponent>(TEXT("GaspTraversal"));
