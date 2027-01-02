@@ -8,7 +8,7 @@ import json, math, sys
 FPS = 60.0
 # The criterion each number belongs to, and the most it may be. Why these values: the README.
 LIMITS = {
-    "turned": 0.1,      # A1: view away from where the player points it (deg)
+    "turned": 0.1,      # A1: view to the left or right of where the player points it (deg)
     "forced": 240.0,    # A2: turn of the view that the player did not ask for (deg/s)
     "bob": 2.0,         # B1: up and down in a steady gait, lowest to highest (cm)
     "sway": 2.0,        # B1: the same sideways (cm)
@@ -21,6 +21,9 @@ LIMITS = {
     "tilt_swing": 1.5,  # E1: tilt from side to side in a steady gait (deg)
     "tilt": 12.0,       # E2: farthest tilt (deg)
     "tilt_speed": 60.0, # E2: how fast it tilts (deg/s)
+    "nod_swing": 0.6,   # E5: nod with the steps in a steady gait (deg)
+    "nod": 12.0,        # E5: farthest nod away from where the player points the view (deg)
+    "nod_speed": 90.0,  # E5: how fast it nods (deg/s)
     "hands_run": 50.0,  # E3: frames of a run with a hand in view (%), at least
     "fingers": 110.0,   # E4: farthest bend of a finger at its root in a steady gait (deg)
 }
@@ -71,8 +74,11 @@ def jolt(places, axes):
 def measure(case):
     frames = case["frames"]
     cameras = [f["cam"] for f in frames]
+    nods = [(f["view"][0] - f["control"][0] + 180.0) % 360.0 - 180.0 for f in frames]
     result = {
-        "turned": max(max(degrees(f["view"][0], f["control"][0]), degrees(f["view"][1], f["control"][1])) for f in frames),
+        "turned": max(degrees(f["view"][1], f["control"][1]) for f in frames),
+        "nod": max(map(abs, nods)),
+        "nod_speed": max(abs(b - a) * FPS for a, b in zip(nods, nods[1:])),
         "tilt": max(abs(f["view"][2]) for f in frames),
         "tilt_speed": max(degrees(a["view"][2], b["view"][2]) * FPS for a, b in zip(frames, frames[1:])),
         "forced": 0.0 if case["looks"] else max(degrees(a["control"][i], b["control"][i]) * FPS for a, b in zip(frames, frames[1:]) for i in (0, 1)),
@@ -102,6 +108,7 @@ def measure(case):
             result[name + "bob_speed"] = math.hypot(up, across)
         result["fingers"] = max(f["fingers"] for f in late)
         result["tilt_swing"], _ = swing([f["view"][2] for f in late])
+        result["nod_swing"], _ = swing(nods[-len(late):])
         if late[-1]["speed"] > RUN_SPEED:
             result["hands_run"] = 100.0 * sum(any(f["hands"]) for f in late) / len(late)
     if case["kind"] == "move":
@@ -119,11 +126,11 @@ def main(paths, report):
         numbers = measure(case)
         over = [name for name, limit in LIMITS.items() if name in numbers and (numbers[name] < limit if name in AT_LEAST else numbers[name] > limit)]
         bad += bool(over)
-        shown = ["jolt along %.0f@%.2f up %.0f@%.2f" % (*numbers["along"], *numbers["up"]), "off head %.0f" % numbers["off_head"], "hands %.0f%%" % numbers["hands"], "tilt %.1f at %.0f/s" % (numbers["tilt"], numbers["tilt_speed"])]
+        shown = ["jolt along %.0f@%.2f up %.0f@%.2f" % (*numbers["along"], *numbers["up"]), "off head %.0f" % numbers["off_head"], "hands %.0f%%" % numbers["hands"], "tilt %.1f at %.0f/s" % (numbers["tilt"], numbers["tilt_speed"]), "nod %.1f at %.0f/s" % (numbers["nod"], numbers["nod_speed"])]
         if "bob" in numbers:
             shown.append("bob %.1f sway %.1f at %.1f cm/s (head %.1f %.1f %.1f)" % tuple(numbers[k] for k in ("bob", "sway", "bob_speed", "head_bob", "head_sway", "head_bob_speed")))
         if "tilt_swing" in numbers:
-            shown.append("tilt swing %.2f" % numbers["tilt_swing"])
+            shown.append("tilt swing %.2f nod swing %.2f" % (numbers["tilt_swing"], numbers["nod_swing"]))
         if "fingers" in numbers:
             shown.append("fingers %.0f" % numbers["fingers"])
         if "hands_run" in numbers:

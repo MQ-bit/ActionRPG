@@ -44,8 +44,8 @@ private:
 	FVector KeepOutOfWalls(const FVector& Head, const FVector& Eyes) const;
 	/** The eyes would see the inside of a shoulder or an arm. */
 	bool IsInBody(const FVector& Eyes) const;
-	/** Tilt (degrees) of the view with the body. */
-	double GetTilt(const FVector& Head, bool bInMove, float DeltaTime);
+	/** How far the view turns with the body, on top of where the player looks. */
+	FRotator GetLean(const FVector& Head, bool bInMove, float DeltaTime);
 	AARPlayerCharacter& GetCharacter() const;
 
 	/** Horizontal, in degrees. `ar.FirstPerson.FieldOfView` overrides it. */
@@ -74,6 +74,7 @@ private:
 	ARFirstPerson::FSteadyHead SteadyHead;
 	ARFirstPerson::FRoomToWall RoomToWall;
 	ARFirstPerson::FTilt Tilt;
+	ARFirstPerson::FNod Nod;
 	FTransform EyesOnMesh;
 	float Blend = 0.f;
 	bool bHeadHidden = false;

@@ -19,7 +19,7 @@
 static TAutoConsoleVariable<bool> CVarFirstPerson(TEXT("ar.FirstPerson"), false, TEXT("1: the player looks from the character's eyes, 0: from behind. The view key changes it."));
 static TAutoConsoleVariable<float> CVarFieldOfView(TEXT("ar.FirstPerson.FieldOfView"), 0.f, TEXT("Horizontal field of view in first person (degrees); 0: the character's own."));
 static TAutoConsoleVariable<float> CVarHeadBob(TEXT("ar.FirstPerson.HeadBob"), 0.f, TEXT("How much of the head's bobbing the first-person view shows, 0 to 1."));
-static TAutoConsoleVariable<float> CVarMotion(TEXT("ar.FirstPerson.Motion"), 1.f, TEXT("How lively the first-person view is, 0 to 1: it tilts with the body, the hands come into view on the run, fast sights blur. 0: a level, calm view."));
+static TAutoConsoleVariable<float> CVarMotion(TEXT("ar.FirstPerson.Motion"), 1.f, TEXT("How lively the first-person view is, 0 to 1: it tilts and nods with the body, the hands come into view on the run, fast sights blur. 0: a level, calm view."));
 
 namespace
 {
@@ -75,6 +75,7 @@ void UARFirstPersonViewComponent::Apply(FMinimalViewInfo& View, float DeltaTime)
 		SteadyHead = {};
 		RoomToWall = {};
 		Tilt = {};
+		Nod = {};
 		SetHeadHidden(false);
 		SetBodyHidden(false);
 		return;
@@ -111,26 +112,34 @@ void UARFirstPersonViewComponent::Apply(FMinimalViewInfo& View, float DeltaTime)
 	View.FOV = FMath::Lerp(View.FOV, WantedFieldOfView > 0.f ? FMath::Clamp(WantedFieldOfView, 60.f, 120.f) : FieldOfView, Share);
 	View.PerspectiveNearClipPlane = NearClipCm;
 	const double Motion = GetMotion();
-	View.Rotation.Roll += GetTilt(Head, bInMove, DeltaTime) * Motion * Share;
+	EyesOnMesh = FTransform(FRotator(FRotator::NormalizeAxis(View.Rotation.Pitch) * 0.5, View.Rotation.Yaw, 0.0), Eyes).GetRelativeTransform(Character.GetMesh()->GetComponentTransform());
+	View.Rotation += GetLean(Head, bInMove, DeltaTime) * (Motion * Share);
 	if (Motion > 0.0)
 	{
 		View.PostProcessBlendWeight = 1.f;
 		View.PostProcessSettings.bOverride_MotionBlurAmount = true;
 		View.PostProcessSettings.MotionBlurAmount = FMath::Lerp(EngineBlur, SprintBlur, Motion * Share * FMath::Min(Character.GetVelocity().Size() / SprintSpeed, 1.0));
 	}
-	EyesOnMesh = FTransform(FRotator(View.Rotation.Pitch * 0.5, View.Rotation.Yaw, 0.0), Eyes).GetRelativeTransform(Character.GetMesh()->GetComponentTransform());
 	SetHeadHidden(FVector::DistSquared(View.Location, Head) < FMath::Square(HideHeadBelowCm));
 	// On the way between the views the character itself hides its body.
 	SetBodyHidden(IsAtEyes() && IsInBody(Eyes));
 	UpdateShadowBody();
 }
 
-double UARFirstPersonViewComponent::GetTilt(const FVector& Head, bool bInMove, float DeltaTime)
+FRotator UARFirstPersonViewComponent::GetLean(const FVector& Head, bool bInMove, float DeltaTime)
 {
 	const AARPlayerCharacter& Character = GetCharacter();
-	const double Lean = ARFirstPerson::SideLean(Character.GetMesh()->GetBoneLocation(ChestBone), Head, Character.GetActorForwardVector());
-	// A level horizon to aim by.
-	return Tilt.Update(Character.UsesAimView() ? 0.0 : Lean, bInMove, DeltaTime);
+	const FVector Chest = Character.GetMesh()->GetBoneLocation(ChestBone);
+	const FVector Forward = Character.GetActorForwardVector();
+	// A level horizon and a steady point to aim by.
+	const bool bLevel = Character.UsesAimView();
+	const double Roll = Tilt.Update(bLevel ? 0.0 : ARFirstPerson::SideLean(Chest, Head, Forward), bInMove, DeltaTime);
+	const bool bInAir = Character.GetCharacterMovement()->IsFalling() && !bInMove;
+	// A roll takes the head all the way round; the eyes only look down with the chin on the chest.
+	constexpr double TuckedLean = 90.0;
+	const bool bRolls = Character.IsRolling();
+	const double Lean = bRolls ? TuckedLean : ARFirstPerson::ForwardLean(Chest, Head, Forward);
+	return FRotator(Nod.Update(Lean, Character.GetVelocity().Z, bInMove || bRolls, bInAir, bLevel, DeltaTime), 0.0, Roll);
 }
 
 TOptional<FTransform> UARFirstPersonViewComponent::GetEyesForHands() const

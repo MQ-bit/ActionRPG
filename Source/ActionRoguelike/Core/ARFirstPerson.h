@@ -100,19 +100,86 @@ namespace ARFirstPerson
 		double InMove = 0.0;
 	};
 
+	/** How far (degrees) the head leans forward over the chest, for a body that faces Forward. */
+	inline double ForwardLean(const FVector& Chest, const FVector& Head, const FVector& Forward)
+	{
+		const FVector Neck = Head - Chest;
+		return FMath::RadiansToDegrees(FMath::Atan2(Neck | Forward, Neck.Z));
+	}
+
 	/**
-	 * Where a running or jumping hand goes to be seen, from the eyes (cm: forward, outward, up). Clip is where the clip has it: the swing keeps its
-	 * rhythm and only comes up into the view. InAir (0 to 1): both hands stay up.
+	 * Nods the view by a share of how much farther than usual the body leans forward: it bows at a landing and over a fence and comes back up by
+	 * itself. In the air the view follows the jump instead, up and then down. Running barely shows, or every step would rock the picture.
 	 */
-	inline FVector HandInView(const FVector& Clip, double InAir)
+	struct FNod
+	{
+		/** In degrees, up is positive. RiseSpeed: cm/s. */
+		double Update(double Lean, double RiseSpeed, bool bInMove, bool bInAir, bool bLevel, float DeltaTime)
+		{
+			constexpr double FootShare = 0.1;
+			constexpr double LooseShare = 1.0;
+			constexpr double SmallLean = 15.0;
+			constexpr double UsualRate = 1.5;
+			constexpr double LoosenRate = 8.0;
+			constexpr double SettleRate = 2.5;
+			constexpr double AirDegrees = 10.0;
+			constexpr double AirSpeed = 400.0;
+			constexpr double MostDegrees = 12.0;
+			constexpr double MostTurnRate = 90.0;
+			constexpr double Stiffness = 16.0;
+			if (!bKnowsUsual)
+			{
+				bKnowsUsual = true;
+				Usual = Lean;
+			}
+			if (DeltaTime > 0.f)
+			{
+				const bool bLoose = bInMove || bInAir;
+				Usual = FMath::Lerp(Lean, Usual, FMath::Exp(-UsualRate * DeltaTime));
+				Loose = FMath::Lerp(bLoose ? 1.0 : 0.0, Loose, FMath::Exp(-(bLoose ? LoosenRate : SettleRate) * DeltaTime));
+				InAir = FMath::Lerp(bInAir ? 1.0 : 0.0, InAir, FMath::Exp(-LoosenRate * DeltaTime));
+				const double More = Lean - Usual;
+				const double Bow = FMath::Lerp(FootShare, LooseShare, Loose) * More * FMath::Abs(More) / (FMath::Abs(More) + SmallLean);
+				const double Wanted = FMath::Lerp(-Bow, AirDegrees * FMath::Tanh(RiseSpeed / AirSpeed), InAir);
+				Aim = FMath::FInterpConstantTo(Aim, bLevel ? 0.0 : MostDegrees * FMath::Tanh(Wanted / MostDegrees), DeltaTime, MostTurnRate);
+				SpringTo(Degrees, Speed, Aim, 0.0, Stiffness, DeltaTime);
+			}
+			return Degrees;
+		}
+
+	private:
+		double Degrees = 0.0;
+		double Speed = 0.0;
+		double Aim = 0.0;
+		double Usual = 0.0;
+		double Loose = 0.0;
+		double InAir = 0.0;
+		bool bKnowsUsual = false;
+	};
+
+	/** A hand seen from the eyes (forward, outward, up): where the wrist is (cm), where the fingers point and where the back of the hand faces. */
+	struct FSeenHand
+	{
+		FVector Wrist;
+		FVector Fingers;
+		FVector Back;
+	};
+
+	/**
+	 * How a running or jumping hand is held to be seen. Clip is where the clip has the wrist: the swing keeps its rhythm and only comes up into the
+	 * view, as a blade with the palm inward. InAir (0 to 1): both hands stay up, farther apart and palm down.
+	 */
+	inline FSeenHand HandInView(const FVector& Clip, double InAir)
 	{
 		constexpr double ClipBackCm = -65.0;
 		constexpr double ClipFrontCm = 10.0;
 		constexpr double AirShare = 0.75;
 		const FVector Back(0.0, 23.0, -36.0);
-		const FVector Front(27.0, 17.0, -17.0);
+		const FVector Front(30.0, 21.0, -23.0);
+		const FVector Air(30.0, 27.0, -19.0);
 		const double Swing = FMath::Clamp((Clip.X - ClipBackCm) / (ClipFrontCm - ClipBackCm), 0.0, 1.0);
-		return FMath::Lerp(Back, Front, FMath::Lerp(Swing, 1.0, InAir * AirShare));
+		return {FMath::Lerp(Back, FMath::Lerp(Front, Air, InAir), FMath::Lerp(Swing, 1.0, InAir * AirShare)),
+			FMath::Lerp(FVector(0.8, -0.3, 0.5), FVector(0.85, -0.15, 0.5), InAir), FMath::Lerp(FVector(-0.2, 0.75, 0.6), FVector(-0.35, 0.35, 0.85), InAir)};
 	}
 
 	enum class ERide : uint8
