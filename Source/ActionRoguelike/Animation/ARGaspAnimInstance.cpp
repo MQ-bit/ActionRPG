@@ -7,6 +7,7 @@
 #include "Animation/AnimClassInterface.h"
 #include "BoneControllers/AnimNode_FootPlacement.h"
 #include "BoneControllers/AnimNode_StrideWarping.h"
+#include "Character/ARPlayerCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/ARMovement.h"
 #include "GAS/ARGameplayTags.h"
@@ -134,6 +135,8 @@ void UARGaspAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	const double Now = FVector::DotProduct(Feet, Mesh->GetOwner() ? Mesh->GetOwner()->GetActorForwardVector() : FVector::ZeroVector);
 	LeftAheadSpeed = DeltaSeconds > 0.f ? (Now - LeftAheadCm) / DeltaSeconds : 0.0;
 	LeftAheadCm = Now;
+	const AARPlayerCharacter* Player = Cast<AARPlayerCharacter>(Mesh->GetOwner());
+	bRolling = Player && Player->IsRolling();
 
 	if (FootPlacement)
 	{
@@ -203,9 +206,9 @@ void UARGaspAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 
 	if (FootPlacement)
 	{
-		// In a hang the feet stand on nothing: the node still moves the pelvis after them, and the hands leave the ledge with it.
+		// In a hang or a roll the feet stand on nothing: the node still moves the pelvis after them, off the ledge or the floor.
 		const bool bHanging = bInAir && IsSlotActive(AnimNames.AnimationSlotName);
-		FootPlacement->PelvisSettings.MaxOffset = bHanging ? 0.f : AuthoredMaxPelvisOffset;
+		FootPlacement->PelvisSettings.MaxOffset = bHanging || bRolling ? 0.f : AuthoredMaxPelvisOffset;
 	}
 
 	// A jump against a wall stops while its clip runs on. The direction of no speed is noise: turned after it, the legs cross.

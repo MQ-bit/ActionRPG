@@ -86,6 +86,9 @@ public:
 	 */
 	bool IsSliding() const;
 
+	/** In the roll of a hard landing, until it blends out. */
+	bool IsRolling() const;
+
 	/** Console command `ARJump`: same path as the jump input, for testing without a keyboard. */
 	UFUNCTION(Exec)
 	void ARJump();
@@ -173,7 +176,6 @@ protected:
 
 	/** Rolls on from a hard landing when the body is steered on and has the room. A roll counts as a parkour move (State.Parkouring) until it blends out. */
 	bool TryLandingRoll();
-	bool IsRolling() const;
 
 	/**
 	 * Crouching moves the capsule (and the camera boom on it) by the height change in one frame. The boom takes the opposite

@@ -15,8 +15,8 @@ OUT = "/Game/Parkour/LandingRoll/"
 LIKE = os.environ.get("LANDING_LIKE", "")
 # Moments of the pack's clip (s). FIRST: the knees already give, so the body does not stop for the landing. LAST: a full stride of the run.
 FIRST, LAST = 2 / 30, 1.3
-# The feet are down again from UP on, and the clip gets up slower than the player jogs: from there it plays faster.
-UP, UP_RATE = 0.53, 1.55
+# The feet are down again from UP on, the left one until STEP and then the right one. The clip gets up slower than the player jogs: from there it plays faster.
+UP, STEP, UP_RATE = 0.53, 0.97, 1.5
 # ARMovement::RollClipSpeed.
 SPEED = 500.0
 BLEND_IN, BLEND_OUT = 0.1, 0.2
@@ -27,17 +27,18 @@ def rate(t): return 1.0 + (UP_RATE - 1.0) * smooth((t - UP + 0.06) / 0.16)
 
 
 def build():
-    """In the air and on the back nothing stands on the floor, so the root may keep one speed there; once a foot is down it follows the clip."""
+    """In the air and on the back nothing stands on the floor, so the root may keep one speed there; once a foot is down that one stays where it is."""
     source = read_frames("LandingRoll")
-    way = lambda t: -sample(source, t)["root"].translation.y if source[-1]["root"].translation.y < 0 else sample(source, t)["root"].translation.y
     sign = -1.0 if source[-1]["root"].translation.y < 0 else 1.0
+    ball = lambda t, side: sign * from_root(sample(source, t), "ball_" + side).translation.y
     out, t, at = [], FIRST, 0.0
     while t < LAST:
         frame = sample(source, t)
         frame["root"] = u.Transform(u.Vector(0, sign * at, 0), frame["root"].rotation.rotator(), frame["root"].scale3d)
         out.append(frame)
         after = t + rate(t) / FPS
-        own = (way(after) - way(t)) * FPS
+        side = "l" if t < STEP else "r"
+        own = (ball(t, side) - ball(after, side)) * FPS
         at += (SPEED + (own - SPEED) * smooth((t - UP + 0.08) / 0.12)) / FPS
         t = after
     log("root z in the pack's clip %s" % [round(f["root"].translation.z, 1) for f in source[::6]])
