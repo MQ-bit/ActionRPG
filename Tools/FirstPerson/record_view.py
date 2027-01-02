@@ -90,6 +90,16 @@ def place(world):
         world.get_world_settings().set_editor_property("default_game_mode", u.load_class(None, mode))
 
 
+def finger_bend(mesh):
+    """The most any finger is bent at its root, off the line from the wrist (deg)."""
+    at, most = mesh.get_socket_location, 0.0
+    for side in "lr":
+        for finger in ("index", "middle", "ring", "pinky"):
+            wrist, root, joint = at("hand_" + side), at("%s_01_%s" % (finger, side)), at("%s_02_%s" % (finger, side))
+            most = max(most, u.MathLibrary.deg_acos((root - wrist).normal().dot((joint - root).normal())))
+    return round(most, 1)
+
+
 def film(world, case, frame, manager):
     camera = u.GameplayStatics.get_actor_of_class(world, u.SceneCapture2D)
     capture = camera.get_component_by_class(u.SceneCaptureComponent2D)
@@ -145,7 +155,7 @@ def step(world):
         "speed": round(player.get_velocity().length(), 1), "clip": montage.get_name() if montage else "", "in_wall": bool(touched), "shown": mesh.is_visible(), "fov": round(manager.get_fov_angle(), 2),
         "ahead": round(ahead.to_tuple()[3], 1) if ahead else 999.0,
         "bones": [xyz(mesh.get_socket_location(bone)) for bone in BONES],
-        "hands": [bool(at) and 0 <= at.x <= size[0] and 0 <= at.y <= size[1] for at in hands]})
+        "fingers": finger_bend(mesh), "hands": [bool(at) and 0 <= at.x <= size[0] and 0 <= at.y <= size[1] for at in hands]})
     if FILM and frame % FILM == 0:
         film(world, case, frame, manager)
     if case["look"]:
