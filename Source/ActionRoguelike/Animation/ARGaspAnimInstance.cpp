@@ -34,6 +34,9 @@ UARGaspAnimInstance::UARGaspAnimInstance()
 	RightAheadJump = RightAhead;
 	LeftAheadWalkJump = LeftAheadWalk;
 	RightAheadWalkJump = RightAheadWalk;
+	// The plugin lays its overlay pose over the arms in the body's space, so a swinging arm folds the fingers into the palm (ADR-109).
+	AnimNames.LayeringArmLeftName = NAME_None;
+	AnimNames.LayeringArmRightName = NAME_None;
 }
 
 float UARGaspAnimInstance::GetMatchingBlendTimeWithLanding() const

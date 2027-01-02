@@ -22,6 +22,7 @@ LIMITS = {
     "tilt": 12.0,       # E2: farthest tilt (deg)
     "tilt_speed": 60.0, # E2: how fast it tilts (deg/s)
     "hands_run": 50.0,  # E3: frames of a run with a hand in view (%), at least
+    "fingers": 110.0,   # E4: farthest bend of a finger at its root in a steady gait (deg)
 }
 AT_LEAST = ("wall_ahead", "hands_run")
 RUN_SPEED = 300.0
@@ -99,6 +100,7 @@ def measure(case):
             side = [-way[1], way[0]] if size(way) else [0.0, 1.0]
             result[name + "sway"], across = swing([sum(x * y for x, y in zip(minus(of(f), f["feet"]), side)) for f in late])
             result[name + "bob_speed"] = math.hypot(up, across)
+        result["fingers"] = max(f["fingers"] for f in late)
         result["tilt_swing"], _ = swing([f["view"][2] for f in late])
         if late[-1]["speed"] > RUN_SPEED:
             result["hands_run"] = 100.0 * sum(any(f["hands"]) for f in late) / len(late)
@@ -122,6 +124,8 @@ def main(paths, report):
             shown.append("bob %.1f sway %.1f at %.1f cm/s (head %.1f %.1f %.1f)" % tuple(numbers[k] for k in ("bob", "sway", "bob_speed", "head_bob", "head_sway", "head_bob_speed")))
         if "tilt_swing" in numbers:
             shown.append("tilt swing %.2f" % numbers["tilt_swing"])
+        if "fingers" in numbers:
+            shown.append("fingers %.0f" % numbers["fingers"])
         if "hands_run" in numbers:
             shown.append("hands on the run %.0f%%" % numbers["hands_run"])
         if "wall_ahead" in numbers:

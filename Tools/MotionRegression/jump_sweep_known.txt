@@ -3,7 +3,6 @@ gap h180 gap200 walk -25: pulled up by nothing
 gap h180 gap200 walk 15: pulled up by nothing
 gap h180 gap350 jog 100: pulled up by nothing
 gap h180 gap350 jog 15: pulled up by nothing
-gap h250 gap200 sprint -25: hand jumps
 gap h300 gap200 jog 15: hand jumps
 gap h300 gap200 walk 15: floats in the air
 wall h150 sprint 350: pulled up by nothing
