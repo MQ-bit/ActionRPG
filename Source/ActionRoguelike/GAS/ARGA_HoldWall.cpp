@@ -17,6 +17,7 @@
 #include "GAS/ARGameplayTags.h"
 #include "Misc/MemStack.h"
 #include "MotionWarpingComponent.h"
+#include "TimerManager.h"
 
 namespace
 {
@@ -111,6 +112,7 @@ void UARGA_HoldWall::EndAbility(const FGameplayAbilitySpecHandle Handle, const F
 	if (Character && Phase != EPhase::None)
 	{
 		Phase = EPhase::None;
+		ReadySide = 0;
 		if (UMotionWarpingComponent* Warping = Character->FindComponentByClass<UMotionWarpingComponent>())
 		{
 			Warping->RemoveWarpTarget(HoldTargetName);
@@ -206,12 +208,57 @@ bool UARGA_HoldWall::CanMoveOn() const
 bool UARGA_HoldWall::Climb(const FVector2D& Keys, bool bNewPress)
 {
 	const FVector2D Way = ARHoldWall::WayOf(Keys, GetCharacter()->GetControlRotation().Vector(), Current.Inward);
-	if (Way.IsZero() || PressedLeap || !CanMoveOn())
+	const int32 Side = FMath::Abs(Way.X) >= ARHoldWall::LeapFacing ? FMath::Sign(Way.X) : 0;
+	NotePush(Side);
+	const bool bIsReady = ReadySide != 0 && Side == ReadySide;
+	if (Way.IsZero() || PressedLeap || bIsReady || !CanMoveOn())
 	{
 		return false;
 	}
 	const bool bLeaps = Way.Y > ARHoldWall::MostlyUpDown || (bNewPress && Way.Y < -ARHoldWall::MostlyUpDown);
-	return TakeHold(Way, false) || (bLeaps && TakeHold(Way, true)) || Leave(Way, bNewPress);
+	if (TakeHold(Way, false) || (bLeaps && TakeHold(Way, true)) || Leave(Way, bNewPress))
+	{
+		return true;
+	}
+	if (Side != 0 && GetPushedSeconds() >= ReadyAfterSeconds)
+	{
+		GetReady(Side);
+	}
+	return false;
+}
+
+void UARGA_HoldWall::GetReady(int32 Side)
+{
+	FARHangLedge Next;
+	if (ReadyAnim[Side > 0] && FindNextHold(FVector2D(Side, 0.0), true, Next))
+	{
+		Phase = EPhase::Holding;
+		ReadySide = Side;
+		StopInAir();
+		PlayReady(0.f);
+		StayReady();
+	}
+}
+
+void UARGA_HoldWall::PlayReady(float StartTime)
+{
+	PlayClip(ReadyAnim[ReadySide > 0], StartTime, ChainSeconds, MoveBlendOutTrigger);
+	StandStill();
+}
+
+void UARGA_HoldWall::StayReady()
+{
+	if (ReadySide == 0)
+	{
+		return;
+	}
+	if (PushSide != ReadySide || GetPushedSeconds() <= 0.0)
+	{
+		Hold();
+		return;
+	}
+	KeepHandFree();
+	GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UARGA_HoldWall::StayReady);
 }
 
 void UARGA_HoldWall::Leap(const FVector2D& Keys)
@@ -235,7 +282,7 @@ void UARGA_HoldWall::LetGo()
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }
 
-bool UARGA_HoldWall::TakeHold(const FVector2D& Way, bool bLeap)
+bool UARGA_HoldWall::FindNextHold(const FVector2D& Way, bool bLeap, FARHangLedge& Out) const
 {
 	const ACharacter& Character = *GetCharacter();
 	const FVector2D& Farthest = bLeap ? ARHoldWall::LeapReach : ARHoldWall::StepReach;
@@ -256,9 +303,27 @@ bool UARGA_HoldWall::TakeHold(const FVector2D& Way, bool bLeap)
 	{
 		return false;
 	}
-	Current = Holds[Index];
+	Out = Holds[Index];
+	return true;
+}
+
+bool UARGA_HoldWall::TakeHold(const FVector2D& Way, bool bLeap)
+{
+	FARHangLedge Next;
+	if (!FindNextHold(Way, bLeap, Next))
+	{
+		return false;
+	}
+	const FVector2D Offset = OffsetTo(Next);
+	// Only from about halfway into the pose: before that the ordinary leap is closer.
+	const bool bReady = bLeap && ReadySide != 0 && Offset.X * ReadySide > 0.0 && !ReadyLeaps.IsEmpty() && GetClipTime().Get(0.f) >= ReadyWaits * 0.5f;
+	if (bReady)
+	{
+		StartWithFreeHand();
+	}
+	Current = Next;
 	Phase = EPhase::Moving;
-	PlayMove(bLeap ? Leaps : Steps, Offsets[Index], ARHoldWall::HangFeet(Current.Edge, Current.Inward), bLeap ? 1.f : StepRate);
+	PlayMove(bReady ? ReadyLeaps : bLeap ? Leaps : Steps, Offset, ARHoldWall::HangFeet(Current.Edge, Current.Inward), bLeap ? 1.f : StepRate);
 	return true;
 }
 
@@ -316,8 +381,14 @@ void UARGA_HoldWall::StopInAir()
 void UARGA_HoldWall::Hold()
 {
 	Phase = EPhase::Holding;
+	ReadySide = 0;
 	StopInAir();
 	PlayLoop(HoldAnim, BlendSeconds);
+	StandStill();
+}
+
+void UARGA_HoldWall::StandStill()
+{
 	UAnimMontage* Montage = GetCurrentMontage();
 	UARParkourIKComponent* IK = GetCharacter()->FindComponentByClass<UARParkourIKComponent>();
 	for (int32 Side = 0; IK && Montage && Side < 2; ++Side)
@@ -344,8 +415,10 @@ void UARGA_HoldWall::PlayMove(const TArray<FARHoldMove>& Moves, const FVector2D&
 	}
 	const FARHoldMove Move = Moves.IsValidIndex(LastClip) ? Moves[LastClip] : FARHoldMove();
 	const bool bLeaves = Phase == EPhase::Leaving;
+	const float BlendIn = ClipTask && ReadySide == 0 ? ChainSeconds : BlendSeconds;
+	ReadySide = 0;
 	StartTime = StartOf(Move);
-	if (UAnimMontage* Montage = PlayClip(Move.Clip, StartTime, ClipTask ? ChainSeconds : BlendSeconds, bLeaves ? -1.f : MoveBlendOutTrigger, Rate))
+	if (UAnimMontage* Montage = PlayClip(Move.Clip, StartTime, BlendIn, bLeaves ? -1.f : MoveBlendOutTrigger, Rate))
 	{
 		const float End = Montage->GetPlayLength() - (bLeaves ? BlendSeconds : ChainSeconds);
 		const float WarpStart = FMath::Max(StartTime, Move.Leaves);
@@ -489,6 +562,12 @@ void UARGA_HoldWall::PinFeet(UAnimMontage& Montage, const FARHoldMove& Move, dou
 
 void UARGA_HoldWall::OnMoveDone()
 {
+	if (ReadySide != 0)
+	{
+		StartWithFreeHand();
+		PlayReady(ReadyWaits);
+		return;
+	}
 	if (Phase == EPhase::Leaving)
 	{
 		GetCharacter()->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
