@@ -15,6 +15,7 @@ class UAnimInstance;
 class UAnimMontage;
 class UAnimSequenceBase;
 class UStaticMeshComponent;
+class UARFirstPersonViewComponent;
 class UARGaspTraversalComponent;
 class UARParkourIKComponent;
 class UARLockOnComponent;
@@ -33,7 +34,7 @@ enum class EARSlidePhase : uint8;
 struct FInputActionValue;
 struct FGameplayTag;
 
-/** Third-person player: camera boom, Enhanced Input move/look. Assets are assigned in a data-only Blueprint. */
+/** The player, seen from behind or from its own eyes: camera boom, Enhanced Input move/look. Assets are assigned in a data-only Blueprint. */
 UCLASS()
 class ACTIONROGUELIKE_API AARPlayerCharacter : public AARCharacterBase
 {
@@ -88,6 +89,12 @@ public:
 
 	/** In the roll of a hard landing, until it blends out. */
 	bool IsRolling() const;
+
+	/** Switches between the third-person and the first-person view. Bound to ViewAction; also an exec command for tests. */
+	UFUNCTION(Exec)
+	void ARToggleView();
+
+	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
 	/** Console command `ARJump`: same path as the jump input, for testing without a keyboard. */
 	UFUNCTION(Exec)
@@ -228,7 +235,7 @@ protected:
 	FVector FollowTargetOffset = FVector::ZeroVector;
 	float FollowCameraLagSpeed = 0.f;
 
-	/** The body faces the camera while locked on or aiming, and the move direction otherwise. */
+	/** The body faces the camera while locked on, aiming or in first person, and the move direction otherwise. */
 	void UpdateFacing();
 
 	/** Reports a footstep every FootstepIntervalSeconds while moving on the ground. */
@@ -393,6 +400,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> FollowCamera;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	TObjectPtr<UARFirstPersonViewComponent> FirstPersonView;
+
 	/**
 	 * Bones hidden on the mesh when the game starts (the bone and everything below it). For a mesh with parts built in that the game does
 	 * not want, e.g. a Paragon backpack cannon ("canon_base"). Set in the character's data-only Blueprint.
@@ -490,6 +500,10 @@ protected:
 	/** Stops aiming the stun gun without shooting (same as `ARPistol`). */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> EquipPistolAction;
+
+	/** Switches between the third-person and the first-person view. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> ViewAction;
 
 	/** Speed while walking (cm/s): the walk row of the movement blend space is made for 300. */
 	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))

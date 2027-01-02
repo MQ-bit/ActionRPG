@@ -33,7 +33,7 @@ void UARCrosshairWidget::SetReticle(EARReticle Reticle)
 	SetRenderOpacity(Reticle == EARReticle::Recharging ? RechargingOpacity : 1.f);
 	if (Ticks)
 	{
-		Ticks->SetVisibility(Reticle == EARReticle::NoTarget ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		Ticks->SetVisibility(Reticle == EARReticle::NoTarget || Reticle == EARReticle::Dot ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
 	for (UImage* Mark : Marks)
 	{

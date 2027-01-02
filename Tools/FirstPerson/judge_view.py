@@ -1,0 +1,122 @@
+"""Judges the records of record_view.py against the criteria in Docs/features/first-person/README.md (no editor needed).
+
+usage: judge_view.py <record.json>... [--report]   Exit code: 0 all pass, 1 something is over a limit, 2 no records.
+--report only prints the numbers (for the third-person records, which the limits are not made for).
+"""
+import json, math, sys
+
+FPS = 60.0
+# The criterion each number belongs to, and the most it may be. Why these values: the README.
+LIMITS = {
+    "turned": 0.1,      # A1: view away from where the player points it (deg), roll included
+    "forced": 240.0,    # A2: turn of the view that the player did not ask for (deg/s)
+    "bob": 2.0,         # B1: up and down in a steady gait, lowest to highest (cm)
+    "sway": 2.0,        # B1: the same sideways (cm)
+    "bob_speed": 6.0,  # B2: how fast the steady view swings (cm/s, rms)
+    "jolt_along": 60.0, # B3: change of the camera's speed along the ground in one frame (cm/s), unless the body's own is more
+    "jolt_up": 60.0,    # B3: the same up and down, unless half of the body's own is more
+    "in_wall": 0,       # C1: frames with something inside the near plane
+    "in_body": 0,       # C2: frames with the own arms or shoulders inside the near plane
+    "wall_ahead": 20.0, # C3: nearest a wall may be in front of the eyes in a move (cm), at least
+}
+BONES = ["head", "neck_01", "spine_05", "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "hand_l", "hand_r"]
+SEGMENTS = [("clavicle_l", "upperarm_l", 5.0), ("clavicle_r", "upperarm_r", 5.0), ("upperarm_l", "lowerarm_l", 5.5), ("upperarm_r", "lowerarm_r", 5.5),
+            ("lowerarm_l", "hand_l", 4.5), ("lowerarm_r", "hand_r", 4.5)]
+TORSO = ("spine_05", "neck_01", 15.0)
+NEAR = 3.0
+
+
+def minus(a, b):
+    return [x - y for x, y in zip(a, b)]
+
+
+def size(a):
+    return math.sqrt(sum(x * x for x in a))
+
+
+def degrees(a, b):
+    return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def from_segment(point, a, b):
+    way, to = minus(b, a), minus(point, a)
+    length = sum(x * x for x in way)
+    share = min(max(sum(x * y for x, y in zip(way, to)) / length, 0.0), 1.0) if length else 0.0
+    return size(minus(to, [x * share for x in way]))
+
+
+def swing(values):
+    """Lowest to highest, without the slow part (a straight line through the values)."""
+    n = len(values)
+    middle, mean = (n - 1) / 2.0, sum(values) / n
+    slope = sum((i - middle) * (v - mean) for i, v in enumerate(values)) / sum((i - middle) ** 2 for i in range(n))
+    flat = [v - mean - slope * (i - middle) for i, v in enumerate(values)]
+    speed = [(b - a) * FPS for a, b in zip(flat, flat[1:])]
+    return max(flat) - min(flat), math.sqrt(sum(v * v for v in speed) / len(speed))
+
+
+def jolt(places, axes):
+    """The largest change of speed from one frame to the next, and when (s)."""
+    speeds = [[(b[i] - a[i]) * FPS for i in axes] for a, b in zip(places, places[1:])]
+    return max(((size(minus(b, a)), (i + 1) / FPS) for i, (a, b) in enumerate(zip(speeds, speeds[1:]))), default=(0.0, 0.0))
+
+
+def measure(case):
+    frames = case["frames"]
+    cameras = [f["cam"] for f in frames]
+    result = {
+        "turned": max(max(degrees(f["view"][0], f["control"][0]), degrees(f["view"][1], f["control"][1]), abs(f["view"][2])) for f in frames),
+        "forced": 0.0 if case["looks"] else max(degrees(a["control"][i], b["control"][i]) * FPS for a, b in zip(frames, frames[1:]) for i in (0, 1)),
+        "in_wall": sum(f["in_wall"] for f in frames),
+"along": jolt(cameras, (0, 1)), "up": jolt(cameras, (2,)),
+        "off_head": max(size(minus(f["cam"], f["bones"][0])) for f in frames),
+        "hands": 100.0 * sum(any(f["hands"]) for f in frames) / len(frames),
+    }
+    feet = [f["feet"] for f in frames]
+    for name, axes, share in (("along", (0, 1), 1.0), ("up", (2,), 0.5)):
+        own = jolt(feet, axes)[0] * share
+        # A flick of the mouse swings the eyes around the neck, and a switch flies them there: both are the player's own doing.
+        result["jolt_" + name] = 0.0 if case["looks"] or case["kind"] == "switch" or result[name][0] <= own else result[name][0]
+    bone = BONES.index
+    views = {min(f["fov"] for f in frames), max(f["fov"] for f in frames)}
+    # A switch flies the camera through the back, so on the way the body may not be shown.
+    result["in_body"] = sum(f["shown"] and any(from_segment(f["cam"], f["bones"][bone(a)], f["bones"][bone(b)]) < radius + NEAR
+                                               for a, b, radius in SEGMENTS + ([] if f["fov"] in views else [TORSO])) for f in frames)
+    if case["kind"] == "steady":
+        late = frames[-int(2.5 * FPS):]
+        for name, of in (("", lambda f: f["cam"]), ("head_", lambda f: f["bones"][0])):
+            result[name + "bob"], up = swing([of(f)[2] - f["feet"][2] for f in late])
+            way = minus(late[-1]["feet"], late[0]["feet"])
+            way = [x / (size(way) or 1.0) for x in way]
+            side = [-way[1], way[0]] if size(way) else [0.0, 1.0]
+            result[name + "sway"], across = swing([sum(x * y for x, y in zip(minus(of(f), f["feet"]), side)) for f in late])
+            result[name + "bob_speed"] = math.hypot(up, across)
+    if case["kind"] == "move":
+        result["wall_ahead"] = min((f["ahead"] for f in frames if f["clip"]), default=999.0)
+    return result
+
+
+def main(paths, report):
+    cases = [case for path in paths for case in json.load(open(path))]
+    if not cases:
+        print("could-not-run: no records")
+        return 2
+    bad = 0
+    for case in cases:
+        numbers = measure(case)
+        over = [name for name, limit in LIMITS.items() if name in numbers and (numbers[name] < limit if name == "wall_ahead" else numbers[name] > limit)]
+        bad += bool(over)
+        shown = ["jolt along %.0f@%.2f up %.0f@%.2f" % (*numbers["along"], *numbers["up"]), "off head %.0f" % numbers["off_head"], "hands %.0f%%" % numbers["hands"]]
+        if "bob" in numbers:
+            shown.append("bob %.1f sway %.1f at %.1f cm/s (head %.1f %.1f %.1f)" % tuple(numbers[k] for k in ("bob", "sway", "bob_speed", "head_bob", "head_sway", "head_bob_speed")))
+        if "wall_ahead" in numbers:
+            shown.append("wall %.0f ahead" % numbers["wall_ahead"])
+        shown += ["%s %.4g" % (k, numbers[k]) for k in ("turned", "forced", "in_wall", "in_body") if numbers[k]]
+        print("%-4s %-20s %s%s" % ("-" if report else "FAIL" if over else "ok", case["name"], " | ".join(shown), "" if report or not over else "   <- " + ", ".join(over)))
+    print("SUMMARY %d of %d within the limits" % (len(cases) - bad, len(cases)))
+    return 0 if report or not bad else 1
+
+
+if __name__ == "__main__":
+    arguments = [a for a in sys.argv[1:] if a != "--report"]
+    sys.exit(main(arguments, "--report" in sys.argv))
