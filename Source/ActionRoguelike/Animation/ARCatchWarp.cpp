@@ -46,6 +46,12 @@ FTransform UARCatchWarp::ProcessRootMotion(const FTransform& InRootMotion, float
 	};
 	constexpr float EndSpeedSeconds = 1.f / 30.f;
 	const FQuat ToWorld = Body->GetCurrentRotation() * Body->GetBaseVisualRotationOffset();
+	if (CurrentPosition <= ActualStartTime)
+	{
+		// This frame still belongs to the clip before: without its motion the body would stop.
+		StartTransform.AddToTranslation(ToWorld.RotateVector(Warped.GetTranslation()));
+		return Warped;
+	}
 	const FVector EndVelocity = ToWorld.RotateVector(RootMotion(EndTime, EndTime + EndSpeedSeconds)) / EndSpeedSeconds;
 	const double Share = (CurrentPosition - ActualStartTime) / FMath::Max(EndTime - ActualStartTime, UE_KINDA_SMALL_NUMBER);
 	const FVector Next = GetPosition(StartTransform.GetLocation(), GetTargetLocation(), EndVelocity, Share);

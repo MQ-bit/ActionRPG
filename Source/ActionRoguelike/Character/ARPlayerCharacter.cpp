@@ -20,6 +20,7 @@
 #include "GAS/ARAbilitySystemComponent.h"
 #include "GAS/ARGA_Parkour.h"
 #include "GAS/ARAttributeSet.h"
+#include "GAS/ARGA_BarSwing.h"
 #include "GAS/ARGA_HoldWall.h"
 #include "GAS/ARGA_LedgeHang.h"
 #include "GAS/ARGA_NarrowPath.h"
@@ -772,6 +773,10 @@ void AARPlayerCharacter::BeginPlay()
 	{
 		AbilitySystemComponent->GiveStartupAbility(HoldWallAbilityClass);
 	}
+	if (BarSwingAbilityClass)
+	{
+		AbilitySystemComponent->GiveStartupAbility(BarSwingAbilityClass);
+	}
 
 	if (ParkourIKAnimClass)
 	{
@@ -957,6 +962,14 @@ void AARPlayerCharacter::ARMove(float X, float Y)
 		FindAbility<UARGA_NarrowPath>()->Walk(Push);
 		return;
 	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_BarSwing.GetTag()))
+	{
+		if (Y > FMath::Abs(X))
+		{
+			FindAbility<UARGA_BarSwing>()->SwingOn();
+		}
+		return;
+	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag()))
 	{
 		if (FindAbility<UARGA_HoldWall>()->Climb(FVector2D(X, Y), bHangUpDownReady))
@@ -1059,6 +1072,11 @@ void AARPlayerCharacter::ARCrouch()
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_HoldWall.GetTag()))
 	{
 		FindAbility<UARGA_HoldWall>()->LetGo();
+		return;
+	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_BarSwing.GetTag()))
+	{
+		FindAbility<UARGA_BarSwing>()->LetGo();
 		return;
 	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()))
@@ -1354,6 +1372,11 @@ void AARPlayerCharacter::OnJumpInput()
 		FindAbility<UARGA_HoldWall>()->Leap(IsMoveInputHeld() ? LastMoveInput : FVector2D(0.0, 1.0));
 		return;
 	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_BarSwing.GetTag()))
+	{
+		FindAbility<UARGA_BarSwing>()->Leap();
+		return;
+	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_NarrowPath.GetTag()))
 	{
 		return;
@@ -1514,6 +1537,11 @@ bool AARPlayerCharacter::RunsToHoldWall() const
 	return HoldWall && ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector()) && HoldWall->IsAhead(FMath::Max(RunUpLeft(), WallRunDistance));
 }
 
+bool AARPlayerCharacter::TryBarSwing()
+{
+	return FindAbility<UARGA_BarSwing>() && !UsesAimView() && !IsBodyBusy() && AbilitySystemComponent->TryActivateAbilitiesByTag(FGameplayTagContainer(TAG_Ability_BarSwing.GetTag()));
+}
+
 bool AARPlayerCharacter::StandUpNow()
 {
 	TGuardValue<bool> NoStandUpClip(bSuppressCrouchTransition, true);
@@ -1632,6 +1660,11 @@ void AARPlayerCharacter::CatchInAir()
 	{
 		return;
 	}
+	if (TryBarSwing())
+	{
+		LockOn->Release();
+		return;
+	}
 	const bool bSteersIntoIt = !UsesAimView() && !IsBodyBusy() && ARLedgeHang::PushesIn(GetHeldPush(), GetActorForwardVector());
 	// Not while the body still rises: a ledge taken too early pulls it up the rest of the way.
 	const bool bPressedEarly = GetVelocity().Z <= 0.0 && GetWorld()->TimeSince(AirPressTime) <= ParkourBufferSeconds && !IsBodyBusy();
@@ -1669,6 +1702,10 @@ bool AARPlayerCharacter::ShouldRunUp() const
 		return true;
 	}
 	if (RunsToHoldWall())
+	{
+		return true;
+	}
+	if (const UARGA_BarSwing* BarSwing = UsesAimView() ? nullptr : FindAbility<UARGA_BarSwing>(); BarSwing && BarSwing->IsAhead(RunUpLeft()))
 	{
 		return true;
 	}
