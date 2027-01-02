@@ -69,8 +69,11 @@ public:
 	 */
 	void Shimmy(const FVector& Direction);
 
-	/** The key held when the hands take the ledge out of a jump: into the wall climbs on without a stop. Push is in world space; call it as long as the key is held. */
-	void ClimbOn(const FVector& Push, bool bForwardHeld);
+	/**
+	 * The key held when the hands take the ledge out of a jump: into the wall climbs on without a stop. Push is in world space; call it as long as the key is held.
+	 * @return It went on: the same press must not count again.
+	 */
+	bool ClimbOn(const FVector& Push, bool bForwardHeld);
 
 	/** In a jump from the floor at FloorZ: a ledge that is too high to climb from there is within reach. */
 	bool CanCatchInJump(double FloorZ) const;
@@ -174,6 +177,17 @@ protected:
 	/** The same for a direction key held since before the leap (s). Later, or nobody who holds it sees the body swing. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
 	float SideLeapHeldCuts = 0.f;
+
+	/**
+	 * From here on in the clips of the leap up (s) it goes on up, and a key held into the wall leaps on from ledge to ledge. Any other way waits for its end: the body hangs down first.
+	 * 0: up waits as well, and for a new press.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
+	float UpLeapCuts = 0.f;
+
+	/** Where the clip of a leap up starts right after another leap (s): before that the body only hangs. */
+	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang", meta = (ClampMin = "0"))
+	float UpLeapFlowStart = 0.f;
 
 	/** At the end of the ledge, before a leap to the left [0] and to the right [1]: pulled back under one hand. Without these the body just hangs there. */
 	UPROPERTY(EditDefaultsOnly, Category = "Ledge Hang")
@@ -298,7 +312,7 @@ private:
 
 	bool HasReachedLedge() const;
 	/** The ledge holds the body and the next move can start: hangs, or the rest of the grab, the step or the leap can be cut. */
-	bool CanMoveOn() const;
+	bool CanMoveOn(bool bUp = false) const;
 
 	FARHangLedge Ledge;
 	/** Set while a kick starts. */
@@ -315,9 +329,10 @@ private:
 	double PushStartTime = 0.0;
 	double LastPushTime = 0.0;
 	double LeapStartTime = 0.0;
+	bool bLeapsUp = false;
 	/** Pressed during a move. */
 	TOptional<ARLedgeHang::EWay> PressedWay;
-	/** From a grab until the first push while the hands hold the ledge. */
+	/** From a grab, or a leap up that can be cut, until the first push while the hands hold the ledge. */
 	bool bJustGrabbed = false;
 	/** On only while DropIn starts the ability. */
 	bool bDroppingIn = false;

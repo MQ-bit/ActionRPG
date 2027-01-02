@@ -81,7 +81,7 @@ namespace
 	constexpr double StepMissedCm = 20.0;
 	/** The climb's push out of the wall turns from back to up as the hips pass the edge; at the rig's own speed (cm/s) that shows as a jump. */
 	constexpr float ClimbPushSpeed = 100.f;
-	/** The climb clip starts from a still hang and pulls only from ClimbPullTime (s) on. Right after a grab that reads as a rest: the feet get to the wall sooner. */
+	/** The climb clip starts from a still hang and pulls only from ClimbPullTime (s) on. Right after a grab that reads as a rest: the feet get to the wall sooner. A leap up that can be cut starts there too after a grab. */
 	constexpr float ClimbFlowStart = 0.1f;
 	constexpr float ClimbPullTime = 0.6f;
 	constexpr float ClimbFlowRate = 1.6f;
@@ -618,19 +618,17 @@ void UARGA_LedgeHang::StayReady()
 	GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UARGA_LedgeHang::StayReady);
 }
 
-void UARGA_LedgeHang::ClimbOn(const FVector& Push, bool bForwardHeld)
+bool UARGA_LedgeHang::ClimbOn(const FVector& Push, bool bForwardHeld)
 {
-	if (!bJustGrabbed || !CanMoveOn())
+	if (!bJustGrabbed || !CanMoveOn(true))
 	{
-		return;
+		return false;
 	}
 	// Only the first push counts: a key held through a later move must not climb.
 	bJustGrabbed = false;
 	// At 45 degrees, forward into the wall climbs while a diagonal key chord still shimmies.
-	if (!PressedWay.IsSet() && ARLedgeHang::PushesIn(Push, Ledge.Inward) && (bForwardHeld || ARLedgeHang::ShimmySide(Push, Ledge.Inward) == 0))
-	{
-		Climb();
-	}
+	const bool bPushesIn = ARLedgeHang::PushesIn(Push, Ledge.Inward) && (bForwardHeld || ARLedgeHang::ShimmySide(Push, Ledge.Inward) == 0);
+	return !PressedWay.IsSet() && bPushesIn && (Climb() || (UpLeapCuts > 0.f && Leap(ARLedgeHang::EWay::Up)));
 }
 
 void UARGA_LedgeHang::PlayStep(int32 Side)
@@ -701,18 +699,19 @@ bool UARGA_LedgeHang::HasReachedLedge() const
 	return FVector::Dist(Feet, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward)) <= StepMissedCm;
 }
 
-bool UARGA_LedgeHang::CanMoveOn() const
+bool UARGA_LedgeHang::CanMoveOn(bool bUp) const
 {
 	if (Misses())
 	{
 		return false;
 	}
-	const bool bCanCut = Phase == EPhase::Grabbing || Phase == EPhase::Shimmying || (Phase == EPhase::Leaping && MoveOnTime > 0.f);
+	const float CutTime = Phase == EPhase::Leaping && bLeapsUp && bUp ? UpLeapCuts : MoveOnTime;
+	const bool bCanCut = Phase == EPhase::Grabbing || Phase == EPhase::Shimmying || (Phase == EPhase::Leaping && CutTime > 0.f);
 	if (!bCanCut)
 	{
 		return Phase == EPhase::Hanging || Phase == EPhase::Readying;
 	}
-	return GetClipTime().Get(-1.f) >= MoveOnTime && HasReachedLedge();
+	return GetClipTime().Get(-1.f) >= CutTime && HasReachedLedge();
 }
 
 void UARGA_LedgeHang::Go(ARLedgeHang::EWay Way)
@@ -728,7 +727,7 @@ void UARGA_LedgeHang::Go(ARLedgeHang::EWay Way)
 		LetGo();
 		return;
 	}
-	if (!CanMoveOn())
+	if (!CanMoveOn(Way == EWay::Up))
 	{
 		GoAfterMove(Way);
 		return;
@@ -779,7 +778,7 @@ void UARGA_LedgeHang::GoWhenReady()
 	{
 		return;
 	}
-	if (!CanMoveOn())
+	if (!CanMoveOn(PressedWay == ARLedgeHang::EWay::Up))
 	{
 		GetWorld()->GetTimerManager().SetTimerForNextTick(this, &UARGA_LedgeHang::GoWhenReady);
 		return;
@@ -836,10 +835,15 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 	const bool bAside = Other < 0;
 	// Only from about halfway into the pose: before that the ordinary leap is closer.
 	const bool bReady = bAside && Phase == EPhase::Readying && StepSide == ARLedgeHang::SideOf(Way) && ReadyLeapAnim[Index] && GetClipTime().Get(0.f) >= ReadyWaits * 0.5f;
+	const bool bUp = Way == ARLedgeHang::EWay::Up;
+	// Out of a still hang the arms are straight, and a blend into the middle of the clip would push the hands into the wall.
+	const float UpStart = UpLeapCuts <= 0.f ? 0.f : Phase == EPhase::Leaping ? UpLeapFlowStart : Phase == EPhase::Grabbing ? ClimbFlowStart : 0.f;
+	const float StartTime = bReady ? ReadyLeapStart : bUp ? UpStart : 0.f;
 	// Out of a leap, or ready for one, the body hangs under one hand.
-	const float BlendIn = Phase == EPhase::Leaping || Phase == EPhase::Readying ? BlendSeconds : ShimmyBlendSeconds;
+	const float BlendIn = Phase == EPhase::Leaping || Phase == EPhase::Readying || StartTime > 0.f ? BlendSeconds : ShimmyBlendSeconds;
 	Phase = EPhase::Leaping;
 	MoveOnTime = bAside ? SideLeapPressCuts : 0.f;
+	bLeapsUp = bUp;
 	LeapStartTime = GetWorld()->GetTimeSeconds();
 	LeapViewTop = FMath::Min(Ledge.Edge.Z, Next.Edge.Z);
 	LeapViewGap = FMath::Abs(FVector::DotProduct(Next.Edge - Ledge.Edge, Ledge.Inward));
@@ -849,6 +853,12 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 	Ledge = Next;
 	IgnoreWalls();
 	const bool bMirrored = !bAside && StepSide < 0 && MirroredLeapAnim[Other];
+	if (bUp && UpLeapCuts > 0.f)
+	{
+		bJustGrabbed = true;
+		// The other hand first in the next one.
+		StepSide = bMirrored ? 1 : -1;
+	}
 	bLeapsBack = Way == ARLedgeHang::EWay::Back;
 	if (bLeapsBack)
 	{
@@ -858,7 +868,7 @@ bool UARGA_LedgeHang::Leap(ARLedgeHang::EWay Way)
 		ViewYawOffset += bLooksThere ? 180.f : 0.f;
 	}
 	UAnimSequenceBase* Clip = bReady ? ReadyLeapAnim[Index] : bMirrored ? MirroredLeapAnim[Other] : LeapAnim[Index];
-	if (UAnimMontage* Montage = PlayClip(Clip, bReady ? ReadyLeapStart : 0.f, BlendIn, ShimmyBlendOutTrigger))
+	if (UAnimMontage* Montage = PlayClip(Clip, StartTime, BlendIn, ShimmyBlendOutTrigger))
 	{
 		WarpFeetTo(WarpTargetName, ARLedgeHang::HangFeet(Ledge.Edge, Ledge.Inward), Ledge.Inward, Montage, bAside ? SideLeapLeaves : LeapLeaves[Other], bAside ? SideLeapHolds : LeapHolds[Other]);
 		return true;
@@ -899,7 +909,7 @@ bool UARGA_LedgeHang::Climb()
 	{
 		return false;
 	}
-	const bool bFlowsOn = Phase == EPhase::Grabbing;
+	const bool bFlowsOn = Phase == EPhase::Grabbing || Phase == EPhase::Leaping;
 	const float StartTime = bFlowsOn ? ClimbFlowStart : 0.f;
 	Phase = EPhase::Climbing;
 	if (UAnimMontage* Montage = PlayClip(ClimbAnim, StartTime, BlendSeconds, BlendSeconds, bFlowsOn ? ClimbFlowRate : 1.f))
